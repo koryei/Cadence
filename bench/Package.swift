@@ -50,5 +50,7 @@ let package = Package(
         .executableTarget(name: "LatencyBench", dependencies: ["BenchCore"]),
         // A small window with a text field, standing in for "some other app".
         .executableTarget(name: "InsertTarget", dependencies: ["BenchCore"]),
+        // Plays the same clips into real dictation apps and times what they say.
+        .executableTarget(name: "RivalBench", dependencies: ["BenchCore"]),
     ]
 #endif
