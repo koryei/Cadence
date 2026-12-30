@@ -64,8 +64,8 @@ The model download during setup is the only permitted use of the network.
   use, counting Cadence and every helper process it starts
 - **Baseline (2026-12-30):** the engine alone peaks at 296 MB with `base.en` on the
   M5 MacBook Air. The app itself is not measured, idle or working
-- **Latest (2026-12-30):** 18 MB idle on GitHub's Mac, and 22 MB on the M5 MacBook Air
-  with the setup window open, with almost no processor use. The peak is about
+- **Latest (2026-12-30):** 22 MB idle on GitHub's Mac, and 22 MB on the M5 MacBook Air
+  with the setup window open, before the windows had moving backgrounds, with almost no processor use. The peak is about
   318 MB: 296 MB for the engine plus the app's idle figure, not measured together
 - **Target:** under 50 MB idle, under 1.8 GB peak, and about 0% idle CPU and GPU
 - **Guardrail:** goal 1 is still met

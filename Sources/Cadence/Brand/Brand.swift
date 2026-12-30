@@ -7,6 +7,7 @@ enum Brand {
     static let ink = Color(red: 7 / 255, green: 8 / 255, blue: 15 / 255)
     static let cream = Color(red: 255 / 255, green: 240 / 255, blue: 220 / 255)
     static let orange = Color(red: 255 / 255, green: 143 / 255, blue: 43 / 255)
+    static let blue = Color(red: 31 / 255, green: 75 / 255, blue: 255 / 255)
     static let red = Color(red: 232 / 255, green: 56 / 255, blue: 44 / 255)
     /// Cream, dimmed, for text that explains.
     static let quiet = Color(red: 189 / 255, green: 178 / 255, blue: 166 / 255)
@@ -49,27 +50,87 @@ extension View {
     }
 }
 
-/// Cream for the one button that leads on, outlined for the others.
+/// Cream for the one button that leads on, outlined for the others. Both fill with
+/// liquid under the pointer, as on the website.
 struct BrandButtonStyle: ButtonStyle {
     var isPrimary = false
     var isLarge = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        BrandButton(configuration: configuration, isPrimary: isPrimary, isLarge: isLarge)
+    }
+}
+
+private struct BrandButton: View {
+    let configuration: ButtonStyle.Configuration
+    let isPrimary: Bool
+    let isLarge: Bool
+    @State private var isFilled = false
+    /// Where the pointer came in, from 0 on the left to 1 on the right.
+    @State private var origin = 0.5
+    @State private var width: CGFloat = 1
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    func makeBody(configuration: Configuration) -> some View {
+    var body: some View {
         let shape = RoundedRectangle(cornerRadius: isLarge ? 12 : 8)
         configuration.label
             .font(.custom("HostGrotesk-SemiBold", size: isLarge ? 15 : 13))
             .padding(.horizontal, isLarge ? 22 : 12)
             .frame(minHeight: isLarge ? 42 : 28)
-            .foregroundStyle(isPrimary ? Brand.ink : Brand.cream)
-            .background(isPrimary ? Brand.cream : Brand.ink, in: shape)
+            .foregroundStyle(isPrimary || isFilled ? Brand.ink : Brand.cream)
+            .background {
+                ZStack {
+                    isPrimary ? Brand.cream : Brand.ink
+                    LiquidFill(isFilled: isFilled, origin: origin, reduceMotion: reduceMotion)
+                }
+                .clipShape(shape)
+            }
             .overlay { if !isPrimary { shape.strokeBorder(Brand.line) } }
             .contentShape(shape)
             .opacity(isEnabled ? 1 : 0.4)
-            .brightness(configuration.isPressed ? -0.08 : 0)
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.96 : 1)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+            .brightness(configuration.isPressed ? -0.08 : 0)
+            .animation(.easeOut(duration: 0.15), value: configuration.isPressed)
+            .animation(.easeOut(duration: 0.2), value: isFilled)
+            .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = max(1, $0) }
+            .onContinuousHover { phase in
+                switch phase {
+                case .active(let point):
+                    guard isEnabled, !isFilled else { return }
+                    origin = min(1, max(0, point.x / width))
+                    isFilled = true
+                case .ended: isFilled = false
+                }
+            }
+    }
+}
+
+/// Four drops that grow from one point, each a little behind the last. The orange one
+/// stays.
+private struct LiquidFill: View {
+    let isFilled: Bool
+    let origin: Double
+    let reduceMotion: Bool
+
+    var body: some View {
+        GeometryReader { box in
+            let drops = reduceMotion ? [Brand.orange] : [Brand.blue, Brand.cream, Brand.red, Brand.orange]
+            ForEach(Array(drops.enumerated()), id: \.offset) { index, color in
+                Circle()
+                    .fill(color)
+                    .frame(width: box.size.width * 2.4, height: box.size.width * 2.4)
+                    .position(x: box.size.width * origin, y: box.size.height)
+                    .scaleEffect(isFilled ? 1 : 0, anchor: UnitPoint(x: origin, y: 1))
+                    .animation(
+                        reduceMotion
+                            ? nil
+                            : .smooth(duration: isFilled ? 0.8 : 0.45)
+                                .delay(Double(isFilled ? index : 3 - index) * (isFilled ? 0.08 : 0.04)),
+                        value: isFilled)
+            }
+        }
+        .accessibilityHidden(true)
     }
 }
 

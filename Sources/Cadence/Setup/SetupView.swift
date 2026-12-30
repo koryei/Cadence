@@ -139,7 +139,7 @@ private struct DownloadControls: View {
             .frame(width: 280)
             Button("Cancel", action: cancel).buttonStyle(.brand)
         case .failed(let message):
-            Label(message, systemImage: "exclamationmark.triangle").font(Brand.small)
+            ProblemText(message)
             Button("Try Again", action: start).primary()
         }
     }
