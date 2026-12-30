@@ -229,7 +229,8 @@ those spellings is [`Resources/spelling-variants.txt`](Sources/BenchCore/Resourc
 Matching the spellings arrived on 2026-12-30 and lowered every figure: it took
 0.14 points off the 504-clip set. Figures printed before then counted the two
 spellings as different words, so a rate from under one rule is never compared
-with a rate from under the other. It is not comparable with the engine's
+with a rate from under the other. The [accuracy lab](accuracy-lab/README.md)
+counts every run both ways and holds the figures behind this one. It is not comparable with the engine's
 published 3.41%, which comes from five long recordings and a different way of
 matching spellings.
 
