@@ -29,6 +29,12 @@ jobs:
         with:
           ref: main
           persist-credentials: false
+      # Pages versions every deploy by the commit this run is for, so a second
+      # release from one commit deploys nothing and still reports success.
+      - name: Refuse a commit that already carries a release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/check_release_commit.sh "$GITHUB_SHA"
       - run: scripts/stamp_site.sh
         env:
           GH_TOKEN: ${{ github.token }}

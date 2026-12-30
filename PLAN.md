@@ -196,8 +196,9 @@ until it has been measured on a named Mac.
 
 1. A third-party bench, not our arithmetic. We submit to the public app bench and
    report its figure, whatever it says.
-2. A clip set with gold punctuation and casing, so Zero Edit Rate is real. Our current
-   clips cannot produce it at all.
+2. A clip set with gold punctuation and casing, so Zero Edit Rate is real. Our own
+   clips cannot produce it at all; the public split of the bench behind the leaderboard
+   can, under the conditions set out below.
 3. A published method and a harness anyone can re-run, naming the Mac, macOS version
    and network for every number. This is already a project rule.
 4. Rivals measured on the same clips and hardware, on a separate machine. Never on the
@@ -237,6 +238,51 @@ Reach:
 - Onboarding that gets a first sentence dictated inside thirty seconds.
 - Apps that refuse Accessibility, which already fall back to pasting.
 - Polished mode, as step 5 above.
+
+### Zero setup: how 2.0 gets names right
+
+The owner's direction, stated 2026-12-30: nobody should have to open Settings or fill in
+a Personal Dictionary to get names, brands and formatting right. Whatever 2.0 does has
+to work on a fresh install with nothing configured. Four parts, each naming the cost it
+must stay inside:
+
+1. **Words already on the screen.** At the moment the key is pressed, read the focused
+   window's title, the file path and nearby visible text through Accessibility, so a
+   word the person can see ("Whop", a repository name, a colleague's name) wins a
+   phonetic tie-break. Under 2 ms, entirely local, nothing stored beyond the dictation.
+2. **A built-in modern lexicon.** A pre-compiled phonetic table of developer, AI and
+   internet proper nouns, guarded by surrounding context so ordinary English is never
+   replaced by something that sounds like it. Under 1 ms.
+3. **Learning from corrections, silently.** When a person edits a word we inserted,
+   within a few seconds, learn that mapping locally without asking. This replaces the
+   dictionary as a thing a person has to fill in.
+4. **Sentence shape and spoken commands.** Full stops, capitals and paragraph breaks
+   that match what people send, plus "new line", "bullet point" and "scratch that".
+
+The precedent matters: the personal dictionary fed to the model as an initial prompt
+made accuracy worse by 1.62 points and cost 580 ms, because the model does not take
+hints that way. Everything above therefore works on the text the model produced, not on
+the model. It also cannot repair a word heard as a different word; only the four parts
+that decide whether a person edits are ours to win.
+
+### The Zero Edit Rate ruler changed on 2026-12-30
+
+Voice Arena publishes the public test split of the dataset behind its leaderboard: 151
+clips, 71 speakers, 43.9 minutes, seven domains, with two references per clip, one of
+what was said and one of what should land on the page. That removes requirement 2 above
+for comparison purposes: we can be measured on the same clips the leaders were.
+
+Two conditions come with it, and both are recorded here because getting them wrong would
+produce a number that flatters us.
+
+- **Their licence is CC-BY-NC-4.0.** The audio and references are never committed to
+  this repository, never redistributed, and never shipped. Our own CC-BY clip set stays
+  a separate job, needed only if we want a set we can publish.
+- **Their headline is not string equality.** Zero Edit Rate there is a 3-of-5 majority of
+  five language-model judges asking whether a draft could be sent as-is. Our harness
+  measures exact equality, which is stricter. The two numbers are never compared. We
+  report exact equality as a floor and only claim a comparison once the judged protocol
+  is run on the same clips.
 
 ### Not in 2.0
 
@@ -288,3 +334,31 @@ and a green pull request, as CLAUDE.md requires.
 - **Accuracy:** win Zero Edit Rate with formatting, numbers and casing, self-corrections,
   the personal dictionary and voice commands, while staying under 200 MB peak. No
   bigger model.
+
+### Decisions on the first dictation score (2026-12-30)
+
+`base.en` scored 4.6% exact Zero Edit Rate and 10.3% word error rate on the 151-clip
+public dictation split, on a Linux stand-in for the engine
+([PR #36](https://github.com/koryei/Cadence/pull/36)). Misheard words are most of the
+failures.
+
+- **Model:** no decision yet. The owner wants to see a comparison of models first.
+  Until then "No bigger model" above is under review, and `base.en` stays the default.
+- **Contacts:** Cadence will ask for Contacts access during setup, to learn people's
+  names. Not built yet.
+- **Releases:** work from this push is merged to `main` only. No new release until the
+  owner has reviewed it.
+
+### North star for 2.0 (owner, 2026-12-30)
+
+First on all three axes on Apple silicon. These are targets, none is met yet.
+
+| Axis | Target |
+|---|---|
+| Speed | burst latency under 80 ms |
+| Accuracy | Zero Edit Rate above 83.5% out of the box, ahead of Wispr Flow, Superwhisper and FluidVoice |
+| Efficiency | idle under 50 MB (about 22 MB today), 0% idle CPU and GPU, no telemetry, peak within 1.8 GB |
+
+The stronger model may use memory up to the existing 1.8 GB guardrail in
+[GOALS.md](GOALS.md). This replaces "No bigger model" and the 200 MB peak above.
+Which model ships is still decided from the measurements.

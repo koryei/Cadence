@@ -83,6 +83,19 @@ jobs:
           path: ${{ runner.temp }}/screenshots
           retention-days: 7
 
+  # The steps that make a release disk image, signed with a certificate made on the spot
+  # and deleted afterwards. The real one is kept offline and never on a build server, so
+  # this is the only place the image itself is ever opened.
+  packaging:
+    name: Check the release disk image on Mac
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/check_packaging.sh
+
   installer:
     name: Install the published app on Mac
     runs-on: macos-26
