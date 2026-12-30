@@ -34,6 +34,15 @@ version 1.
 
 - Building and testing need a Mac with Apple silicon. Code written on another
   system is untested until it has run on one. Say so plainly.
+- Routine work belongs on CI, not on the owner's Mac. Compilation, unit tests, static
+  checks and disk-image packaging checks all run on GitHub Actions. The owner asked for
+  this on 2026-12-30.
+- Use the owner's Mac only for a quick, isolated bare-metal latency or memory
+  measurement, and only once a pull request is completely green. A Mac inside a virtual
+  machine cannot stand in for those numbers: no real Metal, no real audio path.
+- Signing a real release is the one exception. It needs the certificate, which
+  PLAN.md's risks keep offline and never on a build server. Everything up to that step
+  is checked in CI with a throwaway certificate.
 - Never run `scripts/run_desktop_tests.sh` on someone's own Mac. It types into other
   apps.
 - Sign releases only with the existing certificate, as described in
