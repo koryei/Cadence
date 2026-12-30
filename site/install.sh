@@ -14,8 +14,8 @@
 #   CADENCE_NO_OPEN  set to 1 to leave the app closed afterwards
 set -euo pipefail
 
-version="1.0.0"
-checksum="a24747663195633a2db73255e42667287db966b7d2425ccc39be60256b5dbbdb"
+version="1.0.1"
+checksum="665bd2675e747ca65c6e46be4d46c5cc3ec04587f63c78843be1714c069f0ccc"
 identifier="io.github.koryei.cadence"
 # The fingerprint of the certificate that signs every release.
 certificate="17f04d0f438339e7712e7b3854ba0485831c010c"
