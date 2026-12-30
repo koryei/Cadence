@@ -1,5 +1,7 @@
 # Cadence
 
+![Cadence: hold a key, say it, and it’s typed](site/brand/social.png)
+
 Cadence is a free, open-source voice dictation app for Macs with Apple silicon.
 Hold a key, speak in English, let go, and the text appears where your cursor is.
 
@@ -39,6 +41,7 @@ Or see [the other ways to install Cadence](docs/INSTALL.md).
 | [GOALS.md](GOALS.md) | What we measure and the latest results |
 | [PRINCIPLES.md](PRINCIPLES.md) | How we settle tradeoffs |
 | [engine/README.md](engine/README.md) | The speech engine and our changes to it |
+| [site/brand/README.md](site/brand/README.md) | The logo, colours and typefaces |
 | [docs/RELEASING.md](docs/RELEASING.md) | How to make a release |
 
 `swift test` runs the tests. On a Mac, `scripts/build_app.sh --help` explains how to
