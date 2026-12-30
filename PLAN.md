@@ -375,3 +375,32 @@ First on all three axes on Apple silicon. These are targets, none is met yet.
 The stronger model may use memory up to the existing 1.8 GB guardrail in
 [GOALS.md](GOALS.md). This replaces "No bigger model" and the 200 MB peak above.
 Which model ships is still decided from the measurements.
+
+### Feasibility and plan for the three goals (2026-12-30)
+
+First results on the 151-clip public dictation split, on a Linux CPU port, not on a Mac:
+
+| Model | Clips needing no edit (exact) | Words wrong | Best case with perfect formatting |
+|---|---|---|---|
+| `base.en` | 4.6% | 10.3% | 18.5% |
+| `small.en` | 4.6% | 8.3% | 26.5% |
+
+| Goal | Verdict |
+|---|---|
+| Efficiency | Reachable. About 22 MB idle and no telemetry today. Peak with a stronger model still needs a Mac figure |
+| Speed, bursts under 80 ms | Plausible with `base.en` and a trimmed encoder. Doubtful with `small.en`. Unmeasured |
+| Accuracy, above 83.5% exact | Not reachable with these models. The published 83.5% is scored by AI judges, so it is also not the same ruler |
+
+**Accuracy goal, approved by the owner on 2026-12-30:** beat Wispr Flow,
+Superwhisper and FluidVoice on the same clips, the same Mac and the same scoring.
+This replaces "above 83.5%". A second engine for a non-Whisper model is not yet
+approved: show the owner the numbers and ask first.
+
+Order of work. Each step ends in numbers that decide the next:
+
+1. Measure the speed and memory changes on the M5 (#21, #24, #25) and merge what holds up.
+2. Connect name matching and formatting (#41, #44, #45) and measure again.
+3. Compare more models (Parakeet, Distil-Whisper, large-v3-turbo), then time the best on a Mac.
+4. If a non-Whisper model wins, run it in a new engine behind the same interface.
+5. Measure the rivals on the same clips.
+6. Real microphone and real app testing by the owner, then 2.0.
