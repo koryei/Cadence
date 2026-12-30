@@ -103,7 +103,7 @@ public final class CursorInserter: TextInserter, @unchecked Sendable {
             case .stop(let reason): return .notInserted(reason)
             case .paste:
                 deafApps.insert(app)
-                attempt.withdraw()
+                guard attempt.withdraw() else { return .notInserted(.rejectedByApp) }
             }
         case .paste:
             break

@@ -63,7 +63,7 @@ struct InsertionRulesTests {
         #expect(sent.commit())
         #expect(!sent.giveUp())
         // The app ignored it, but it is now too late to try pasting.
-        sent.withdraw()
+        #expect(!sent.withdraw())
         #expect(!sent.commit())
     }
 }
