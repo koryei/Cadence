@@ -26,6 +26,7 @@ public enum UpdateFailure: Error, Sendable, Equatable, CustomStringConvertible {
     case offline
     case badAnswer
     case wrongFile
+    case imageNotOpened
     case wrongSignature
     case needsNewerMacOS(String)
     case diskFull
@@ -40,6 +41,8 @@ public enum UpdateFailure: Error, Sendable, Equatable, CustomStringConvertible {
             "The update site isn't answering properly. Try again later."
         case .wrongFile:
             "The download isn't the published file, so it was not installed. Try again later."
+        case .imageNotOpened:
+            "The download couldn't be opened, so it was not installed. Try again later."
         case .wrongSignature:
             "The new version isn't signed by the maker of this one, so it was not installed."
         case .needsNewerMacOS(let version):

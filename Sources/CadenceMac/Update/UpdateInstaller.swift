@@ -1,6 +1,7 @@
 import CadenceCore
 import Darwin
 import Foundation
+import os
 
 /// Puts a new version in the place of the installed one.
 ///
@@ -60,8 +61,13 @@ struct UpdateInstaller: Sendable {
     /// about the installed app.
     func prepare(_ image: URL, version: AppVersion) throws -> PreparedUpdate {
         defer { try? FileManager.default.removeItem(at: workFolder) }
-        try DiskImage.open(image, at: mountPoint)
         defer { DiskImage.close(at: mountPoint) }
+        do {
+            try DiskImage.open(image, at: mountPoint)
+        } catch {
+            updateLog.error("The disk image did not open: \(String(describing: error), privacy: .public)")
+            throw UpdateFailure.imageNotOpened
+        }
         let offered = mountPoint.appendingPathComponent("Cadence.app")
         try check(offered, is: version)
 
@@ -79,6 +85,7 @@ struct UpdateInstaller: Sendable {
             try check(update.copy, is: version)
         } catch {
             update.discard()
+            updateLog.error("Copying failed: \(String(describing: error), privacy: .public)")
             throw Self.explain(error)
         }
         return update
@@ -161,37 +168,8 @@ struct PreparedUpdate: Sendable {
 
     private func changePlaces() throws(UpdateFailure) {
         guard renamex_np(copy.path, installer.app.path, UInt32(RENAME_SWAP)) != 0 else { return }
-        throw errno == EPERM || errno == EACCES ? .blockedByMacOS : .notReplaced
-    }
-}
-
-/// Opens disk images without showing them to the person.
-enum DiskImage {
-    static func open(_ image: URL, at folder: URL) throws(UpdateFailure) {
-        let result = hdiutil([
-            "attach", "-quiet", "-readonly", "-nobrowse", "-noautoopen", "-mountpoint", folder.path,
-            image.path,
-        ])
-        guard result else { throw .wrongFile }
-    }
-
-    static func close(at folder: URL) {
-        guard FileManager.default.fileExists(atPath: folder.path) else { return }
-        if !hdiutil(["detach", "-quiet", folder.path]) {
-            _ = hdiutil(["detach", "-quiet", "-force", folder.path])
-        }
-    }
-
-    private static func hdiutil(_ arguments: [String]) -> Bool {
-        let tool = Process()
-        tool.executableURL = URL(fileURLWithPath: "/usr/bin/hdiutil")
-        tool.arguments = arguments
-        // Nobody is there to answer a question, such as a licence to agree to.
-        tool.standardInput = FileHandle.nullDevice
-        tool.standardOutput = FileHandle.nullDevice
-        tool.standardError = FileHandle.nullDevice
-        guard (try? tool.run()) != nil else { return false }
-        tool.waitUntilExit()
-        return tool.terminationStatus == 0
+        let code = errno
+        updateLog.error("The apps could not change places: \(String(cString: strerror(code)), privacy: .public)")
+        throw code == EPERM || code == EACCES ? .blockedByMacOS : .notReplaced
     }
 }

@@ -5,7 +5,8 @@ import Testing
 
 /// Replaces real, signed apps, in a scratch folder only. `scripts/check_update.sh`
 /// builds and signs them with throwaway certificates and then runs these tests.
-@Suite(.enabled(if: fixtures != nil), .timeLimit(.minutes(2)))
+/// One at a time, because macOS is slow to handle many disk images at once.
+@Suite(.serialized, .enabled(if: fixtures != nil), .timeLimit(.minutes(2)))
 struct UpdateInstallerTests {
     private let folder: ScratchFolder
     private let apps: URL
@@ -169,7 +170,7 @@ struct UpdateInstallerTests {
 
     @Test func aFileThatIsNoDiskImageIsRefused() throws {
         try folder.write("not a disk image", to: "broken.dmg")
-        try expectRefused(folder.file("broken.dmg"), .wrongFile)
+        try expectRefused(folder.file("broken.dmg"), .imageNotOpened)
     }
 
     @Test func aCopyThatWasChangedWhileWaitingIsRefused() throws {
@@ -243,6 +244,19 @@ struct UpdateInstallerTests {
         #expect(throws: UpdateObstacle.developmentBuild) {
             try installer(at: fixture("adhoc"))
         }
+    }
+}
+
+struct DiskImageTests {
+    @Test func aWarningIsNotAFailure() throws {
+        try DiskImage.run("/bin/sh", "-c", "echo 'warning: this is deprecated' >&2")
+    }
+
+    @Test func aFailureSaysWhy() throws {
+        let failure = #expect(throws: DiskImage.ToolFailure.self) {
+            try DiskImage.run("/bin/sh", "-c", "echo 'no such image' >&2; exit 3")
+        }
+        #expect(failure?.description == "sh ended with code 3: no such image")
     }
 }
 

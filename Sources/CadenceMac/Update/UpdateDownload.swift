@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import os
 
 /// Asks the site for the newest version and downloads it.
 struct UpdateDownload: Sendable {
@@ -48,6 +49,7 @@ struct UpdateDownload: Sendable {
             }
             return data
         } catch let error as URLError where error.code != .cancelled {
+            updateLog.error("The connection failed with code \(error.code.rawValue)")
             throw UpdateFailure.offline
         }
     }

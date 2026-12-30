@@ -1,5 +1,6 @@
 import Foundation
 import Security
+import os
 
 /// Who made an app, according to its signature.
 ///
@@ -56,7 +57,9 @@ struct AppIdentity: Sendable, Equatable {
         let everything = SecCSFlags(
             rawValue: kSecCSStrictValidate | kSecCSCheckNestedCode | kSecCSCheckAllArchitectures
                 | kSecCSRestrictSymlinks)
-        guard SecStaticCodeCheckValidity(app, [everything, .noNetworkAccess], rule) == errSecSuccess else {
+        let result = SecStaticCodeCheckValidity(app, [everything, .noNetworkAccess], rule)
+        guard result == errSecSuccess else {
+            updateLog.error("The signature was refused with code \(result)")
             throw .wrongSignature
         }
         let details = Self.details(of: app)
