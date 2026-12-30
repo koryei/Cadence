@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Cadence: dictation for Mac</title>
+<meta name="description" content="Hold a key, say it, and it’s typed. Free, open-source dictation in English for Macs with Apple silicon.">
+<link rel="canonical" href="https://koryei.github.io/Cadence/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://koryei.github.io/Cadence/">
+<meta property="og:title" content="Cadence: dictation for Mac">
+<meta property="og:description" content="Hold a key, say it, and it’s typed. Your voice stays on your Mac.">
+<meta property="og:image" content="https://koryei.github.io/Cadence/brand/social.png">
+<meta property="og:image:alt" content="The Cadence logo over liquid metal in blue, cream, orange and red">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#07080F">
+<link rel="icon" href="brand/logo/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="brand/fonts/host-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="brand/tokens.css">
+<link rel="stylesheet" href="style.css">
+<script src="demo.js" type="module"></script>
+</head>
+<body>
+<canvas id="liquid" aria-hidden="true"></canvas>
+
+<header>
+<strong>Cadence</strong>
+<nav aria-label="Main">
+<a href="https://github.com/koryei/Cadence">Source</a>
+<a href="https://github.com/koryei/Cadence/blob/main/docs/INSTALL.md">Install guide</a>
+</nav>
+<svg class="mark" viewBox="0 0 100 100" role="img" aria-label="The Cadence icon, as it looks in the menu bar"><path fill="currentColor" d="M30 4H70C84 4 95 14 96 28C96 34 92 37.5 86 40.5C81 43 77 44.5 72.5 44C66 43.2 62.5 38.5 58 34.5C54 31 49.5 29 44 29C32.5 29 23 38.4 23 50C23 61.6 32.5 71 44 71C49.5 71 54 69 58 65.5C62.5 61.5 66 56.8 72.5 56C77 55.5 81 57 86 59.5C92 62.5 96 66 96 72C95 86 84 96 70 96H30C15.6 96 4 84.4 4 70V30C4 15.6 15.6 4 30 4Z"/></svg>
+<time id="clock" aria-hidden="true"></time>
+</header>
+
+<main>
+<div class="offer">
+<h1><span>Hold a key, say it,</span> <span>and it’s typed</span></h1>
+<p class="lead">Cadence is a free dictation app that waits in your Mac’s menu bar. It turns English speech into text on the Mac itself, so your voice never leaves it.</p>
+</div>
+
+<section class="demo" aria-label="Demo">
+<div class="press">
+<button type="button" id="key" class="key" aria-describedby="hint">
+<svg viewBox="0 0 32 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M1 3h8l11 18h11M19 3h12"/></svg>
+<span>option</span>
+</button>
+<p id="hint">Press and hold</p>
+</div>
+<p class="result"><span id="words">Let’s move the call to Thursday.</span><span class="caret" aria-hidden="true"></span></p>
+<p class="note">A demo with sample sentences. It does not use your microphone. <button type="button" id="motion" hidden>Pause motion</button></p>
+</section>
+
+<section class="install" aria-labelledby="install-label">
+<p id="install-label">To install, paste this into Terminal</p>
+<div class="command">
+<code id="command">curl -fsSL https://koryei.github.io/Cadence/install.sh | bash</code>
+<button type="button" id="copy" hidden>Copy command</button>
+</div>
+<p class="terms">Needs Apple silicon and macOS 15 or later. Version 1.0.0 is a pre-release. Apple has not checked it, and this command skips the warning macOS would show. <a href="install.sh">Read the script</a></p>
+</section>
+</main>
+</body>
+</html>

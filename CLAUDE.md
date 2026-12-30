@@ -17,7 +17,8 @@ These files are the source of truth. Link to them instead of copying them.
 
 As of 2026-12-30 every part of version 1 is built, and 1.0.0 is published as a
 pre-release. The owner still has to try it with a real microphone and real apps.
-The site and the one-line installer are in `site/`. Polished mode comes after
+The site and the one-line installer are in `site/`, and
+the brand is in [site/brand/README.md](site/brand/README.md). Polished mode comes after
 version 1.
 
 ## Hard limits
