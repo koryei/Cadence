@@ -36,6 +36,9 @@ version 1.
   system is untested until it has run on one. Say so plainly.
 - Never run `scripts/run_desktop_tests.sh` on someone's own Mac. It types into other
   apps.
+- Only Cadence belongs on the owner's Mac. Never install another dictation app there,
+  not even to compare: measure rivals on a separate machine, or use published numbers.
+  The owner said this plainly on 2026-12-30.
 - Sign releases only with the existing certificate, as described in
   [docs/RELEASING.md](docs/RELEASING.md). A new one would reset users' permissions.
 - Judge speed, memory and accuracy changes with `bench/perf.sh`, comparing both
