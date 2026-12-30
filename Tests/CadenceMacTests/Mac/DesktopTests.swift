@@ -27,6 +27,8 @@ struct DesktopTests {
         let inserter = CursorInserter(alwaysPastes: alwaysPastes)
         #expect(await insert("Héllo 👋 world.", with: inserter) == .inserted)
         pause(1.5)
+        // A busy server can briefly refuse to say what the document holds.
+        waitFor { text(of: app) != nil }
         // The cursor starts at the beginning of the document.
         #expect(text(of: app) == "Héllo 👋 world.Before. ")
         #expect(NSPasteboard.general.string(forType: .string) == "the user's own text")
