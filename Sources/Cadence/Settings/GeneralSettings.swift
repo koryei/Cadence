@@ -20,7 +20,7 @@ struct GeneralSettings: View {
                     ForEach(HotkeyChoice.allCases) { Text("\($0.title)  \($0.symbol)").tag($0) }
                 }
             } footer: {
-                Text(keyHelp).font(Brand.small).foregroundStyle(.secondary)
+                Text(keyHelp).font(Brand.small).foregroundStyle(Brand.quiet)
             }
 
             Section {
@@ -44,7 +44,7 @@ struct GeneralSettings: View {
                     }
                 } footer: {
                     Text("Cadence kept the original file and uses every entry it could read.")
-                        .font(Brand.small).foregroundStyle(.secondary)
+                        .font(Brand.small).foregroundStyle(Brand.quiet)
                 }
             }
             if let problem { ProblemText(problem) }

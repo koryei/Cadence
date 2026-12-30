@@ -100,7 +100,7 @@ struct EntryField<Field: View>: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(name).font(Brand.strong)
             field.modifier(BrandFieldStyle()).accessibilityLabel(name)
-            Text(help).font(Brand.small).foregroundStyle(.secondary)
+            Text(help).font(Brand.small).foregroundStyle(Brand.quiet)
         }
     }
 }

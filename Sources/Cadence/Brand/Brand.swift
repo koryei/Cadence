@@ -37,7 +37,7 @@ extension View {
     /// The look every window starts from.
     func branded() -> some View {
         font(Brand.body)
-            .foregroundStyle(Brand.cream, Brand.quiet)
+            .foregroundStyle(Brand.cream, Brand.quiet, Brand.line)
             .tint(Brand.orange)
             .preferredColorScheme(.dark)
     }
@@ -104,7 +104,7 @@ struct EmptyNote: View {
     var body: some View {
         VStack(spacing: 6) {
             Text(title).font(Brand.title(20))
-            Text(text).foregroundStyle(.secondary)
+            Text(text).foregroundStyle(Brand.quiet)
         }
         .multilineTextAlignment(.center)
         .padding(24)

@@ -40,7 +40,7 @@ struct SnippetSettings: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(snippet.trigger)
                     Text(snippet.expansion)
-                        .font(Brand.small).foregroundStyle(.secondary).lineLimit(1)
+                        .font(Brand.small).foregroundStyle(Brand.quiet).lineLimit(1)
                 }
             }
             if let problem { ProblemText(problem).padding([.horizontal, .bottom]) }

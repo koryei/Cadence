@@ -15,7 +15,7 @@ struct PillContent: View {
     var body: some View {
         content
             .font(.custom("HostGrotesk-Medium", size: 13.5))
-            .foregroundStyle(Brand.cream, Brand.quiet)
+            .foregroundStyle(Brand.cream)
             .padding(.horizontal, 16)
             // One size for the usual steps, so the pill does not jump about.
             .frame(minWidth: 136, minHeight: 38)
@@ -34,7 +34,7 @@ struct PillContent: View {
             HStack(spacing: 10) {
                 Waveform(levels: model.levels, isStill: reduceMotion)
                 if model.isHandsFree {
-                    Text("Tap to finish").foregroundStyle(.secondary)
+                    Text("Tap to finish").foregroundStyle(Brand.quiet)
                 }
             }
             .accessibilityElement()
@@ -55,7 +55,7 @@ struct PillContent: View {
                     .accessibilityHidden(true)
                 Text(message.title)
                 if let detail = message.detail {
-                    Text(detail).font(Brand.small).foregroundStyle(.secondary)
+                    Text(detail).font(Brand.small).foregroundStyle(Brand.quiet)
                 }
             }
         }

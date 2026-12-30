@@ -43,7 +43,7 @@ struct DictionarySettings: View {
                     Text(entry.written)
                     if !entry.heardAs.isEmpty {
                         Text("Heard as \(entry.heardAs.joined(separator: ", "))")
-                            .font(Brand.small).foregroundStyle(.secondary)
+                            .font(Brand.small).foregroundStyle(Brand.quiet)
                     }
                 }
             }

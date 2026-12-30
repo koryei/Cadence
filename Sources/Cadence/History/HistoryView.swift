@@ -19,7 +19,7 @@ struct HistoryView: View {
             list
             Text(footnote)
                 .font(Brand.small)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Brand.quiet)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(16)
         }
@@ -94,9 +94,9 @@ private struct HistoryRow: View {
                 if let text = entry.text {
                     Text(text).lineLimit(4).textSelection(.enabled)
                 } else {
-                    Text(entry.outcome.missingText).foregroundStyle(.secondary)
+                    Text(entry.outcome.missingText).foregroundStyle(Brand.quiet)
                 }
-                Text(caption).font(Brand.small).foregroundStyle(.secondary)
+                Text(caption).font(Brand.small).foregroundStyle(Brand.quiet)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             buttons
