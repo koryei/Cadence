@@ -14,7 +14,7 @@ Hold a key, speak in English, let go, and the text appears where your cursor is.
   wrong they are waiting in History.
 - **Yours:** teach it names and terms, and make short phrases expand into longer text.
 
-**Status:** version 1.0.1 is a pre-release. It has been tested with recorded speech,
+**Status:** version 1.0.2 is a pre-release. It has been tested with recorded speech,
 but not yet in daily use with a microphone.
 
 ## Use it

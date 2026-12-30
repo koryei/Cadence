@@ -3,7 +3,7 @@
 This is the working plan for the first version. [GOALS.md](GOALS.md) defines
 success and [PRINCIPLES.md](PRINCIPLES.md) settles tradeoffs.
 
-**Current step:** step 4. Version 1.0.1 is published as a pre-release. It becomes the
+**Current step:** step 4. Version 1.0.2 is published as a pre-release. It becomes the
 full release once the owner has tried it with a real microphone and everyday apps.
 
 ## What the first version does
