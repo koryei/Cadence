@@ -24,3 +24,19 @@ From then on, every copy of Cadence that updates automatically installs the new 
 within about a day, without asking. So do step 4 with care: a release that does not
 start cannot repair itself. A mistake is corrected by publishing a higher version
 number, because Cadence never goes back to a lower one.
+
+## What CI checks, and what still needs the certificate
+
+Building, testing and checking the disk image happen on GitHub Actions, so no release
+packaging is verified on the owner's Mac. `scripts/check_packaging.sh` does the work of
+step 3 with two things swapped: a version nobody ships (99.9.9) and a certificate that
+`scripts/make_certificate.sh` makes in a temporary folder and deletes afterwards. It
+never reads the signing folder. So a disk image that does not open, a missing licence or
+an app whose designated requirement no longer names its certificate fails on the pull
+request, long before a release is near.
+
+Signing with the real certificate has not moved to CI, and must not: whoever holds it
+can publish an update that every copy of Cadence installs by itself, so it stays offline
+and off build servers (see the Risks in [PLAN.md](../PLAN.md)). Step 3 on the owner's Mac
+is still the only place a release is signed with it, and step 4 still needs a person with
+a microphone.
