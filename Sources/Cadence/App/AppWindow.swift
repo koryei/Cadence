@@ -50,6 +50,8 @@ final class AppWindow: NSObject, NSWindowDelegate {
         // The liquid runs up behind the title bar.
         window.styleMask.insert(.fullSizeContentView)
         window.titlebarAppearsTransparent = true
+        // Still read out by VoiceOver and listed in the Window menu.
+        window.titleVisibility = .hidden
         window.appearance = NSAppearance(named: .darkAqua)
         window.backgroundColor = NSColor(Brand.ink)
         window.isReleasedWhenClosed = false

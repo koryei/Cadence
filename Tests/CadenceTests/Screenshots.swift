@@ -147,7 +147,8 @@ struct Screenshots {
         window.contentView = NSHostingView(rootView: view.branded())
         window.makeKeyAndOrderFront(nil)
         window.orderFrontRegardless()
-        RunLoop.main.run(until: Date() + 0.4)
+        // The liquid needs a moment: its shader is compiled when a window opens.
+        RunLoop.main.run(until: Date() + (height > 100 ? 1.2 : 0.4))
         defer { window.close() }
 
         let file = folder.appendingPathComponent("\(name)-\(scheme.rawValue).png")

@@ -107,9 +107,9 @@ private struct SetupPage<Controls: View>: View {
             Text(title)
                 .font(Brand.title(28))
                 .accessibilityAddTraits(.isHeader)
-            Text(text).foregroundStyle(.secondary)
+            Text(text).foregroundStyle(Brand.quiet)
             if let note {
-                Text(note).font(Brand.small).foregroundStyle(.secondary)
+                Text(note).font(Brand.small).foregroundStyle(Brand.quiet)
             }
             VStack(spacing: 16) { controls }
                 .padding(.top, 12)
