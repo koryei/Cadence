@@ -1,0 +1,37 @@
+{
+  "device": "BlackHole 2ch",
+  "timeout_seconds": 10,
+  "settle_seconds": 1,
+  "apps": [
+    {
+      "id": "cadence",
+      "name": "Cadence",
+      "version": "1.0.2",
+      "bundleIdentifier": "io.github.koryei.cadence",
+      "processing": "local",
+      "network": "REPLACE ME: region and connection, for example home fibre, 200 Mbit/s, Berlin",
+      "hotkey": "fn",
+      "style": "hold"
+    },
+    {
+      "id": "rival-cloud",
+      "name": "Rival, a cloud dictation app",
+      "version": "REPLACE ME: the version you are measuring",
+      "bundleIdentifier": "com.example.rivalcloud",
+      "processing": "cloud",
+      "network": "REPLACE ME: region and connection",
+      "hotkey": "right-option",
+      "style": "hold"
+    },
+    {
+      "id": "rival-toggle",
+      "name": "Rival, an app that starts on one press and stops on the next",
+      "version": "REPLACE ME: the version you are measuring",
+      "bundleIdentifier": "com.example.rivaltoggle",
+      "processing": "local",
+      "network": "REPLACE ME: region and connection",
+      "hotkey": "cmd+shift+space",
+      "style": "toggle"
+    }
+  ]
+}

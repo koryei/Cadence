@@ -170,6 +170,69 @@ Emmanuel Vincent, CC BY 4.0. Word timings, used only to choose the clips:
 [LibriSpeech Alignments](https://zenodo.org/records/2619474) by Loren Lugosch,
 CC BY 4.0. We mix, cut and lower the sound as described above.
 
+## Compare with other dictation apps
+
+`RivalBench` measures a real dictation app the way a person uses it: it presses
+the app's hotkey, plays a clip into a virtual microphone, waits for text at the
+cursor, and reads it back. Cadence goes through the same code, so our figures and
+a rival's come from one instrument.
+
+Once, before the first run:
+
+- [BlackHole 2ch](https://existential.audio/blackhole/), which turns sound played
+  into it back into a microphone. Install it yourself: this tool installs and
+  downloads nothing.
+- Accessibility permission for the program you start the run from, usually
+  Terminal, under System Settings > Privacy & Security > Accessibility. It is
+  needed to press the hotkey and to read the text field.
+- Microphone permission for the app under test, and its own Accessibility
+  permission if it asks for one. Another app's permissions cannot be granted or
+  read from here; if it hears nothing, every clip fails and the table says so.
+- A clip folder holding `manifest.json` and its sound files. Each clip in the
+  manifest has a `reference` text, because a clip without one cannot be scored.
+
+```sh
+cp bench/rivals.example.json bench/rivals.json   # fill in the apps you have
+bench/rival.sh --config bench/rivals.json --clips vendor/rival-clips --plan
+bench/rival.sh --config bench/rivals.json --clips vendor/rival-clips --app cadence
+```
+
+`--plan` prints what would run and touches nothing: no sound, no other app, no
+permission. A real run makes the virtual device the default input, and puts the
+previous device back on every way out, including Ctrl-C.
+
+One app per run: bring it to the front, click into a text field, then start the
+run. The run stops if the app is not in front, because the text would go
+somewhere else. Apps in the config are measured one at a time, each with its own
+run, on the same clips and the same Mac. Scores only compare when the machine,
+the clips and the network are the same, which is why the report names all three.
+
+### What is measured
+
+- **Zero Edit Rate** is the headline: the share of clips whose text a person
+  could send without changing a character. Capitals and punctuation count;
+  whitespace around the whole text does not. A failed clip stays in the count.
+- **Word error rate** follows the same rule as the accuracy tables above, so the
+  figure can be read next to Cadence's own.
+- **Clips with no word errors** ignores capitals and punctuation, so it is the
+  kindest the accuracy can look. Compare it with the Zero Edit Rate beside it.
+- **Time** runs from letting go of the key until text first appears in the field,
+  which is read every 5 milliseconds through the Accessibility API. A figure is
+  therefore accurate to about one reading.
+- **Memory** is the app's footprint together with the helpers it starts, read
+  every 2 milliseconds from the key press until the text is read. Peak and a
+  time-weighted average are reported against the owner's 200 MB limit.
+
+### What is still not measured
+
+- The first dictation after launching an app: the run starts straight away.
+- Whether a cloud app answered for the right clip. The field only shows text, so
+  a late answer is scored as the text it wrote.
+- Another app's permissions, as above. Only the failures table shows an app that
+  heard nothing.
+- An app this tool cannot reach: one whose hotkey is not a key it knows, one that
+  needs a menu click, or a web page.
+
 # The earlier benchmarks
 
 ## What is timed
@@ -245,9 +308,11 @@ matching spellings.
 | `Sources/PerfBench` | Chooses the order, samples memory, compares and reports |
 | `Sources/AppWorker` | Hosts Cadence's code for PerfBench, one process for each side |
 | `Sources/BenchKit` | Runs clips through the app's dictation code and notes the times |
+| `Sources/BenchCore/Rival` | Clip manifests, zero-edit scoring, times, memory and the rival report |
+| `Sources/RivalBench` | Measures real dictation apps through a virtual microphone |
 | `Sources/MemoryHog` | Takes memory away, for `--pressure` |
 | `scripts/smoke_test.py` | Proves that PerfBench works, with a pretend engine |
 | `Tests` | Checks for the statistics, accuracy, memory sums, plan and timing |
 
-Everything except the parts in `Mac` folders, `LatencyBench` and `InsertTarget` also
-builds on Linux: `swift test --package-path bench`.
+Everything except the parts in `Mac` folders, `LatencyBench`, `InsertTarget` and
+`RivalBench` also builds on Linux: `swift test --package-path bench`.
