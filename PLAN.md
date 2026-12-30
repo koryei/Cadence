@@ -334,3 +334,31 @@ and a green pull request, as CLAUDE.md requires.
 - **Accuracy:** win Zero Edit Rate with formatting, numbers and casing, self-corrections,
   the personal dictionary and voice commands, while staying under 200 MB peak. No
   bigger model.
+
+### Decisions on the first dictation score (2026-12-30)
+
+`base.en` scored 4.6% exact Zero Edit Rate and 10.3% word error rate on the 151-clip
+public dictation split, on a Linux stand-in for the engine
+([PR #36](https://github.com/koryei/Cadence/pull/36)). Misheard words are most of the
+failures.
+
+- **Model:** no decision yet. The owner wants to see a comparison of models first.
+  Until then "No bigger model" above is under review, and `base.en` stays the default.
+- **Contacts:** Cadence will ask for Contacts access during setup, to learn people's
+  names. Not built yet.
+- **Releases:** work from this push is merged to `main` only. No new release until the
+  owner has reviewed it.
+
+### North star for 2.0 (owner, 2026-12-30)
+
+First on all three axes on Apple silicon. These are targets, none is met yet.
+
+| Axis | Target |
+|---|---|
+| Speed | burst latency under 80 ms |
+| Accuracy | Zero Edit Rate above 83.5% out of the box, ahead of Wispr Flow, Superwhisper and FluidVoice |
+| Efficiency | idle under 50 MB (about 22 MB today), 0% idle CPU and GPU, no telemetry, peak within 1.8 GB |
+
+The stronger model may use memory up to the existing 1.8 GB guardrail in
+[GOALS.md](GOALS.md). This replaces "No bigger model" and the 200 MB peak above.
+Which model ships is still decided from the measurements.
