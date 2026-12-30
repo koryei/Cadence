@@ -22,9 +22,10 @@ public enum WordErrorRate {
 
     /// Makes two spellings of the same speech comparable:
     /// lower case; hyphens and dashes become spaces; all other punctuation,
-    /// apostrophes included, is removed; Mr, Mrs, Dr and St are written out; and
-    /// whole numbers below one million become words. British and American
-    /// spellings are NOT matched up, so they count as errors.
+    /// apostrophes included, is removed; Mr, Mrs, Dr and St are written out;
+    /// whole numbers below one million become words; and the British spelling of
+    /// a word is turned into the American one, so that a person's choice of
+    /// spelling does not count as a misheard word.
     public static func normalisedWords(_ text: String) -> [String] {
         let separated = text.lowercased()
             // "1,000" is one number, so its comma must not split or join words.
@@ -39,8 +40,29 @@ public enum WordErrorRate {
     private static func expand(_ word: String) -> [String] {
         if let full = abbreviations[word] { return [full] }
         if let number = Int(word), (0..<1_000_000).contains(number) { return spelledOut(number) }
-        return [word]
+        return [spellingVariants[word] ?? word]
     }
+
+    /// British spellings and the American spelling each is turned into, read
+    /// once from `Resources/spelling-variants.txt`.
+    ///
+    /// A missing file stops the program on purpose: every figure the benchmark
+    /// has ever printed would quietly become a slightly different one, and no
+    /// reader of a result would be able to tell.
+    static let spellingVariants: [String: String] = {
+        guard
+            let path = Bundle.module.url(forResource: "spelling-variants", withExtension: "txt"),
+            let text = try? String(contentsOf: path, encoding: .utf8)
+        else {
+            fatalError("the spelling variants are missing from the benchmark's resources")
+        }
+        var table: [String: String] = [:]
+        for line in text.split(whereSeparator: \.isNewline) where !line.hasPrefix("#") {
+            let forms = line.split(separator: "\t")
+            if forms.count == 2 { table[String(forms[0])] = String(forms[1]) }
+        }
+        return table
+    }()
 
     private static let small = [
         "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",

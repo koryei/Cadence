@@ -1,0 +1,284 @@
+# The accuracy lab
+
+Answers one question: which change to the way the engine turns sound into words
+makes fewer words wrong, and what does it cost?
+
+[PerfBench](../README.md) covers time and memory. This lab covers only accuracy,
+on 504 clips from 72 speakers, 9,896 words in all. It reads the same speech
+model and follows the engine's own rules for preparing the sound, choosing each
+word piece and moving from window to window, so an idea can be tried here long
+before anyone touches the engine.
+
+- [Set it up](#set-it-up)
+- [Run an idea](#run-an-idea)
+- [Read the result](#read-the-result)
+- [The clips](#the-clips)
+- [The two scoring rules](#the-two-scoring-rules)
+- [Where the errors are](#where-the-errors-are)
+- [What this found on 2026-12-30](#what-this-found-on-2026-12-30)
+- [What this is not](#what-this-is-not)
+
+## Set it up
+
+`setup.sh` fetches the speech model and LibriSpeech, then builds and checks the
+clips. It downloads about 830 MB into `vendor/`, which git ignores, and installs
+nothing.
+
+```sh
+bench/accuracy-lab/setup.sh
+```
+
+The lab itself needs Python with `numpy` and `torch`. Any CPU-only torch works;
+there is no graphics card involved.
+
+```sh
+python3 -m venv .venv
+.venv/bin/pip install numpy torch
+```
+
+## Run an idea
+
+Each idea is a setting of `Options` in [`whisper_ref.py`](whisper_ref.py), and a
+run is named after the idea:
+
+```sh
+.venv/bin/python bench/accuracy-lab/lab.py run today --split tune
+.venv/bin/python bench/accuracy-lab/lab.py run beams3 --split tune --beams 3
+.venv/bin/python bench/accuracy-lab/lab.py run retry --split tune --retry
+```
+
+Results go to `vendor/accuracy-lab/raw/NAME.SPLIT.jsonl`, one line per clip with
+the text, every window's settings and how sure the model was. A run that is
+stopped and started again skips the clips it already has.
+
+`--split tune` is for trying things out; `--split held-out` is the only one that
+counts as a result. They share no speaker. `--sets` also accepts `noise10`,
+`noise5`, `quiet12` and `quiet20`, which need `bench/scripts/setup_perf.sh` to
+have fetched the cafeteria recording.
+
+## Read the result
+
+```sh
+.venv/bin/python bench/accuracy-lab/report.py today beams3 --split tune \
+  --english vendor/words_alpha.txt
+```
+
+The table is Markdown, one row per run, and the `Change` column compares each
+run with the first one clip by clip.
+
+| Column | Meaning |
+|---|---|
+| WER (95%) | Words wrong, missing or extra, as a share of the true words, with the interval from drawing the clips again 10,000 times |
+| Old rule | The same count with British and American spellings kept apart, which is how every figure before 2026-12-30 was counted |
+| Change (95%) | How much the error rate moved, and the interval of that difference, clip by clip |
+| Better / worse, p | Clips on which this run made fewer or more errors than the first, and the chance of a split at least that uneven if the two were equally good. Below 0.05 is a hint, not a result |
+| Spelling, Names, Mistakes | Where the errors are, counted under the old rule: see [below](#where-the-errors-are) |
+| Lost | Clips that came back empty, which is the one failure the project will not trade away |
+| Repeats | Clips that say the same few words three times in a row, the best-known way Whisper goes wrong |
+| Steps | Decoder steps: how many times the engine would run the decoder, or its rows for a beam. This is what makes a run slower, and 3.2 ms each is what it costs on an M5 |
+| Encoder s | Seconds of encoder work per clip. It does not depend on the decoding |
+
+## The clips
+
+[`bench/clips/accuracy.json`](../clips/accuracy.json) holds the 504 clips, their
+transcripts and one checksum each. 252 are `tune` and 252 are `held-out`; the two
+halves share no speaker. Speakers and recordings are ordered by the SHA-256 of
+their name, which is as good as random but always the same, so the split cannot
+drift.
+
+Half the clips are LibriSpeech test-clean and half test-other, and the two are
+very different: test-other is much harder and accounts for nearly all of the
+error rate. Report the parts separately when it matters.
+
+[`make_bursts.py`](make_bursts.py) cuts further sets of one and two seconds out
+of the same speech, for questions about a 1.5-second dictation. It needs the
+published word timings
+(<https://zenodo.org/records/2619474>, CC BY 4.0), which `setup.sh` does not
+fetch, and it has **not been run yet**: no result here uses it.
+
+## The two scoring rules
+
+`scoring.py` and [`BenchCore`](../Sources/BenchCore/WordErrorRate.swift) use the
+same rule, and `test_lab.py` holds the examples that keep them in step.
+
+Both sides are lowercased, punctuation is dropped, hyphens split words, Mr, Mrs,
+Dr and St are written out, whole numbers become words, and — since 2026-12-30 — a
+British spelling is turned into the American one. That last rule came with the
+accuracy lab. It does not change a single character of what the engine says; it
+changes what counts as a mistake. On the 504 clips it took 0.14 points off.
+
+Because of that, `report.py` counts every run twice: once with the spellings
+matched (`WER`) and once without (`Old rule`). A figure from before the rule
+arrived is an `Old rule` figure, and the two must never be compared.
+
+## Where the errors are
+
+The `kinds` function in [`scoring.py`](scoring.py) splits the errors of the old
+rule into three buckets, so that a change can be aimed at the right one:
+
+- **Spelling**: one side is the other's British form, such as `favour`/`favor`.
+- **Names**: the true word is not in a list of ordinary English words, so it is
+  a name or another rare word. The list is
+  [words_alpha.txt](https://github.com/dwyl/english-words), 370,105 words, about
+  4 MB, and is **not** committed: pass it with `--english` when it matters.
+  Without it, every non-spelling error counts as a mistake.
+- **Mistakes**: everything else, added words included.
+
+The split is rough by design. A rare ordinary word counts as a name, and a
+possessive is judged by the word it belongs to, so `albert's` is a name and
+`don't` is not.
+
+## What this found on 2026-12-30
+
+One change to how words are counted was made, and four ways of choosing words
+were tried. `tune` is for screening; `held-out` is the result, and the two halves
+share no speaker. A run is only believed when it moves `held-out`.
+
+### The starting point
+
+| Split | Part | Clips | Words | WER | Old rule |
+|---|---|---:|---:|---:|---:|
+| held-out | both | 252 | 4,804 | **7.31%** | 7.45% |
+| held-out | test-clean | 140 | 2,804 | 4.56% | 4.71% |
+| held-out | test-other | 112 | 2,000 | 11.15% | 11.30% |
+| tune | both | 252 | 5,092 | 7.88% | 8.05% |
+| tune | test-clean | 140 | 3,095 | 3.07% | 3.26% |
+| tune | test-other | 112 | 1,997 | 15.32% | 15.47% |
+
+The `tune`/test-clean figures land within a hundredth of the 3.25% the project
+reported on its 24 clips, which is what makes this set believable. The whole set
+is much higher only because half of it is test-other.
+
+Where the 358 errors of `held-out` are: **5 spelling**, **23 names** and **330
+mistakes**. Names are one error in fifteen, so they are not the problem. The mistakes are
+confident mishearings of ordinary words: `and` heard as `in`, `a` as `the`,
+`two` as `to`, `mine` as `my`.
+
+### 1. British and American spellings: a real gain, and free
+
+| Split | Before | After |
+|---|---:|---:|
+| held-out | 7.45% | **7.31%** |
+| tune | 8.05% | **7.88%** |
+
+0.14 points, no change to the engine, no cost when dictating. It is a change to
+what counts as a mistake, which is why every table here shows both counts.
+
+### 2. A personal dictionary in the prompt: worse, and unaffordable
+
+The run put 72 names and terms — the kind a person really keeps — before the
+start token, as OpenAI does for earlier text.
+
+| Split | Run | WER | Old rule | Change | Better / worse | p | Steps |
+|---|---|---:|---:|---|---:|---:|---:|
+| held-out | today | 7.31% | 7.45% | | | | 28.5 |
+| held-out | prompt | 8.93% | 9.08% | **+1.62** (+0.27 to +3.38) | 23 / 33 | 0.229 | 207.7 |
+| tune | today | 7.88% | 8.05% | | | | 30.6 |
+| tune | prompt | 6.36% | 6.54% | −1.51 (−6.59 to +1.44) | 25 / 30 | 0.590 | 209.8 |
+
+The `tune` half looks like a 1.5-point gain. It is not: one clip in that half
+looped, and any change of seed breaks the loop. Without that clip the prompt is
+**0.67 points worse** than today (5.86% to 6.53%). On `held-out`, where nothing
+looped, it is 1.62 points worse.
+
+The cost is the reason this can never ship: 181 word pieces must each pass
+through the decoder before the first word, and a decoder step costs 3.2 ms on the
+M5, so a prompt of that size adds about **580 ms** to every dictation. The
+engine runs one command buffer per token; even a batched prefill would still pay
+the decoder work for 181 positions.
+
+**What if the prompt held the answer?** One more run fed each clip its own rare
+words, which is a dictionary no one could have. It fixed half the name errors
+(25 to 12) and broke as many words elsewhere (mistakes 376 to 394), for **+0.10
+points** on `tune`, with no gain there and none on `held-out`. A perfect vocabulary does not pay
+for itself.
+
+### 3. A wider beam: worse, for three times the decoder
+
+| Split | Run | WER | Old rule | Change | Better / worse | p | Steps |
+|---|---|---:|---:|---|---:|---:|---:|
+| held-out | today | 7.31% | 7.45% | | | | 28.5 |
+| held-out | beam 3 | 8.47% | 8.62% | **+1.17** (−0.23 to +3.62) | 15 / 20 | 0.500 | 86.0 |
+| tune | today | 7.88% | 8.05% | | | | 30.6 |
+| tune | beam 3 | 5.54% | 5.71% | −2.34 (−7.15 to +0.12) | 17 / 12 | 0.458 | 87.8 |
+| tune | beam 5 | 7.72% | 7.89% | −0.16 (−0.47 to +0.17) | 16 / 10 | 0.327 | 151.0 |
+
+Beam 3 repaired the looping clip, which looks like the point of the change.
+It is a lottery, not a property: beam 5 loops on the same clip, 224 words of
+`1-2-1-2`, in 1,117 steps. Beam search follows the likeliest path, and when the
+model is sure it is right a wider beam follows it too. On `held-out`, where
+nothing looped, a wider beam is 1.17 points worse than today: searching for a
+likelier sentence is not the same as hearing the most likely words.
+
+### 4. Retry when the model is unsure: nothing to find
+
+OpenAI's fallback re-decodes a window at a rising temperature when the text
+repeats itself or the average is below −1.
+
+| Split | Run | WER | Change | Better / worse | Steps |
+|---|---|---:|---|---:|---:|
+| held-out | today | 7.31% | | | 28.5 |
+| held-out | retry | 7.31% | +0.00 (+0.00 to +0.00) | 0 / 0 | 28.8 |
+| tune | today | 7.88% | | | 30.6 |
+| tune | retry | 6.30% | −1.57 (−4.96 to +0.00) | 1 / 0 | 33.7 |
+
+On `held-out` it changes nothing at all: not one clip. On `tune` it touched one
+clip, took 1,022 decoder steps to do it (4.5 times the 225 it replaced) and left
+it looping anyway.
+
+The reason is the detector, not the fallback. Of 262 windows in `held-out`, five
+are flagged as unsure; three of those were already right, and only two of the
+140 clips that contain an error are ever flagged. **The model is confidently
+wrong, so a test for uncertainty cannot find the errors.**
+
+The cheapest version of the idea, a second, wider pass on the flagged windows
+alone, was run as `retry-beams3` and confirms it: **+0.00 points on `held-out`
+and +0.00 on `tune`**, for 28.6 steps instead of 28.5. On the looping clip it
+kept the loop, because the loop's average log probability (−0.16) is higher than
+the correct sentence's (−0.35). A rule that keeps the more confident answer
+therefore cannot repair a loop: the loop *is* the more confident answer.
+
+### 5. Allowing only words from a list: nothing, and it forbids the fix
+
+A list of the 37,510 word pieces that some English word is spelled with blocks
+anything else.
+
+| Split | Run | WER | Old rule | Change | Better / worse | p | Steps |
+|---|---|---:|---:|---|---:|---:|---:|
+| tune | today | 7.88% | 8.05% | | | | 30.6 |
+| tune | only words | 5.71% | 5.89% | −2.16 (−7.00 to +0.37) | 13 / 17 | 0.585 | 27.1 |
+
+Every point of that −2.16 is the looping clip, which the restriction happened to
+break. On the other 251 clips it is **5.90% against today's 5.86%**: nothing, 13
+better and 17 worse, with fewer decoder steps because a blocked piece ends a
+sentence sooner. It was not run on `held-out`, because it cannot help where the
+errors are: it can only change a word the engine wrote that no dictionary has,
+which is 38 of the 358 errors, and nearly all of those 38 are names or invented
+words — exactly what the list forbids. A restriction cannot write `Cadence`; it
+can only refuse `K-dins`.
+
+### What this means for the next change
+
+- The one honest accuracy gain here is the spelling rule, and it is a change to
+  the ruler, not to the engine.
+- No decoding idea pays for itself. Each one that touched accuracy cost between
+  one and seven times the decoder work, and every run that looked good on `tune`
+  was riding the same looping clip.
+- Names are 23 of the 358 errors, about one in fifteen, and the place to fix them
+  is the personal dictionary, after decoding, where a person can also write down
+  how the engine hears a word: the entry `Cadence`, heard as `k dins`, already
+  matches `K-dins` today because the matcher ignores the hyphen, as the
+  `Corey-Eye` test shows. That costs no decoding time at all.
+- One window in 262 can produce two points of error rate on its own. Any future
+  accuracy claim on a small set should be checked on a second one.
+
+## What this is not
+
+- It is not the engine. It is a port of the engine's rules onto the CPU, using
+  the same `ggml` file. It cannot show that Metal, the 16-bit caches or the
+  float order change anything.
+- It measures nothing about time or memory. `Steps` and `Encoder s` are counts,
+  not seconds, and they are turned into milliseconds only by the figures the
+  benchmark measured on the M5.
+- It does not record, insert or clean up. The microphone, the hotkey, the app and
+  its windows are all outside it.
