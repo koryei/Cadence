@@ -348,3 +348,17 @@ failures.
   names. Not built yet.
 - **Releases:** work from this push is merged to `main` only. No new release until the
   owner has reviewed it.
+
+### North star for 2.0 (owner, 2026-12-30)
+
+First on all three axes on Apple silicon. These are targets, none is met yet.
+
+| Axis | Target |
+|---|---|
+| Speed | burst latency under 80 ms |
+| Accuracy | Zero Edit Rate above 83.5% out of the box, ahead of Wispr Flow, Superwhisper and FluidVoice |
+| Efficiency | idle under 50 MB (about 22 MB today), 0% idle CPU and GPU, no telemetry, peak within 1.8 GB |
+
+The stronger model may use memory up to the existing 1.8 GB guardrail in
+[GOALS.md](GOALS.md). This replaces "No bigger model" and the 200 MB peak above.
+Which model ships is still decided from the measurements.
