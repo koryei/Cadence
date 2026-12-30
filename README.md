@@ -12,11 +12,18 @@ Hold a key, speak in English, let go, and the text appears where your cursor is.
   wrong they are waiting in History.
 - **Yours:** teach it names and terms, and make short phrases expand into longer text.
 
-**Status:** version 1 is being tested. There is no public download yet.
+**Status:** version 1.0.0 is a pre-release. It has been tested with recorded speech,
+but not yet in daily use with a microphone.
 
 ## Use it
 
-See [how to install Cadence](docs/INSTALL.md).
+You need a Mac with Apple silicon and macOS 15 or later. Paste this into Terminal:
+
+```sh
+curl -fsSL https://koryei.github.io/Cadence/install.sh | bash
+```
+
+Or see [the other ways to install Cadence](docs/INSTALL.md).
 
 | To | Do this |
 |---|---|

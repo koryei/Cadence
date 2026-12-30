@@ -12,3 +12,5 @@ Everything runs on a Mac with Apple silicon. Nothing is published automatically.
 6. Copy `dist/1.0.0/cadence.rb` to `Casks/cadence.rb` and merge that, so that
    Homebrew offers the new version. Do this last, because it needs the published
    file.
+7. Put the new version and checksum at the top of `site/install.sh`. CI then
+   installs the published file on a Mac, so this also has to come after step 5.

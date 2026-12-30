@@ -3,8 +3,8 @@
 This is the working plan for the first version. [GOALS.md](GOALS.md) defines
 success and [PRINCIPLES.md](PRINCIPLES.md) settles tradeoffs.
 
-**Current step:** step 4. A signed release candidate exists. Before it is published,
-the owner needs to try it with a real microphone and everyday apps.
+**Current step:** step 4. Version 1.0.0 is published as a pre-release. It becomes the
+full release once the owner has tried it with a real microphone and everyday apps.
 
 ## What the first version does
 
@@ -136,10 +136,15 @@ The user must allow it once in System Settings, under Privacy & Security.
 Homebrew also needs a terminal, so those installs cannot count towards the 10
 people in goal 5.
 
-Cadence will be offered two ways: a direct download with pictures showing the
-one-time approval, and a Homebrew cask for people who prefer it. We will not strip
-macOS's download warning automatically, because that would hide a security check
-from the user.
+Cadence is offered three ways: a one-line command, a direct download with the
+one-time approval explained, and a Homebrew cask.
+
+The one-line command was the owner's request on 2026-12-30. macOS asks for approval
+only for apps that a browser or Homebrew marked as downloaded, and `curl` does not
+add that mark. So this way of installing has no approval step. In its place,
+`site/install.sh` refuses any file that does not match the published checksum or is
+not signed with our certificate, and the site says that Apple has not checked the
+app. We do not remove the mark from apps that have it.
 
 Current Homebrew code carries the approval over to updates signed by the same
 identity. Two test versions signed with our certificate counted as the same app for
