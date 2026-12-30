@@ -15,9 +15,9 @@ These files are the source of truth. Link to them instead of copying them.
 
 ## Status
 
-As of 2026-12-30 the speed test is running and the first modules are being built.
-There is no usable app yet. `PLAN.md` describes the modules and the contract between
-the app and the speech engine.
+As of 2026-12-30 every part of version 1 is built, and a signed 1.0.0 release
+candidate exists. The owner still has to try it with a real microphone and real apps.
+Nothing has been published. Polished mode comes after version 1.
 
 ## Hard limits
 
@@ -31,6 +31,10 @@ the app and the speech engine.
 
 - Building and testing need a Mac with Apple silicon. Code written on another
   system is untested until it has run on one. Say so plainly.
+- Never run `scripts/run_desktop_tests.sh` on someone's own Mac. It types into other
+  apps.
+- Sign releases only with the existing certificate, as described in
+  [docs/RELEASING.md](docs/RELEASING.md). A new one would reset users' permissions.
 - Name the Mac, macOS version and model with every performance result.
 - Never commit recordings, speech models or the signing certificate.
 - The engine is `whisper.blood`, fixed at the commit in `PLAN.md`. Review the

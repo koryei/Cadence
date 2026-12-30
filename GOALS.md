@@ -22,28 +22,39 @@ only part of the work.
   M5 MacBook Air with macOS 27.4: the engine started after release and text went
   into the test's own window. It leaves out the microphone, the hotkey and other
   apps. First runs after installing took 520 to 1,193 ms.
+- **Latest (2026-12-30):** 100% under 500 ms, with a middle value of 137 ms and a 95th
+  percentile of 255 ms, over 72 dictations on the same Mac. This runs the app's own
+  dictation code with clips played at speaking speed. It still leaves out the
+  microphone, the hotkey and other apps
 - **Target:** under 500 ms for at least 95% of clips
 - **Guardrail:** word error rate (the share of words transcribed wrongly) stays
-  at or below 3.9%. Baseline: 3.25% on the 24 test clips
-- **Method:** `bench/run_all.sh`, explained in [bench/README.md](bench/README.md)
+  at or below 3.9%. Baseline and latest: 3.25% on
+  the 24 test clips
+- **Method:** `SessionBench` for the app's own code and `bench/run_all.sh` for the
+  original baseline, both explained in [bench/README.md](bench/README.md)
 
 ### 2. No spoken words are lost
 
 - **Metric:** share of recordings that end up inserted or saved in local history
-- **Baseline:** not measured
+- **Latest (2026-12-30):** every forced-failure test passes on Linux and on a Mac. Real
+  use has not been measured
 - **Target:** 100%
 - **Guardrail:** goal 1 is still met
 - **Method:** automated tests that force the engine to crash, insertion to fail
-  and the app to quit partway through. Command to be added with the tests.
+  and the app to quit partway through. Run
+  `swift test -c release`
 
 ### 3. Speech stays on the Mac
 
 - **Metric:** network calls made after first-time setup
-- **Baseline:** not measured
+- **Latest (2026-12-30):** 24 of 24 test clips worked with the network blocked, on the
+  M5 MacBook Air. The engine has no networking code, and the app's only networking
+  code is the model download
 - **Target:** 0
 - **Guardrail:** the one-time model download still completes
 - **Method:** check the built app for networking code, then dictate with the
-  network blocked. Command to be added with the check.
+  network blocked. Use `nm -u` on both
+  programs, and `SessionBench` inside `sandbox-exec` with `network*` denied
 
 The model download during setup is the only permitted use of the network.
 
@@ -53,10 +64,13 @@ The model download during setup is the only permitted use of the network.
   use, counting Cadence and every helper process it starts
 - **Baseline (2026-12-30):** the engine alone peaks at 296 MB with `base.en` on the
   M5 MacBook Air. The app itself is not measured, idle or working
+- **Latest (2026-12-30):** 18 MB idle on GitHub's Mac, and 22 MB on the M5 MacBook Air
+  with the setup window open, with almost no processor use. The peak is about
+  318 MB: 296 MB for the engine plus the app's idle figure, not measured together
 - **Target:** under 50 MB idle, under 1.8 GB peak, and about 0% idle CPU and GPU
 - **Guardrail:** goal 1 is still met
-- **Method:** scripted sampling while idle and while dictating. Command to be
-  added with the script.
+- **Method:** `scripts/check_app.sh` on a build server, and `footprint` on the
+  app and engine
 
 ### 5. People use it
 

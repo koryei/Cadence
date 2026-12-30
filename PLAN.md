@@ -3,8 +3,8 @@
 This is the working plan for the first version. [GOALS.md](GOALS.md) defines
 success and [PRINCIPLES.md](PRINCIPLES.md) settles tradeoffs.
 
-**Current step:** step 1, the speed test on an M5 MacBook Air, alongside the parts
-of step 2 that do not depend on its result.
+**Current step:** step 4. A signed release candidate exists. Before it is published,
+the owner needs to try it with a real microphone and everyday apps.
 
 ## What the first version does
 
@@ -142,7 +142,8 @@ macOS's download warning automatically, because that would hide a security check
 from the user.
 
 Current Homebrew code carries the approval over to updates signed by the same
-identity. We still need to test that with a self-made certificate.
+identity. Two test versions signed with our certificate counted as the same app for
+macOS. A real update through Homebrew has not been tried yet.
 
 ## Risks
 
