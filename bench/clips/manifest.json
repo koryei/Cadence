@@ -1,0 +1,197 @@
+{
+  "source": "LibriSpeech test-clean, https://www.openslr.org/12, CC BY 4.0",
+  "clips": [
+    {
+      "id": "3575-170457-0052",
+      "speaker": "3575",
+      "target_seconds": 3,
+      "duration_seconds": 3.0,
+      "transcript": "SHE HAD ANOTHER WEIGHT ON HER MIND THIS CHRISTMAS",
+      "wav_sha256": "356006f4df9207e43575438e1b93f4c7c8a7091ebec56dbcb92073c2f1895786"
+    },
+    {
+      "id": "3729-6852-0025",
+      "speaker": "3729",
+      "target_seconds": 3,
+      "duration_seconds": 3.0,
+      "transcript": "IS THERE NOT A MERIDIAN EVERYWHERE",
+      "wav_sha256": "7b46e906cb80e6f341933303e7810f40f2e964281efe35300c2c791f8a1a5a60"
+    },
+    {
+      "id": "8455-210777-0026",
+      "speaker": "8455",
+      "target_seconds": 3,
+      "duration_seconds": 3.0,
+      "transcript": "AND THE DEATH OF WHICH I DREAMT COULD NOT ALAS",
+      "wav_sha256": "8b8dea89593ea6919c35184e78ac11a7d8fca23215d98064a00f5e19b68be5df"
+    },
+    {
+      "id": "1580-141084-0011",
+      "speaker": "1580",
+      "target_seconds": 5,
+      "duration_seconds": 5.0,
+      "transcript": "WHEN WE WERE OUT IN THE DARKNESS OF THE QUADRANGLE WE AGAIN LOOKED UP AT THE WINDOWS",
+      "wav_sha256": "ceb087d0932402d56a350504c9f6d3b8389efb118ec365132a6e162e58fb0ede"
+    },
+    {
+      "id": "2830-3980-0068",
+      "speaker": "2830",
+      "target_seconds": 5,
+      "duration_seconds": 5.0,
+      "transcript": "THE GREATNESS OF THE RANSOM CHRIST THE SON OF GOD INDICATES THIS",
+      "wav_sha256": "4f0f9ae9846ae6c04c588980bc1bfcaa7fdef9310625c80494bd0ee2fb59edc1"
+    },
+    {
+      "id": "4992-23283-0010",
+      "speaker": "4992",
+      "target_seconds": 5,
+      "duration_seconds": 5.0,
+      "transcript": "BUT IN SUCH A CASE MISS MILNER'S ELECTION OF A HUSBAND SHALL NOT DIRECT MINE",
+      "wav_sha256": "d4bb53b3f325f1754f4a9a25f013895e0919c481e3fc817075f411fe22f737d5"
+    },
+    {
+      "id": "7176-88083-0004",
+      "speaker": "7176",
+      "target_seconds": 7.5,
+      "duration_seconds": 7.5,
+      "transcript": "BUT SUDDENLY STRAIGHT AND SWIFT AS A DIVING CORMORANT HE SHOT DOWN INTO THE TORRENT AND DISAPPEARED BENEATH THE SURFACE",
+      "wav_sha256": "59b1b21ff723a947640881a01149b61f13a1df89b1ae744a79b2c4c18a5448cf"
+    },
+    {
+      "id": "121-127105-0002",
+      "speaker": "121",
+      "target_seconds": 7.5,
+      "duration_seconds": 7.495,
+      "transcript": "CRIED ONE OF THE WOMEN HE TOOK NO NOTICE OF HER HE LOOKED AT ME BUT AS IF INSTEAD OF ME HE SAW WHAT HE SPOKE OF",
+      "wav_sha256": "003c03eccc75f7cf96e8eb298ed76847efd2e37a6174533e79343f5c81975a38"
+    },
+    {
+      "id": "3570-5696-0002",
+      "speaker": "3570",
+      "target_seconds": 7.5,
+      "duration_seconds": 7.51,
+      "transcript": "OTHER CIRCUMSTANCES PERMITTING THAT INSTINCT DISPOSES MEN TO LOOK WITH FAVOR UPON PRODUCTIVE EFFICIENCY AND ON WHATEVER IS OF HUMAN USE",
+      "wav_sha256": "9ed57d056d37987a5289c1190c0567f7a3f2a985f933b0d8c9cd16737ab138be"
+    },
+    {
+      "id": "1320-122617-0010",
+      "speaker": "1320",
+      "target_seconds": 10,
+      "duration_seconds": 10.0,
+      "transcript": "THE TASK WILL NOT BE DIFFICULT RETURNED DAVID HESITATING THOUGH I GREATLY FEAR YOUR PRESENCE WOULD RATHER INCREASE THAN MITIGATE HIS UNHAPPY FORTUNES",
+      "wav_sha256": "3cf9dda0d816e1fd1f8feb08b31f461a4e352b2405341cb865aff51d083c1a2f"
+    },
+    {
+      "id": "260-123288-0010",
+      "speaker": "260",
+      "target_seconds": 10,
+      "duration_seconds": 9.995,
+      "transcript": "ON THE MAST ALREADY I SEE THE LIGHT PLAY OF A LAMBENT SAINT ELMO'S FIRE THE OUTSTRETCHED SAIL CATCHES NOT A BREATH OF WIND AND HANGS LIKE A SHEET OF LEAD",
+      "wav_sha256": "63690d31300d1a5342f5cc6ef54cab5e0c16c52d3fa4f88243f119699cab12ef"
+    },
+    {
+      "id": "908-31957-0008",
+      "speaker": "908",
+      "target_seconds": 10,
+      "duration_seconds": 10.005,
+      "transcript": "NAY I RATHER THRILLED DISTRUSTING EVERY LIGHT THAT SEEMED TO GILD THE ONWARD PATH AND FEARED TO OVERLEAN A FINGER EVEN",
+      "wav_sha256": "745f80a5db206ffde391f7fe1aa5b434b47965e15a5604a259db2c992911269d"
+    },
+    {
+      "id": "5639-40744-0040",
+      "speaker": "5639",
+      "target_seconds": 12.5,
+      "duration_seconds": 12.51,
+      "transcript": "THIS WAS DONE FOR THE EVENT TOOK PLACE AT A TIME WHEN THE CONSENT OF THE PARTIES WAS SUFFICIENT FOR THE CELEBRATION OF A MARRIAGE WITHOUT ANY OF THE PRELIMINARY FORMALITIES WHICH ARE NOW SO PROPERLY REQUIRED",
+      "wav_sha256": "622c298e356119cbd797f02a20f719075ae832119cb281218d3b1b38b4f377cc"
+    },
+    {
+      "id": "6829-68771-0012",
+      "speaker": "6829",
+      "target_seconds": 12.5,
+      "duration_seconds": 12.47,
+      "transcript": "THIS WAS THE FIRST OCCASION WITHIN A GENERATION WHEN SUCH AN ENTERTAINMENT HAD BEEN GIVEN AT ELMHURST AND THE ONLY ONE WITHIN THE MEMORY OF MAN WHERE THE NEIGHBORS AND COUNTRY PEOPLE HAD BEEN INVITED GUESTS",
+      "wav_sha256": "3c77b3e4a695c00934e384727685dffbf652553f5f0a3ade1ab62a8c5cac2fdf"
+    },
+    {
+      "id": "1995-1837-0014",
+      "speaker": "1995",
+      "target_seconds": 12.5,
+      "duration_seconds": 12.46,
+      "transcript": "HE STOOD A MOMENT BEWILDERED THEN TURNED AND RUSHED UPON THE ISLAND A GREAT SHEET OF DAZZLING SUNLIGHT SWEPT THE PLACE AND BENEATH LAY A MIGHTY MASS OF OLIVE GREEN THICK TALL WET AND WILLOWY",
+      "wav_sha256": "cec91b0a8760205badcfd32d53f3c9c2d66cfdf907916cefa36fc26c8f34b757"
+    },
+    {
+      "id": "7729-102255-0015",
+      "speaker": "7729",
+      "target_seconds": 15,
+      "duration_seconds": 14.99,
+      "transcript": "ONE OF HIS MILITIA GENERALS SUGGESTED THAT THE GOVERNOR SHOULD REQUIRE THE OUTLAWS AT LAWRENCE AND ELSEWHERE TO SURRENDER THE SHARPS RIFLES ANOTHER WROTE ASKING HIM TO CALL OUT THE GOVERNMENT TROOPS AT FORT LEAVENWORTH",
+      "wav_sha256": "928c54d28553caa10f903c497e27efda4b3b055dc39b28fc01fc70b25d874e26"
+    },
+    {
+      "id": "1089-134691-0008",
+      "speaker": "1089",
+      "target_seconds": 15,
+      "duration_seconds": 14.985,
+      "transcript": "THE UNCOUTH FACES PASSED HIM TWO BY TWO STAINED YELLOW OR RED OR LIVID BY THE SEA AND AS HE STROVE TO LOOK AT THEM WITH EASE AND INDIFFERENCE A FAINT STAIN OF PERSONAL SHAME AND COMMISERATION ROSE TO HIS OWN FACE",
+      "wav_sha256": "778baf03478f6331b71e0cdd1336ec041cbaa2bc754f364a50349c79f413f60c"
+    },
+    {
+      "id": "2094-142345-0015",
+      "speaker": "2094",
+      "target_seconds": 15,
+      "duration_seconds": 15.015,
+      "transcript": "TO ALL APPEARANCE MOLLY HAD GOT THROUGH HER AFTER DINNER WORK IN AN EXEMPLARY MANNER HAD CLEANED HERSELF WITH GREAT DISPATCH AND NOW CAME TO ASK SUBMISSIVELY IF SHE SHOULD SIT DOWN TO HER SPINNING TILL MILKING TIME",
+      "wav_sha256": "f56a8952bc5897dfef0ed88b3a905f3061cb90244b712688b26e1353004bfa9e"
+    },
+    {
+      "id": "6930-81414-0001",
+      "speaker": "6930",
+      "target_seconds": 17.5,
+      "duration_seconds": 17.485,
+      "transcript": "I HEARD A NOISE BEHIND I TURNED AND SAW KAFFAR HIS BLACK EYES SHINING WHILE IN HIS HAND HE HELD A GLEAMING KNIFE HE LIFTED IT ABOVE HIS HEAD AS IF TO STRIKE BUT I HAD THE STRENGTH OF TEN MEN AND I HURLED HIM FROM ME",
+      "wav_sha256": "b7ddabf419699d5f58d6476517483e4d7bb8ed0bac3c25af9ee6448ea9fa360b"
+    },
+    {
+      "id": "5105-28240-0023",
+      "speaker": "5105",
+      "target_seconds": 17.5,
+      "duration_seconds": 17.57,
+      "transcript": "A SLIGHT DIMINUTION IN THE EXCESSIVELY HIGH TEMPERATURE WHICH HAD PREVAILED FOR THE LAST FEW WEEKS WAS THE ONLY APPARENT CHANGE IN THE GENERAL ORDER OF THINGS BUT WHETHER THIS WAS TO BE ATTRIBUTED TO ANY ALTERATION IN THE EARTH'S ORBIT WAS A QUESTION WHICH WOULD STILL REQUIRE SEVERAL DAYS TO DECIDE",
+      "wav_sha256": "806e1f11057a16dbe401800f6585413c01ae32a00e2398532822f7a0ce7fa0ec"
+    },
+    {
+      "id": "2300-131720-0026",
+      "speaker": "2300",
+      "target_seconds": 17.5,
+      "duration_seconds": 17.595,
+      "transcript": "THE ARC LAMP INSTALLED OUTSIDE A CUSTOMER'S PREMISES OR IN A CIRCUIT FOR PUBLIC STREET LIGHTING BURNED SO MANY HOURS NIGHTLY SO MANY NIGHTS IN THE MONTH AND WAS PAID FOR AT THAT RATE SUBJECT TO REBATE FOR HOURS WHEN THE LAMP MIGHT BE OUT THROUGH ACCIDENT",
+      "wav_sha256": "f4e3583148d9f51b0c126079383d65a127c3c1e06cc709db86dcb866e1bef5e4"
+    },
+    {
+      "id": "2961-961-0002",
+      "speaker": "2961",
+      "target_seconds": 20,
+      "duration_seconds": 19.99,
+      "transcript": "AND THEREFORE TO YOU I TURN TIMAEUS CITIZEN OF LOCRIS WHO ARE AT ONCE A PHILOSOPHER AND A STATESMAN AND TO YOU CRITIAS WHOM ALL ATHENIANS KNOW TO BE SIMILARLY ACCOMPLISHED AND TO HERMOCRATES WHO IS ALSO FITTED BY NATURE AND EDUCATION TO SHARE IN OUR DISCOURSE",
+      "wav_sha256": "1edc1f1026b0dabeeb33c45bfa0fa0d63c240b3e65dcb98b567fd4bff5bbad0c"
+    },
+    {
+      "id": "4077-13754-0008",
+      "speaker": "4077",
+      "target_seconds": 20,
+      "duration_seconds": 19.91,
+      "transcript": "IT HAS BEEN MY PRIVILEGE TO TREAD THE SOIL OF MANY LANDS TO OBSERVE THE CUSTOMS AND STUDY THE HABITS OF MORE NATIONS THAN ONE AND I HAVE YET TO FIND THE PLACE AND MEET THE PEOPLE WHERE AND WITH WHOM THE PURITY OF MAN AND WOMAN IS HELD MORE PRECIOUS THAN AMONG THE MALIGNED MORMONS IN THE MOUNTAIN VALLEYS OF THE WEST",
+      "wav_sha256": "83a3ac29e812066ad2ad524d744b5fe43172e5791b6da46d0db9f0e30b857022"
+    },
+    {
+      "id": "8224-274381-0012",
+      "speaker": "8224",
+      "target_seconds": 20,
+      "duration_seconds": 19.885,
+      "transcript": "MONTROSE WEAK IN CAVALRY HERE LINED HIS TROOPS OF HORSE WITH INFANTRY AND AFTER PUTTING THE ENEMY'S HORSE TO ROUT FELL WITH UNITED FORCE UPON THEIR FOOT WHO WERE ENTIRELY CUT IN PIECES THOUGH WITH THE LOSS OF THE GALLANT LORD GORDON ON THE PART OF THE ROYALISTS",
+      "wav_sha256": "3e4af20348ed385dbf97d2a12caf39dabeed4adac66996b0aa9c0765ad5c4e72"
+    }
+  ]
+}
