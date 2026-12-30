@@ -5,7 +5,8 @@
 
 Waits until the Mac has been left alone for five minutes on mains power, then does one step at a
 time. If somebody comes back, the step is stopped at once, so that the Mac is theirs again, and
-repeated later. Finished steps are remembered in OUTPUT/done, so the same command carries on.
+repeated later. Builds and downloads do not wait for that: they run at any time on mains power, on
+two cores and at the lowest priority, which the owner allowed on 2026-12-30. Finished steps are remembered in OUTPUT/done, so the same command carries on.
 
 Ends with 0 when the block is finished, 10 to be started again (it never runs for more than about
 two hours), and 11 when the time given with --until has come.
@@ -29,6 +30,8 @@ COMMITS = {"main": "5990b94", "memory": "dbe2632b7d9c66a318d670e1c1dc2aab28ea257
 BASE, SMALL = "models/ggml-base.en.bin", "models/ggml-small.en.bin"
 IDLE_BEFORE_START = 300  # seconds
 BACK = 15  # less idle time than this during a step means that somebody is here
+# Steps that may run while the owner works. Everything else keeps the GPU busy or measures time.
+LIGHT = ("build", "clips", "tool", "models")
 LAST_START = 60 * 60  # no step starts later than this, so that the longest still fits in two hours
 
 
@@ -66,7 +69,7 @@ def build(name, engines):
       [ -d "{source}" ] || git -C "{ROOT}" worktree add --detach "{source}" {COMMITS[name]}
       mkdir -p "{source}/vendor"
       [ -d "{source}/vendor/whisper.blood" ] || cp -R "{MAIN_CHECKOUT}/vendor/whisper.blood" "{source}/vendor/"
-      cd "{source}" && nice -n 10 engine/build.sh --blood "{BLOOD}"
+      cd "{source}" && BLOOD_DAEMON=0 BLOOD_JOBS=2 engine/build.sh --blood "{BLOOD}"
       cp build/engine/whisper_blood "{engines}/{name}" && shasum -a 256 "{engines}/{name}" """
     return ["bash", "-c", script]
 
@@ -79,7 +82,8 @@ def steps(block, engines, results):
         tests = {name: "memory" if name == "stack" else name for name in COMMITS}
         return ([(f"build-{name}", build(name, engines)) for name in COMMITS]
                 + [("clips", ["bench/scripts/setup_perf.sh"]),
-                   ("tool", ["nice", "-n", "10", "swift", "build", "--package-path", "bench", "-c", "release", "--jobs", "2"])]
+                   ("tool", ["swift", "build", "--package-path", "bench", "-c", "release", "--jobs", "2"]),
+                   ("models", ["bench/scripts/setup_models.sh"])]
                 + [(f"session-{name}", ["python3", str(engines / f"src-{tests[name]}/engine/test_session.py"),
                                         str(engines / name), BASE, *clips(5.0, 2)]) for name in COMMITS]
                 + [run(f"smoke-{name}") for name in COMMITS if name != "main"]
@@ -89,7 +93,7 @@ def steps(block, engines, results):
     # The engine-stack script, made by the run "stack", adds the trimmed window.
     warm = lambda model: ["python3", "engine/diagnostics/warm.py", str(results / "engine-stack"), model,
                           *clips(1.5, 4), "--rounds", "12"]
-    return [("models", ["bench/scripts/setup_models.sh"]), run("small"), run("small-q8"), run("small-q5"),
+    return [run("small"), run("small-q8"), run("small-q5"),
             run("untrimmed-small"), ("warm-base", warm(BASE)), ("warm-small", warm(SMALL)),
             run("prepared"), run("prepared-small")]
 
@@ -107,9 +111,9 @@ class Queue:
         with open(self.results / "status.txt", "a") as file:
             file.write(line + "\n")
 
-    def wait_until_free(self):
+    def wait_until_free(self, light):
         told = False
-        while not (idle_seconds() >= IDLE_BEFORE_START and on_mains() and not dictating()):
+        while not (on_mains() and (light or idle_seconds() >= IDLE_BEFORE_START and not dictating())):
             if datetime.now() >= self.until:
                 self.say("the time is up")
                 sys.exit(11)
@@ -124,16 +128,18 @@ class Queue:
         if time.monotonic() - self.began > LAST_START:
             sys.exit(10)
 
-    def attempt(self, name, command):
+    def attempt(self, name, command, light):
         """Runs one step. Returns "done", "failed" or "disturbed"."""
         self.say(f"{name}: start, load {os.getloadavg()[0]:.1f}")
         log = self.results / "logs" / f"{name}.txt"
+        if light:
+            command = ["taskpolicy", "-b", "nice", "-n", "19", *command]
         with open(log, "w") as file:
             # Its own group, so that stopping it also stops the engines it started.
             process = subprocess.Popen(command, cwd=ROOT, stdout=file, stderr=subprocess.STDOUT, start_new_session=True)
             while process.poll() is None:
                 time.sleep(5)
-                if idle_seconds() < BACK or not on_mains():
+                if not on_mains() or (not light and idle_seconds() < BACK):
                     os.killpg(process.pid, signal.SIGTERM)
                     try:
                         process.wait(timeout=10)
@@ -148,16 +154,17 @@ class Queue:
 
     def work(self):
         for name, command in steps(self.block, self.engines, self.results):
-            marker = self.results / "done" / name
+            marker, light = self.results / "done" / name, name.startswith(LIGHT)
             while not marker.exists():
-                self.wait_until_free()
-                outcome = self.attempt(name, command)
+                self.wait_until_free(light)
+                outcome = self.attempt(name, command, light)
                 self.say(f"{name}: {outcome}")
                 if outcome == "disturbed":
                     continue
                 marker.write_text(outcome + "\n")
-                time.sleep(30)  # lets the Mac cool down a little
-            if marker.read_text().strip() == "failed" and name.startswith(("build", "clips", "tool", "models")):
+                if not light:
+                    time.sleep(30)  # lets the Mac cool down a little
+            if marker.read_text().strip() == "failed" and light:
                 self.say(f"stopped, because everything after {name} needs it")
                 sys.exit(1)
         self.say(f"block {self.block} is finished")
