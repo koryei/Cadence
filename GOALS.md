@@ -7,9 +7,9 @@ guardrail). They are in priority order: when two conflict, the earlier one wins.
 The project owner approved these goals on 2026-12-29. Changes to them need the
 owner's approval. Unless stated otherwise, targets are due by **2027-03-29**.
 
-Nothing in Cadence has been measured yet. "Not measured" below means exactly
-that. Published figures for the speech engine are listed separately because they
-come from someone else's computer and cover only part of the work.
+"Not measured" below means exactly that. Published figures for the speech engine
+are listed separately because they come from someone else's computer and cover
+only part of the work.
 
 ## Project goals
 
@@ -17,13 +17,15 @@ come from someone else's computer and cover only part of the work.
 
 - **Metric:** time from releasing the key to the text appearing at the cursor,
   for English clips of 3 to 20 seconds, in the standard mode
-- **Baseline:** not measured
+- **Baseline (2026-12-30):** 98.8% under 500 ms with `base.en`, with a middle value
+  of 232 ms and a 95th percentile of 376 ms. This is a stand-in for the app, on an
+  M5 MacBook Air with macOS 27.4: the engine started after release and text went
+  into the test's own window. It leaves out the microphone, the hotkey and other
+  apps. First runs after installing took 520 to 1,193 ms.
 - **Target:** under 500 ms for at least 95% of clips
 - **Guardrail:** word error rate (the share of words transcribed wrongly) stays
-  at or below 3.9%
-- **Method:** latency benchmark on a fixed set of clips, plus the engine's own
-  accuracy test. The benchmark is the first build step in [PLAN.md](PLAN.md);
-  its exact command goes here once it exists.
+  at or below 3.9%. Baseline: 3.25% on the 24 test clips
+- **Method:** `bench/run_all.sh`, explained in [bench/README.md](bench/README.md)
 
 ### 2. No spoken words are lost
 
@@ -49,7 +51,8 @@ The model download during setup is the only permitted use of the network.
 
 - **Metric:** memory while idle, peak memory while working, and idle CPU and GPU
   use, counting Cadence and every helper process it starts
-- **Baseline:** not measured
+- **Baseline (2026-12-30):** the engine alone peaks at 296 MB with `base.en` on the
+  M5 MacBook Air. The app itself is not measured, idle or working
 - **Target:** under 50 MB idle, under 1.8 GB peak, and about 0% idle CPU and GPU
 - **Guardrail:** goal 1 is still met
 - **Method:** scripted sampling while idle and while dictating. Command to be
