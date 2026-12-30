@@ -169,7 +169,8 @@ echo "Waiting for version $(version) to update itself"
 # With a window open it must wait, so leave it open for longer than the first look.
 sleep 75
 grep -q "Cadence-2.0.0.dmg" "$work/requests.log" || { cat "$work/requests.log"; fail "it did not look for a new version"; }
-[[ "$(version)" == 1.0.0 ]] && kill -0 "$old" || fail "it restarted with a window open"
+[[ "$(version)" == 1.0.0 ]] || fail "it replaced itself with a window open"
+kill -0 "$old" || fail "it closed with a window open"
 close_window || fail "this Mac does not let scripts close windows"
 
 # It looks again after five minutes. Longer than that means that it is stuck.
@@ -182,9 +183,8 @@ sleep 5
 new="$(pgrep -x Cadence)" || fail "the new version is not running"
 [[ "$(wc -l <<<"$new")" -eq 1 && "$new" != "$old" ]] || fail "the wrong copies are running: $new"
 screencapture -x "$screenshots/after-update.png" || true
-if lsappinfo info -only ApplicationType "$new" | grep -q Foreground; then
-    fail "the new version opened a window"
-fi
+# Cadence is in the Dock only while one of its windows is open.
+[[ "$(lsappinfo info -only ApplicationType "$new")" != *Foreground* ]] || fail "the new version opened a window"
 codesign --verify --strict --deep "$app"
 [[ "$(ls -A "$folder")" == Cadence.app ]] || fail "files were left behind: $(ls -A "$folder")"
 echo "Everything that was sent:"
