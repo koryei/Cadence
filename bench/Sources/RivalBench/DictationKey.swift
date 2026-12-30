@@ -15,6 +15,9 @@ struct DictationKey {
         guard let source = CGEventSource(stateID: .hidSystemState) else {
             throw BenchError("macOS would not make an event source, so the key cannot be pressed")
         }
+        // Remembered before anything is sent, so a failure halfway through is
+        // still let go of when the program exits.
+        HeldKey.remember(hotkey.heldKeys.map(\.virtualCode) + [hotkey.key.virtualCode])
         var flags: UInt = 0
         for held in hotkey.heldKeys {
             flags |= held.flag
@@ -37,6 +40,7 @@ struct DictationKey {
             remaining &= ~held.flag
             try send(held.virtualCode, down: false, flags: remaining, from: source)
         }
+        HeldKey.forget()
     }
 
     /// A press and release for apps that start on one and stop on the next.

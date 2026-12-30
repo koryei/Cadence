@@ -42,8 +42,8 @@ func run() throws {
     let player = try LoopbackPlayer(device: device)
     let previous = try DefaultInput.remember()
     // Installed before anything changes, so no exit path can leave the person's
-    // microphone pointed at a virtual device.
-    DefaultInput.installGuard()
+    // microphone pointed at a virtual device, or a modifier key held down.
+    ExitGuard.install()
     defer { DefaultInput.restore() }
     try AudioDevice.setDefaultInput(device)
     guard AudioDevice.defaultInput() == device else {

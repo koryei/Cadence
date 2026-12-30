@@ -10,8 +10,8 @@ import Synchronization
 /// A helper process is counted because an app that runs its engine in a second
 /// process still costs the person that memory.
 final class TargetMemorySampler: @unchecked Sendable {
-    /// Typed as Moment so the runner can time the first reading against the
-    /// key press.
+    /// The moment the key went down, taken when this is made. Every reading is
+    /// timed from it.
     private let startedAt: Moment = Clock.now
     private let state = Mutex<[RivalMemorySample]>([])
     private let isStopping = Mutex(false)

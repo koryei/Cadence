@@ -2,7 +2,6 @@ import AVFoundation
 import AudioToolbox
 import BenchCore
 import CoreAudio
-import Darwin
 import Foundation
 
 /// The sound devices macOS has, and which one is the default input.
@@ -115,31 +114,14 @@ enum DefaultInput {
             AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, UInt32(MemoryLayout<AudioDeviceID>.size),
             &device)
     }
-
-    /// Covers every way out: normal return, a thrown error, Ctrl-C and a crash.
-    /// Nothing can cover `kill -9` or a panic, which is why the device is named
-    /// in the report as well.
-    static func installGuard() {
-        _ = atexit(restoreAtExit)
-        for number in [SIGINT, SIGTERM, SIGHUP, SIGQUIT, SIGSEGV, SIGBUS, SIGABRT, SIGILL] {
-            _ = signal(number, restoreAndExit)
-        }
-    }
-}
-
-private func restoreAtExit() { DefaultInput.restore() }
-
-/// Runs in a signal handler, so it only reaches for what needs no lock.
-private let restoreAndExit: @convention(c) (Int32) -> Void = { number in
-    DefaultInput.restore()
-    _exit(128 + number)
 }
 
 /// Plays a clip into the virtual device as if someone were speaking into it.
 ///
 /// The sound goes straight to the named device, while the app under test records
-/// from the same device because it is the default input for the run. The engine
-/// stays open for every clip, so each one starts without waiting for a device.
+/// from the same device because it is the default input for the run. The device
+/// is chosen once, when this is made; the engine is restarted for each clip
+/// because its wiring takes that clip's own format.
 final class LoopbackPlayer {
     private let engine = AVAudioEngine()
     private let player = AVAudioPlayerNode()
