@@ -39,8 +39,8 @@ main {
 }
 
 h1 {
-  max-width: 11.6em;
-  font-size: clamp(2.375rem, min(5vw, 9.4svh), 6rem);
+  max-width: 11.4em;
+  font-size: clamp(2.5rem, min(5.8vw, 11svh), 7rem);
   font-weight: 500;
   line-height: 1;
   letter-spacing: -0.035em;
@@ -48,12 +48,19 @@ h1 {
 }
 h1 > span { display: inline-block; }
 /* The hyphen would touch its neighbours at this tight spacing. */
+/* As tall as the capitals, and never alone on a line. */
+h1 .together { white-space: nowrap; }
+h1 svg { width: 0.86em; height: 0.86em; margin-inline-start: -0.05em; vertical-align: -0.09em; }
 h1 i { margin-inline: 0.05em 0.07em; font-style: normal; }
 
 /* Buttons */
 .actions { display: flex; flex-direction: column; align-items: center; margin-top: clamp(16px, 3.2svh, 36px); }
 .buttons { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
 .button {
+  --from: 50%;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
   display: inline-flex;
   align-items: center;
   gap: 10px;
@@ -66,17 +73,44 @@ h1 i { margin-inline: 0.05em 0.07em; font-style: normal; }
   font-weight: 600;
   text-decoration: none;
   white-space: nowrap;
-  transition: scale 200ms var(--ease-out), background-color 200ms var(--ease-out),
-    color 200ms var(--ease-out);
+  transition: scale 200ms var(--ease-out), color 250ms var(--ease-out);
 }
 .button svg { width: 22px; height: 22px; transition: scale 300ms var(--ease-out); }
 .button:active { scale: 0.96; }
 .primary { border-color: transparent; background: var(--cream); color: var(--ink); }
 @media (hover: hover) {
-  .button:hover { background: var(--cream); color: var(--ink); }
-  .primary:hover { background: var(--orange); }
   .button:hover svg { scale: 1.14; }
 }
+
+/* The liquid that fills a button. Four drops grow from where the pointer came in, each
+   a little behind the last: blue, cream, red and then orange, which stays. */
+.fill { position: absolute; inset: 0; z-index: -1; }
+.fill i {
+  position: absolute;
+  left: var(--from);
+  top: 100%;
+  width: 240%;
+  aspect-ratio: 1;
+  border-radius: 46% 54% 52% 48% / 52% 47% 53% 48%;
+  translate: -50% -50%;
+  scale: 0;
+  transition: scale 550ms var(--ease-out), rotate 900ms var(--ease-out);
+}
+.fill i:nth-child(1) { background: var(--blue); transition-delay: 150ms; }
+.fill i:nth-child(2) { background: var(--cream); transition-delay: 100ms; }
+.fill i:nth-child(3) { background: var(--red); transition-delay: 50ms; }
+.fill i:nth-child(4) { background: var(--orange); }
+@media (hover: hover) {
+  .button:hover { color: var(--ink); }
+  .button:hover .fill i { scale: 1; rotate: 50deg; transition-duration: 900ms, 1400ms; }
+  .button:hover .fill i:nth-child(1) { transition-delay: 0ms; }
+  .button:hover .fill i:nth-child(2) { transition-delay: 90ms; }
+  .button:hover .fill i:nth-child(3) { transition-delay: 160ms; }
+  .button:hover .fill i:nth-child(4) { transition-delay: 260ms; }
+}
+/* On a touch screen the press itself fills the button. */
+.button:active { color: var(--ink); }
+.button:active .fill i { scale: 1; }
 .platform {
   display: flex;
   align-items: center;
@@ -134,7 +168,7 @@ h1 i { margin-inline: 0.05em 0.07em; font-style: normal; }
   display: grid;
   place-items: center;
   width: 100%;
-  min-height: clamp(110px, 20svh, 260px);
+  min-height: clamp(150px, 30svh, 380px);
 }
 .pill {
   display: flex;
@@ -148,24 +182,6 @@ h1 i { margin-inline: 0.05em 0.07em; font-style: normal; }
   background: var(--ink);
 }
 .pill i { width: 4px; height: 38px; border-radius: 2px; background: var(--cream); transform: scaleY(0.12); }
-
-.numbers {
-  display: grid;
-  grid-template-columns: repeat(4, auto);
-  justify-content: center;
-  gap: clamp(28px, 5vw, 80px);
-}
-/* The figure is shown first, although its label comes first for screen readers. */
-.numbers div { display: flex; flex-direction: column-reverse; justify-content: flex-end; }
-.numbers dt { max-width: 11.5em; margin-inline: auto; color: var(--text-quiet); font-size: 0.9375rem; line-height: 1.35; }
-.numbers dd {
-  font-size: clamp(1.75rem, min(3vw, 5.4svh), 3rem);
-  font-weight: 500;
-  line-height: 1.2;
-  letter-spacing: -0.03em;
-  white-space: nowrap;
-}
-.numbers b { font-weight: 500; font-variant-numeric: tabular-nums; }
 
 footer {
   display: flex;
@@ -182,14 +198,13 @@ footer a { text-decoration-color: var(--line); text-underline-offset: 0.2em; }
   .button { min-height: 44px; border-radius: 13px; }
   .pill { width: 160px; height: 58px; }
   .pill i { height: 30px; }
-  .stream { min-height: 84px; }
+  .stream { min-height: 130px; }
   .platform, .command { margin-top: 7px; }
 }
 @media (max-width: 1100px) and (min-width: 701px) {
   footer p { max-width: 60em; }
 }
 @media (max-width: 700px) {
-  .numbers { grid-template-columns: 1fr 1fr; gap: 20px 24px; }
   .buttons { flex-direction: column; align-self: stretch; }
   .actions { width: 100%; max-width: 340px; }
   .button { justify-content: center; }
@@ -202,7 +217,7 @@ footer a { text-decoration-color: var(--line); text-underline-offset: 0.2em; }
   #motion { position: static; }
 }
 
-/* Arrival: the headline first, then what to do, then the evidence. */
+/* Arrival: the headline first, then what to do. */
 @media (prefers-reduced-motion: no-preference) {
   @keyframes arrive { from { opacity: 0; filter: blur(8px); translate: 0 0.35em; } }
   h1 > span { animation: arrive 700ms var(--ease-out) backwards; }
@@ -213,11 +228,12 @@ footer a { text-decoration-color: var(--line); text-underline-offset: 0.2em; }
   h1 > span:nth-child(6) { animation-delay: 250ms; }
   h1 > span:nth-child(7) { animation-delay: 300ms; }
   h1 > span:nth-child(8) { animation-delay: 350ms; }
-  h1 > span:nth-child(9) { animation-delay: 400ms; }
   .actions { animation: arrive 700ms 350ms var(--ease-out) backwards; }
-  .numbers { animation: arrive 700ms 500ms var(--ease-out) backwards; }
 }
 @media (prefers-reduced-motion: reduce) {
   .button, .button svg, #copy, #copy svg { transition: none; }
   .button:active, #copy:active, .button:hover svg { scale: none; }
+  /* Straight to the result. */
+  .fill i:nth-child(-n + 3) { display: none; }
+  .fill i { transition: none; }
 }
