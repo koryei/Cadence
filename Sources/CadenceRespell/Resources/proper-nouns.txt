@@ -1,0 +1,137 @@
+# The names that may be rewritten after transcription, one per line.
+#
+# Three columns, separated by tabs. Only the first is required.
+#
+#   1. the spelling that goes into the text
+#   2. the forms the model is known to write instead, separated by commas
+#   3. the words that show the name is meant, separated by commas
+#
+# Column 3 is what keeps ordinary English safe. Empty means the sound cannot be
+# mistaken for English words: nothing says "tailscale" by accident. Filled in
+# means the name sounds like everyday words, so it is written only when the
+# sentence, the app in front, or the words taken from the screen point at it.
+# "mark", "will", "grace" and "swift" are the cases that matter most.
+#
+# Column 2 is only for a form whose sound the phonetic key does not already
+# find, or whose letters are more than one away from the spelling. "clawed
+# code" needs no line of its own, because it comes out as the same key as
+# "Claude Code". "cooper netties" does.
+#
+# Nothing was copied from a list, so there is no third-party licence to carry.
+# The names come from the tools, products, people and places that a general
+# English speech model mishears or lowercases. Add one by adding a line.
+#
+# Deliberately absent: "Claude" and "Gemini" as themselves are too ordinary to
+# be written on sound alone, so "Claude" is only here inside "Claude Code";
+# "git", "go", "bun", "edge" and "arc" are everyday words whose sound is a
+# two-letter key, which cannot be trusted to mean one thing.
+
+
+# --------------------------------------------------------------------------
+# Developer tools, brands and products
+# --------------------------------------------------------------------------
+GitHub		
+GitLab		
+Kubernetes	cooper netties,cooper nettys,kubernetties	
+Docker		build,compose,container,containers,daemon,engine,image,images,pull,run
+Postgres	post gress,postgress	
+MySQL	my sequel	
+SQLite	sequel lite,sequel light	
+Redis		cache,database,keys,queue,server,session
+Kafka		broker,consumers,events,messages,queue,stream,streams,topic,topics
+Grafana		
+Prometheus		
+Terraform		
+Ansible		
+Jenkins		build,builds,job,jobs,pipeline,pipelines,server
+Nginx	engine x	
+Vercel		
+Cloudflare		
+Supabase		
+Firebase		
+Tailscale	tale scale	
+Figma		
+Copilot		
+ChatGPT		
+Anthropic		
+OpenAI		anthropic,api,chat,endpoint,gpt,key,model,response
+Whisper		audio,engine,model,openai,speech,transcription
+Claude Code	clawed code,clod code	agent,api,ask,asked,cli,coding,commit,editor,fix,git,github,model,prompt,refactor,repo,review,script,terminal,test,tests,write,writes,wrote
+Mistral		
+Ollama		
+LangChain		
+TensorFlow		
+PyTorch	pie torch	
+Hugging Face		
+Stable Diffusion		ai,generated,image,images,model,prompt
+Midjourney		
+Gemini	jemini	api,flash,google,model,pro
+SwiftUI		
+UIKit	you i kit	
+AppKit		
+Xcode	excode	
+VS Code		
+TypeScript		
+JavaScript		
+Node	node js	javascript,js,npm,package,runtime,script,server
+Tailwind		
+Webpack		
+Next.js		
+Svelte		app,compiler,component,components,framework,js,kit
+Angular		app,cli,component,components,framework,frontend,js
+Homebrew		brew,install,mac,package,terminal,update
+TestFlight		
+WordPress		
+Postman		api,collection,endpoint,request,requests,response
+GraphQL	graph cue l	
+gRPC		
+OAuth	oh auth	
+macOS		
+Ubuntu		
+Debian		
+Linux		
+Raycast		
+Shopify		
+Salesforce		
+
+# --------------------------------------------------------------------------
+# Names that are also ordinary English words
+# --------------------------------------------------------------------------
+Swift		actor,apple,async,compiler,concurrency,ios,language,throw,ui,xcode
+Rust		borrow,cargo,code,compiler,crate,language,programming
+Ruby		gem,gems,language,programming,rails,script
+Java		class,compiler,jvm,programming,script,spring
+Python		code,function,package,pip,programming,script
+React		component,components,hook,hooks,jsx,prop,render,state
+Slack		channel,channels,message,team,thread,workspace
+Notion		database,doc,docs,notes,page,pages,workspace
+Linear		issue,issues,project,sprint,team,ticket,tickets
+Stripe		billing,card,checkout,invoice,payment,payments
+Cursor		agent,autocomplete,completion,copilot,editor,ide
+Chrome		browser,devtools,extension,tab,tabs
+Zoom		call,join,link,meeting,meetings,video
+Whop		affiliate,community,marketplace,payout,store,stores
+Vite		
+Vue		component,components,framework,js,template
+Llama		
+Deno		
+npm		
+
+# --------------------------------------------------------------------------
+# Given names
+# --------------------------------------------------------------------------
+Mark		ask,asked,called,congrats,dear,dr,email,emailed,hello,hey,hi,introduce,introduced,meet,meeting,message,messaged,met,mr,mrs,ms,thank,thanks,told
+Will		ask,asked,called,congrats,dear,dr,email,emailed,hello,hey,hi,introduce,introduced,meet,meeting,message,messaged,met,mr,mrs,ms,thank,thanks,told
+Grace		ask,asked,called,congrats,dear,dr,email,emailed,hello,hey,hi,introduce,introduced,meet,meeting,message,messaged,met,mr,mrs,ms,thank,thanks,told
+Sam		ask,asked,called,congrats,dear,dr,email,emailed,hello,hey,hi,introduce,introduced,meet,meeting,message,messaged,met,mr,mrs,ms,thank,thanks,told
+Anna		ask,asked,called,congrats,dear,dr,email,emailed,hello,hey,hi,introduce,introduced,meet,meeting,message,messaged,met,mr,mrs,ms,thank,thanks,told
+
+# --------------------------------------------------------------------------
+# Places
+# --------------------------------------------------------------------------
+London		airport,city,downtown,flight,hotel,office,trip,visit
+Paris		airport,city,downtown,flight,hotel,office,trip,visit,france,french
+Berlin		airport,city,downtown,flight,hotel,office,trip,visit
+Tokyo		airport,city,downtown,flight,hotel,office,trip,visit
+Austin		airport,city,downtown,flight,hotel,office,trip,visit
+Seattle		airport,city,downtown,flight,hotel,office,trip,visit

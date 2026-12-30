@@ -18,7 +18,10 @@ let package = Package(
         .testTarget(name: "CadenceCleanupTests", dependencies: ["CadenceCleanup"]),
         .target(name: "CadenceCore"),
         .testTarget(name: "CadenceCoreTests", dependencies: ["CadenceCore"]),
-        .target(name: "CadenceRespell"),
+        // The list of names is a data file, so that it can be read and checked
+        // without reading Swift. It is loaded once, through Foundation alone,
+        // so the same code runs on Linux and on a Mac.
+        .target(name: "CadenceRespell", resources: [.copy("Resources")]),
         .testTarget(name: "CadenceRespellTests", dependencies: ["CadenceRespell"]),
     ]
 )
