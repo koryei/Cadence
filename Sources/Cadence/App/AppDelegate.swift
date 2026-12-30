@@ -14,12 +14,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func start() async {
         do {
             let folder = try AppFolder()
-            try folder.claim()
+            // After an update, the old version may need a few seconds to close.
+            let isUpdate = CommandLine.arguments.contains(Updater.restartArgument)
+            try await folder.claim(waitingUpTo: isUpdate ? .seconds(30) : .zero)
             // Recovers recordings after a crash, which can take a moment.
             let history = try await Task.detached { try HistoryStore(directory: folder.history) }.value
             let services = Services(folder: folder, history: history)
             self.services = services
-            services.start()
+            services.start(opensSetup: !isUpdate)
         } catch AppFolder.Failure.alreadyInUse {
             // Another copy is running and already has the menu bar icon.
             NSApp.terminate(nil)

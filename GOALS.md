@@ -46,17 +46,19 @@ only part of the work.
 
 ### 3. Speech stays on the Mac
 
-- **Metric:** network calls made after first-time setup
+- **Metric:** network calls made after first-time setup, other than the update check
 - **Latest (2026-12-30):** 24 of 24 test clips worked with the network blocked, on the
   M5 MacBook Air. The engine has no networking code, and the app's only networking
-  code is the model download
+  code is the model download and the update check
 - **Target:** 0
 - **Guardrail:** the one-time model download still completes
 - **Method:** check the built app for networking code, then dictate with the
-  network blocked. Use `nm -u` on both
+  network blocked. `scripts/check_update.sh` shows what the update check sends, and
+  that nothing is sent when it is switched off. Use `nm -u` on both
   programs, and `SessionBench` inside `sandbox-exec` with `network*` denied
 
-The model download during setup is the only permitted use of the network.
+Only two uses of the network are permitted: the model download during setup, and the
+update check, which sends nothing about the person and can be switched off.
 
 ### 4. Cadence stays light
 

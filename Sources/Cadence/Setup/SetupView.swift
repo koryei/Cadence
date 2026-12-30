@@ -62,7 +62,7 @@ struct SetupView: View {
         case .model:
             SetupPage(
                 symbol: "arrow.down.circle", title: "Download the speech model",
-                text: "Cadence needs one 148 MB file to understand speech. This is the only time it uses the internet."
+                text: "Cadence needs one 148 MB file to understand speech. After this, it uses the internet only to look for new versions, which you can switch off."
             ) {
                 DownloadControls(
                     state: model.download, start: model.startDownload, cancel: model.cancelDownload)

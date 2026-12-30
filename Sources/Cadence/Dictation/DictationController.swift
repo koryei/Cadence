@@ -17,6 +17,8 @@ final class DictationController {
     private var isBusy = false {
         didSet { monitor.watchesTyping = isBusy }
     }
+    /// From the first key press until the text has been inserted.
+    var isDictating: Bool { isBusy || gesture.isActive }
     private var cancellation: HotkeyGesture.Cancellation?
     private var isHandsFree = false
     private var tapTimer: Task<Void, Never>?

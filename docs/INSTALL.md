@@ -11,7 +11,7 @@ curl -fsSL https://cadence.aarav.wtf/install.sh | bash
 ```
 
 [The script](../site/install.sh) downloads Cadence, checks that it is the published
-file, puts it in Applications and opens it. Skip to step 3. Run it again to update.
+file, puts it in Applications and opens it. Skip to step 3.
 
 **Or download it.** Get the `.dmg` file from the
 [releases page](https://github.com/koryei/Cadence/releases), open it and drag
@@ -39,10 +39,23 @@ Cadence asks for two permissions and downloads one file:
 |---|---|
 | Microphone | To hear you while you hold the dictation key |
 | Accessibility | To notice the dictation key and put text at your cursor |
-| Speech model, 148 MB | To turn speech into text on your Mac. This is the only time Cadence uses the internet |
+| Speech model, 148 MB | To turn speech into text on your Mac. After this, Cadence uses the internet only to look for new versions |
 
 Then hold **Right Option**, speak, and let go. Tap the key twice to talk without
 holding it, and press Esc to cancel.
+
+## Updates
+
+Cadence looks for a new version shortly after it opens and then about once a day. It
+installs it by itself while you are not using your Mac, so you never have to wait for
+it. Your settings, history and permissions stay as they are.
+
+Before installing anything, Cadence checks that the new version was signed by the same
+maker as the one you have. It sends nothing about you. As with any download, the
+servers can see your internet address.
+
+In **Settings > General** you can switch this off or choose **Check Now**. Version
+1.0.2 and older cannot update themselves: run the command above once more.
 
 ## Your data
 
@@ -55,5 +68,7 @@ Everything is in `~/Library/Application Support/Cadence`.
 - **The key does nothing.** In System Settings > Privacy & Security >
   Accessibility, switch Cadence off and on again.
 - **The text did not appear.** It is in History, in the Cadence menu.
+- **It does not update.** Settings > General says why. Usually Cadence is not in the
+  Applications folder, or your account may not change apps there.
 - **Remove Cadence.** Quit it, delete it from Applications, and delete the folder
   above.

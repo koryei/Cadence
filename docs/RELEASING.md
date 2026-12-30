@@ -12,6 +12,12 @@ Everything runs on a Mac with Apple silicon. Nothing is published automatically.
 6. Copy `dist/1.0.0/cadence.rb` to `Casks/cadence.rb` and merge that, so that
    Homebrew offers the new version. Do this last, because it needs the published
    file.
+
 The site needs no work. Publishing the release installs it on a Mac at GitHub and then
 points the download page and the one-line command at it. If that test fails, the site
 keeps offering the version before.
+
+From then on, every copy of Cadence that updates automatically installs the new version
+within about a day, without asking. So do step 4 with care: a release that does not
+start cannot repair itself. A mistake is corrected by publishing a higher version
+number, because Cadence never goes back to a lower one.
