@@ -5,7 +5,11 @@ import CadenceCore
 ///
 /// Used for one stretch of audio and then thrown away. The converter holds on to
 /// a few milliseconds internally, which only `finish` brings out.
-final class SpeechConverter {
+///
+/// The benchmark in `bench/` times this, which is the only reason it is not
+/// internal.
+@_spi(Benchmark)
+public final class SpeechConverter {
     enum Failure: Error { case unsupportedFormat, conversionFailed }
 
     private let input: AVAudioFormat
@@ -13,7 +17,7 @@ final class SpeechConverter {
     private let converter: AVAudioConverter
 
     /// - Parameter sampleRate: of the incoming audio, which has one channel.
-    init(sampleRate: Double) throws {
+    public init(sampleRate: Double) throws {
         guard
             let input = AVAudioFormat(
                 commonFormat: .pcmFormatFloat32, sampleRate: sampleRate, channels: 1,
@@ -28,7 +32,7 @@ final class SpeechConverter {
         self.converter = converter
     }
 
-    func convert(_ samples: [Float]) throws -> [Int16] {
+    public func convert(_ samples: [Float]) throws -> [Int16] {
         guard !samples.isEmpty else { return [] }
         let length = AVAudioFrameCount(samples.count)
         guard let buffer = AVAudioPCMBuffer(pcmFormat: input, frameCapacity: length),
@@ -40,7 +44,7 @@ final class SpeechConverter {
     }
 
     /// Returns what was still inside the converter.
-    func finish() throws -> [Int16] { try run(on: nil, afterwards: .endOfStream) }
+    public func finish() throws -> [Int16] { try run(on: nil, afterwards: .endOfStream) }
 
     private func run(
         on buffer: AVAudioPCMBuffer?, afterwards: AVAudioConverterInputStatus

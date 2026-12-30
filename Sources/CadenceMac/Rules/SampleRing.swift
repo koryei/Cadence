@@ -8,7 +8,11 @@ import Synchronization
 ///
 /// `@unchecked Sendable`: the two counters decide which side may touch which
 /// part of the memory.
-final class SampleRing: @unchecked Sendable {
+///
+/// The benchmark in `bench/` times this, which is the only reason it is not
+/// internal.
+@_spi(Benchmark)
+public final class SampleRing: @unchecked Sendable {
     private let capacity: Int
     private let storage: UnsafeMutablePointer<Float>
     /// Totals since the start. They never wrap around in practice.
@@ -16,7 +20,7 @@ final class SampleRing: @unchecked Sendable {
     private let taken = Atomic(0)
     private let lost = Atomic(0)
 
-    init(capacity: Int) {
+    public init(capacity: Int) {
         self.capacity = capacity
         storage = .allocate(capacity: capacity)
         storage.initialize(repeating: 0, count: capacity)
@@ -25,10 +29,10 @@ final class SampleRing: @unchecked Sendable {
     deinit { storage.deallocate() }
 
     /// Samples dropped because nobody read for too long.
-    var lostSamples: Int { lost.load(ordering: .relaxed) }
+    public var lostSamples: Int { lost.load(ordering: .relaxed) }
 
     /// For the audio thread.
-    func write(_ count: Int, _ sample: (Int) -> Float) {
+    public func write(_ count: Int, _ sample: (Int) -> Float) {
         let start = written.load(ordering: .relaxed)
         let free = capacity - (start - taken.load(ordering: .acquiring))
         let accepted = min(count, free)
@@ -38,7 +42,7 @@ final class SampleRing: @unchecked Sendable {
     }
 
     /// For the reading thread. Returns everything written so far.
-    func takeAll() -> [Float] {
+    public func takeAll() -> [Float] {
         let start = taken.load(ordering: .relaxed)
         let end = written.load(ordering: .acquiring)
         let samples = (start..<end).map { storage[$0 % capacity] }

@@ -1,7 +1,7 @@
 import CadenceCore
 import Testing
 
-@testable import CadenceMac
+@_spi(Benchmark) @testable import CadenceMac
 
 struct InputTests {
     private let rightOption: UInt = 0x40

@@ -1,25 +1,54 @@
 // swift-tools-version: 6.0
 import PackageDescription
 
+// PerfBench can compare two versions of Cadence's own code. The second one is
+// built by pointing this at another checkout; see scripts/build_worker.sh.
+let cadence = Context.environment["CADENCE_SOURCE"] ?? ".."
+
+// The Mac parts need Apple's frameworks. Everything else also builds on Linux,
+// where the logic is tested and PerfBench can be tried with a pretend engine.
+#if os(macOS)
+    let macOnly: [String] = []
+#else
+    let macOnly = ["Mac"]
+#endif
+
 let package = Package(
     name: "CadenceBench",
     platforms: [.macOS(.v15)],
-    dependencies: [.package(name: "Cadence", path: "..")],
+    dependencies: [.package(name: "Cadence", path: cadence)],
     targets: [
         // Pure logic and measuring tools, with no windows or arguments.
-        .target(name: "BenchCore"),
-        // The command that runs every measurement.
-        .executableTarget(name: "LatencyBench", dependencies: ["BenchCore"]),
-        // Replays clips at speaking speed through the app's own dictation code.
-        .executableTarget(
-            name: "SessionBench",
+        .target(name: "BenchCore", exclude: macOnly),
+        .testTarget(name: "BenchCoreTests", dependencies: ["BenchCore"], exclude: macOnly),
+        // Runs clips through the app's own dictation code and notes the times.
+        .target(
+            name: "BenchKit",
             dependencies: [
                 "BenchCore",
                 .product(name: "CadenceCleanup", package: "Cadence"),
                 .product(name: "CadenceCore", package: "Cadence"),
             ]),
-        // A small window with a text field, standing in for "some other app".
-        .executableTarget(name: "InsertTarget"),
-        .testTarget(name: "BenchCoreTests", dependencies: ["BenchCore"]),
+        .testTarget(name: "BenchKitTests", dependencies: ["BenchKit"]),
+        // Replays clips at speaking speed; the source of the figures in GOALS.md.
+        .executableTarget(name: "SessionBench", dependencies: ["BenchCore", "BenchKit"]),
+        // The performance benchmark: chooses the order, samples memory, reports.
+        .executableTarget(name: "PerfBench", dependencies: ["BenchCore"]),
+        // Hosts Cadence's code for PerfBench, one process for each side.
+        .executableTarget(
+            name: "AppWorker",
+            dependencies: ["BenchCore", "BenchKit", .product(name: "CadenceMac", package: "Cadence")],
+            exclude: macOnly),
+        // Takes memory away from everything else, up to a safe limit.
+        .executableTarget(name: "MemoryHog", dependencies: ["BenchCore"]),
     ]
 )
+
+#if os(macOS)
+    package.targets += [
+        // The first benchmark: the engine alone, started after release.
+        .executableTarget(name: "LatencyBench", dependencies: ["BenchCore"]),
+        // A small window with a text field, standing in for "some other app".
+        .executableTarget(name: "InsertTarget", dependencies: ["BenchCore"]),
+    ]
+#endif

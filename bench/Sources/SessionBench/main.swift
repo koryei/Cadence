@@ -1,4 +1,5 @@
 import BenchCore
+import BenchKit
 import CadenceCleanup
 import CadenceCore
 import Foundation
@@ -31,18 +32,6 @@ func option(_ name: String) throws -> String {
         throw Problem(description: "missing --\(name)")
     }
     return arguments[index + 1]
-}
-
-/// The sound of a clip. The test clips are always 16 kHz, 16-bit and mono.
-func samples(of url: URL) throws -> [Int16] {
-    let file = try Data(contentsOf: url)
-    guard let marker = file.range(of: Data("data".utf8)) else {
-        throw Problem(description: "\(url.lastPathComponent) is not a WAV file")
-    }
-    let sound = file.dropFirst(marker.upperBound + 4)
-    return stride(from: sound.startIndex, to: sound.endIndex - 1, by: 2).map {
-        Int16(bitPattern: UInt16(sound[$0]) | UInt16(sound[$0 + 1]) << 8)
-    }
 }
 
 func waitUntilFinished(_ session: DictationSession) async {
@@ -93,7 +82,7 @@ var conditions = [Conditions.now("before")]
 
 for round in 1...rounds {
     for clip in clips.shuffled(using: &generator) {
-        let sound = try samples(of: clipFolder.appendingPathComponent("\(clip.id).wav"))
+        let sound = try WavFile.samples(of: clipFolder.appendingPathComponent("\(clip.id).wav"))
         microphone.load(sound) { session.release() }
         session.press()
         await waitUntilFinished(session)

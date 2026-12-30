@@ -1,22 +1,6 @@
 import Darwin
 import Foundation
 
-/// The engine's own figures, read from its `--stats` line.
-public struct EngineStats: Codable, Equatable, Sendable {
-    public let loadMs, melMs, encodeMs, decodeMs, totalMs: Double
-
-    /// Reads "load 1.2 ms, mel 3.4 ms, encode ... total 9.9 ms, 1 lanes, ...".
-    public init?(statsLine: String) {
-        func value(_ name: String) -> Double? {
-            guard let match = statsLine.range(of: "\(name) [0-9.]+ ms", options: .regularExpression) else { return nil }
-            return Double(statsLine[match].dropFirst(name.count + 1).dropLast(3))
-        }
-        guard let load = value("load"), let mel = value("mel"), let encode = value("encode"),
-              let decode = value("decode"), let total = value("total") else { return nil }
-        (loadMs, melMs, encodeMs, decodeMs, totalMs) = (load, mel, encode, decode, total)
-    }
-}
-
 public struct EngineResult: Sendable {
     public let text: String
     public let stats: EngineStats
@@ -28,11 +12,6 @@ public struct EngineResult: Sendable {
     public let peakResidentBytes: Int
     /// Highest "memory footprint", the figure Activity Monitor shows.
     public let peakFootprintBytes: Int
-}
-
-public struct BenchError: Error, CustomStringConvertible {
-    public let description: String
-    public init(_ description: String) { self.description = description }
 }
 
 /// Starts the engine as a fresh process for one recording, as the app would.
@@ -109,5 +88,16 @@ public struct EngineRunner: Sendable {
             }
         }
         return code == 0 ? Int(info.ri_lifetime_max_phys_footprint) : 0
+    }
+}
+
+extension RunRecord {
+    public mutating func note(_ result: EngineResult) {
+        engineStats = result.stats
+        engineWallMs = result.wallMs
+        engineTextReadyMs = result.textReadyMs
+        peakResidentMB = Double(result.peakResidentBytes) / 1_048_576
+        peakFootprintMB = Double(result.peakFootprintBytes) / 1_048_576
+        text = result.text
     }
 }
