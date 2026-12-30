@@ -42,10 +42,10 @@ for commands and colour values. Both use the SIL Open Font License, in `fonts/`.
 
 ## Words
 
-Say what happens, in short everyday sentences. The headline is "Hold a key, say it, and
-it's typed". Claims have to match the measurements in [GOALS.md](../../GOALS.md).
+Say what happens, in short everyday sentences. The headline is "Blazing-fast bare-metal
+voice dictation, built natively for your Mac." Claims have to match the measurements in [GOALS.md](../../GOALS.md).
 
 ## The liquid
 
-[liquid.js](../liquid.js) draws it live. It moves slowly, reacts while someone speaks,
-and stands still for people who ask their system for less motion.
+[liquid.js](../liquid.js) draws it live. It moves slowly, stirs under the
+pointer, and stands still for people who ask their system for less motion.

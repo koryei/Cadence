@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Cadence: dictation for Mac</title>
-<meta name="description" content="Hold a key, say it, and it’s typed. Free, open-source dictation in English for Macs with Apple silicon.">
+<meta name="description" content="Blazing-fast bare-metal voice dictation, built natively for your Mac. Free, open source and offline.">
 <link rel="canonical" href="https://koryei.github.io/Cadence/">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://koryei.github.io/Cadence/">
 <meta property="og:title" content="Cadence: dictation for Mac">
-<meta property="og:description" content="Hold a key, say it, and it’s typed. Your voice stays on your Mac.">
+<meta property="og:description" content="Blazing-fast bare-metal voice dictation, built natively for your Mac.">
 <meta property="og:image" content="https://koryei.github.io/Cadence/brand/social.png">
 <meta property="og:image:alt" content="The Cadence logo over liquid metal in blue, cream, orange and red">
 <meta name="twitter:card" content="summary_large_image">
@@ -18,47 +18,64 @@
 <link rel="preload" href="brand/fonts/host-grotesk.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="brand/tokens.css">
 <link rel="stylesheet" href="style.css">
-<script src="demo.js" type="module"></script>
+<script src="page.js" type="module"></script>
 </head>
 <body>
 <canvas id="liquid" aria-hidden="true"></canvas>
+<canvas id="ribbon" aria-hidden="true"></canvas>
 
 <header>
-<strong>Cadence</strong>
-<nav aria-label="Main">
-<a href="https://github.com/koryei/Cadence">Source</a>
-<a href="https://github.com/koryei/Cadence/blob/main/docs/INSTALL.md">Install guide</a>
-</nav>
-<svg class="mark" viewBox="0 0 100 100" role="img" aria-label="The Cadence icon, as it looks in the menu bar"><path fill="currentColor" d="M30 4H70C84 4 95 14 96 28C96 34 92 37.5 86 40.5C81 43 77 44.5 72.5 44C66 43.2 62.5 38.5 58 34.5C54 31 49.5 29 44 29C32.5 29 23 38.4 23 50C23 61.6 32.5 71 44 71C49.5 71 54 69 58 65.5C62.5 61.5 66 56.8 72.5 56C77 55.5 81 57 86 59.5C92 62.5 96 66 96 72C95 86 84 96 70 96H30C15.6 96 4 84.4 4 70V30C4 15.6 15.6 4 30 4Z"/></svg>
-<time id="clock" aria-hidden="true"></time>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 526 112" class="logo" role="img" aria-label="Cadence">
+  <path fill="currentColor" d="M30 4H70C84 4 95 14 96 28C96 34 92 37.5 86 40.5C81 43 77 44.5 72.5 44C66 43.2 62.5 38.5 58 34.5C54 31 49.5 29 44 29C32.5 29 23 38.4 23 50C23 61.6 32.5 71 44 71C49.5 71 54 69 58 65.5C62.5 61.5 66 56.8 72.5 56C77 55.5 81 57 86 59.5C92 62.5 96 66 96 72C95 86 84 96 70 96H30C15.6 96 4 84.4 4 70V30C4 15.6 15.6 4 30 4Z"/>
+  <path fill="currentColor" transform="translate(122)" d="M39 88.3Q27.9 88.3 19.9 83.5Q11.9 78.7 7.6 70Q3.3 61.4 3.3 50.1Q3.3 38.7 7.6 30.1Q11.9 21.5 19.9 16.6Q27.9 11.7 39 11.7Q52.2 11.7 60.6 18.2Q68.9 24.6 71 36.4L57.5 36.4Q56 30 51.4 26.4Q46.7 22.7 38.9 22.7Q31.7 22.7 26.5 26.1Q21.4 29.4 18.6 35.5Q15.8 41.5 15.8 50.1Q15.8 58.6 18.6 64.6Q21.4 70.7 26.5 74Q31.7 77.3 38.9 77.3Q46.7 77.3 51.4 73.8Q56 70.4 57.6 64L71 64Q68.9 75.5 60.6 81.9Q52.2 88.3 39 88.3ZM90.9 88.3Q84.9 88.3 80.6 86.1Q76.3 83.9 74.1 80.3Q71.9 76.8 71.9 72.5Q71.9 64.2 77.9 59.7Q83.9 55.2 93.7 55.2Q98.2 55.2 101.6 55.8Q105 56.5 107.2 57.2L107.2 54.8Q107.2 48.8 103.9 46Q100.6 43.1 95.3 43.1Q91.3 43.1 88.3 44.7Q85.3 46.3 84.6 50.4L72.7 50.4Q73.4 44.8 76.5 41Q79.7 37.2 84.6 35.3Q89.5 33.3 95.3 33.3Q106.9 33.3 113.2 39Q119.5 44.7 119.5 54.8L119.5 68Q119.5 71.9 119.9 73.8Q120.4 75.7 121.5 76.2Q122.6 76.6 124.4 76.6L125 76.6L125 87L122.3 87Q116.9 87 113.3 85.5Q109.7 83.9 108.3 79.3Q105.7 83.2 101.4 85.7Q97 88.3 90.9 88.3ZM93.5 78.8Q97.3 78.8 100 77Q102.8 75.2 104.5 72.1Q106.1 69 106.6 65.4Q104.3 64.8 101.2 64.2Q98.1 63.5 94.9 63.5Q89.8 63.5 87 65.8Q84.3 68 84.3 71.6Q84.3 74.7 86.7 76.8Q89.1 78.8 93.5 78.8ZM151.3 88.3Q143.7 88.3 137.8 84.7Q132 81.1 128.7 74.8Q125.4 68.5 125.4 60.7Q125.4 52.8 128.7 46.6Q132 40.4 137.9 36.8Q143.8 33.3 151.3 33.3Q157.4 33.3 161.9 35.6Q166.5 38 169.1 42.2L169.1 10.9L181.4 10.9L181.4 87L169.1 87L169.1 79.2Q166.7 82.8 162.4 85.5Q158 88.3 151.3 88.3ZM153.6 77.6Q158.3 77.6 161.8 75.4Q165.3 73.3 167.3 69.5Q169.3 65.7 169.3 60.8Q169.3 55.8 167.3 52.1Q165.3 48.3 161.8 46.1Q158.3 44 153.6 44Q149.1 44 145.5 46.1Q141.9 48.3 139.9 52Q137.8 55.7 137.8 60.7Q137.8 65.7 139.9 69.5Q141.9 73.3 145.5 75.4Q149.1 77.6 153.6 77.6ZM212.2 88.3Q204.2 88.3 198.2 84.8Q192.2 81.4 188.8 75.3Q185.3 69.1 185.3 61.1Q185.3 52.9 188.7 46.6Q192.1 40.4 198.2 36.8Q204.2 33.3 212.3 33.3Q220 33.3 225.8 36.7Q231.6 40.1 234.8 45.8Q238 51.6 238 58.7Q238 59.7 238 61Q238 62.3 237.9 63.6L194.2 63.6L194.2 55.7L225.7 55.7Q225.4 50 221.6 46.7Q217.8 43.3 212.2 43.3Q208.2 43.3 204.8 45.1Q201.4 46.8 199.4 50.4Q197.4 53.9 197.4 59.2L197.4 62.2Q197.4 67.2 199.4 70.8Q201.4 74.4 204.7 76.3Q208.1 78.2 212.1 78.2Q216.5 78.2 219.6 76.2Q222.6 74.1 224.1 70.7L236.5 70.7Q235.1 75.7 231.7 79.7Q228.3 83.6 223.4 85.9Q218.4 88.3 212.2 88.3ZM242.6 87L242.6 34.6L254.9 34.6L254.9 42.7Q257.5 38.4 262 35.8Q266.5 33.3 272.4 33.3Q282.1 33.3 287.4 39.3Q292.8 45.4 292.8 57.2L292.8 87L280.6 87L280.6 58.4Q280.6 51.2 277.6 47.4Q274.6 43.7 268.6 43.7Q262.7 43.7 258.8 47.9Q254.9 52.2 254.9 59.9L254.9 87ZM323.7 88.3Q315.9 88.3 309.7 84.8Q303.6 81.3 300.1 75.1Q296.6 68.9 296.6 60.8Q296.6 52.6 300.1 46.5Q303.6 40.3 309.7 36.8Q315.9 33.3 323.7 33.3Q333.5 33.3 340.2 38.4Q346.9 43.5 348.9 52.4L336 52.4Q335 48.4 331.6 46.1Q328.2 43.8 323.6 43.8Q319.8 43.8 316.5 45.8Q313.1 47.8 311.1 51.5Q309.1 55.3 309.1 60.8Q309.1 66.2 311.1 70Q313.1 73.8 316.5 75.8Q319.8 77.8 323.6 77.8Q328.2 77.8 331.6 75.5Q335 73.3 336 69.1L348.9 69.1Q347.1 77.7 340.3 83Q333.5 88.3 323.7 88.3ZM377.7 88.3Q369.8 88.3 363.8 84.8Q357.7 81.4 354.3 75.3Q350.9 69.1 350.9 61.1Q350.9 52.9 354.3 46.6Q357.6 40.4 363.7 36.8Q369.8 33.3 377.8 33.3Q385.5 33.3 391.4 36.7Q397.2 40.1 400.3 45.8Q403.5 51.6 403.5 58.7Q403.5 59.7 403.5 61Q403.5 62.3 403.4 63.6L359.8 63.6L359.8 55.7L391.3 55.7Q390.9 50 387.1 46.7Q383.3 43.3 377.7 43.3Q373.7 43.3 370.3 45.1Q366.9 46.8 364.9 50.4Q362.9 53.9 362.9 59.2L362.9 62.2Q362.9 67.2 364.9 70.8Q366.9 74.4 370.3 76.3Q373.6 78.2 377.6 78.2Q382.1 78.2 385.1 76.2Q388.2 74.1 389.7 70.7L402 70.7Q400.7 75.7 397.3 79.7Q393.9 83.6 388.9 85.9Q383.9 88.3 377.7 88.3Z"/>
+</svg>
 </header>
 
 <main>
-<div class="offer">
-<h1><span>Hold a key, say it,</span> <span>and it’s typed</span></h1>
-<p class="lead">Cadence is a free dictation app that waits in your Mac’s menu bar. It turns English speech into text on the Mac itself, so your voice never leaves it.</p>
-</div>
+<h1><span>Blazing<i>-</i>fast</span> <span>bare<i>-</i>metal</span> <span>voice</span> <span>dictation,</span> <span>built</span> <span>natively</span> <span>for</span> <span>your</span> <span>Mac.</span></h1>
 
-<section class="demo" aria-label="Demo">
-<div class="press">
-<button type="button" id="key" class="key" aria-describedby="hint">
-<svg viewBox="0 0 32 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M1 3h8l11 18h11M19 3h12"/></svg>
-<span>option</span>
-</button>
-<p id="hint">Press and hold</p>
+<div class="actions">
+<div class="buttons">
+<a class="button primary" href="https://github.com/koryei/Cadence/releases/download/v1.0.1/Cadence-1.0.1.dmg">
+<svg viewBox="0 0 100 100" aria-hidden="true"><path fill="currentColor" d="M30 4H70C84 4 95 14 96 28C96 34 92 37.5 86 40.5C81 43 77 44.5 72.5 44C66 43.2 62.5 38.5 58 34.5C54 31 49.5 29 44 29C32.5 29 23 38.4 23 50C23 61.6 32.5 71 44 71C49.5 71 54 69 58 65.5C62.5 61.5 66 56.8 72.5 56C77 55.5 81 57 86 59.5C92 62.5 96 66 96 72C95 86 84 96 70 96H30C15.6 96 4 84.4 4 70V30C4 15.6 15.6 4 30 4Z"/></svg>
+Download Cadence
+</a>
+<a class="button" href="https://github.com/koryei/Cadence">
+<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg>
+Star on GitHub
+</a>
 </div>
-<p class="result"><span id="words">Let’s move the call to Thursday.</span><span class="caret" aria-hidden="true"></span></p>
-<p class="note">A demo with sample sentences. It does not use your microphone. <button type="button" id="motion" hidden>Pause motion</button></p>
-</section>
-
-<section class="install" aria-labelledby="install-label">
-<p id="install-label">To install, paste this into Terminal</p>
+<p class="platform"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"/></svg> Free for macOS 15 or later on Apple silicon</p>
 <div class="command">
+<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 7 5 5-5 5M12.5 17H19"/></svg>
 <code id="command">curl -fsSL https://koryei.github.io/Cadence/install.sh | bash</code>
-<button type="button" id="copy" hidden>Copy command</button>
+<button type="button" id="copy" aria-label="Copy install command" hidden>
+<svg class="icon-copy" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5.5 15A1.5 1.5 0 0 1 4 13.5v-8A1.5 1.5 0 0 1 5.5 4h8A1.5 1.5 0 0 1 15 5.5"/></svg>
+<svg class="icon-done" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>
+</button>
+<span id="copied" class="unseen" role="status"></span>
 </div>
-<p class="terms">Needs Apple silicon and macOS 15 or later. This is a pre-release. Apple has not checked it, and this command skips the warning macOS would show. <a href="install.sh">Read the script</a></p>
-</section>
+</div>
+
+<div class="stream">
+<p class="unseen">Rambling speech, with its ums and missing punctuation, flows into Cadence and comes out as clean sentences.</p>
+<div class="pill" aria-hidden="true"></div>
+</div>
+
+<dl class="numbers">
+<div><dt>from letting go to finished text</dt><dd><b id="speed">137</b> ms</dd></div>
+<div><dt>of memory while it waits</dt><dd><b>18</b> MB</dd></div>
+<div><dt>of your speech leaves your Mac</dt><dd><b>0</b> bytes</dd></div>
+<div><dt>while Wispr Flow Pro is $12 a month</dt><dd><b>$0</b></dd></div>
+</dl>
 </main>
+
+<footer>
+<p>Pre-release, not checked by Apple. A download needs <a href="https://github.com/koryei/Cadence/blob/main/docs/INSTALL.md">approval the first time it opens</a>; the command skips that step. <a href="https://github.com/koryei/Cadence/blob/main/GOALS.md">How we measured</a>: typical speed with recorded clips on an M5 MacBook Air, memory on a macOS 26 test Mac. Wispr price is per person, billed yearly, on 30 December 2026.</p>
+<button type="button" id="motion" aria-label="Pause motion" hidden>
+<svg class="icon-pause" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg>
+<svg class="icon-play" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M8 5v14l11-7z"/></svg>
+</button>
+</footer>
 </body>
 </html>
