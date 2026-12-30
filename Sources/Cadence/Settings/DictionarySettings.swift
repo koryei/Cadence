@@ -26,7 +26,6 @@ struct DictionarySettings: View {
             EntryList(
                 entries: entries, emptyTitle: "No words yet",
                 emptyText: "Add names and terms that Cadence should spell your way.",
-                symbol: "character.book.closed",
                 add: { draft = Draft() },
                 edit: { index in
                     let entry = entries[index]
@@ -44,7 +43,7 @@ struct DictionarySettings: View {
                     Text(entry.written)
                     if !entry.heardAs.isEmpty {
                         Text("Heard as \(entry.heardAs.joined(separator: ", "))")
-                            .font(.callout).foregroundStyle(.secondary)
+                            .font(Brand.small).foregroundStyle(.secondary)
                     }
                 }
             }

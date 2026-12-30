@@ -20,7 +20,7 @@ struct GeneralSettings: View {
                     ForEach(HotkeyChoice.allCases) { Text("\($0.title)  \($0.symbol)").tag($0) }
                 }
             } footer: {
-                Text(keyHelp).font(.callout).foregroundStyle(.secondary)
+                Text(keyHelp).font(Brand.small).foregroundStyle(.secondary)
             }
 
             Section {
@@ -44,12 +44,14 @@ struct GeneralSettings: View {
                     }
                 } footer: {
                     Text("Cadence kept the original file and uses every entry it could read.")
-                        .font(.callout).foregroundStyle(.secondary)
+                        .font(Brand.small).foregroundStyle(.secondary)
                 }
             }
             if let problem { ProblemText(problem) }
         }
         .formStyle(.grouped)
+        .scrollContentBackground(.hidden)
+        .buttonStyle(.brand)
         .onChange(of: hotkey) { _, choice in
             attempt { try actions.setHotkey(choice) }
         }
@@ -103,9 +105,12 @@ struct ProblemText: View {
     init(_ text: String) { self.text = text }
 
     var body: some View {
-        Label(text, systemImage: "exclamationmark.triangle.fill")
-            .font(.callout)
-            .symbolRenderingMode(.multicolor)
+        Label {
+            Text(text)
+        } icon: {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Brand.orange)
+        }
+            .font(Brand.small)
             .fixedSize(horizontal: false, vertical: true)
     }
 }

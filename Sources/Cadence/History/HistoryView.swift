@@ -9,21 +9,24 @@ struct HistoryView: View {
     var body: some View {
         VStack(spacing: 0) {
             TextField("Search", text: $phrase, prompt: Text("Search"))
-                .textFieldStyle(.roundedBorder)
-                .controlSize(.large)
-                .padding(12)
+                .modifier(BrandFieldStyle())
+                .padding(.horizontal, 16)
+                .padding(.top, 48)
+                .padding(.bottom, 14)
             if let problem = model.problem {
                 ProblemText(problem).padding([.horizontal, .bottom], 12)
             }
-            Divider()
             list
-            Divider()
             Text(footnote)
-                .font(.callout)
+                .font(Brand.small)
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(12)
+                .padding(16)
         }
+        .background {
+            LiquidMetal(calm: [CGRect(x: 0, y: 0.22, width: 1, height: 0.78)])
+        }
+        .ignoresSafeArea()
         .task(id: phrase) {
             // Wait for a pause in typing before searching.
             if !phrase.isEmpty { try? await Task.sleep(for: .milliseconds(150)) }
@@ -48,14 +51,18 @@ struct HistoryView: View {
                 delete: { deleting = item })
         }
         .listStyle(.inset)
+        .scrollContentBackground(.hidden)
+        .card()
+        .padding(.horizontal, 16)
         .overlay {
             if model.isLoaded, model.items.isEmpty {
                 if phrase.isEmpty {
-                    ContentUnavailableView(
-                        "No dictations yet", systemImage: "waveform",
-                        description: Text("What you dictate is kept here, on this Mac."))
+                    EmptyNote(
+                        title: "No dictations yet",
+                        text: "What you dictate is kept here, on this Mac.")
                 } else {
-                    ContentUnavailableView.search(text: phrase)
+                    EmptyNote(
+                        title: "Nothing found", text: "No dictation contains “\(phrase)”.")
                 }
             }
         }
@@ -89,7 +96,7 @@ private struct HistoryRow: View {
                 } else {
                     Text(entry.outcome.missingText).foregroundStyle(.secondary)
                 }
-                Text(caption).font(.callout).foregroundStyle(.secondary)
+                Text(caption).font(Brand.small).foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             buttons
@@ -107,7 +114,9 @@ private struct HistoryRow: View {
             if isTranscribing {
                 ProgressView().controlSize(.small)
             } else if item.hasRecording {
-                Button("Transcribe", action: transcribe).disabled(!canTranscribe)
+                Button("Transcribe", action: transcribe)
+                    .buttonStyle(.brand)
+                    .disabled(!canTranscribe)
             }
             if let text = entry.text {
                 iconButton("Copy", "doc.on.doc") { Clipboard.copy(text) }

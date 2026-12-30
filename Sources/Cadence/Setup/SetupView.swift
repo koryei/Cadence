@@ -16,6 +16,10 @@ struct SetupView: View {
                 .padding(.bottom, 20)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background {
+            LiquidMetal(calm: [CGRect(x: 0.2, y: 0.18, width: 0.6, height: 0.7)])
+        }
+        .ignoresSafeArea()
         .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: model.step)
         .task { await model.watch() }
     }
@@ -96,16 +100,16 @@ private struct SetupPage<Controls: View>: View {
             if let symbol {
                 Image(systemName: symbol)
                     .font(.system(size: 44, weight: .regular))
-                    .foregroundStyle(.tint)
+                    .foregroundStyle(Brand.cream)
                     .frame(height: 60)
                     .accessibilityHidden(true)
             }
             Text(title)
-                .font(.title.weight(.semibold))
+                .font(Brand.title(28))
                 .accessibilityAddTraits(.isHeader)
             Text(text).foregroundStyle(.secondary)
             if let note {
-                Text(note).font(.callout).foregroundStyle(.secondary)
+                Text(note).font(Brand.small).foregroundStyle(.secondary)
             }
             VStack(spacing: 16) { controls }
                 .padding(.top, 12)
@@ -133,9 +137,9 @@ private struct DownloadControls: View {
                 Text(progress, format: .percent.precision(.fractionLength(0))).monospacedDigit()
             }
             .frame(width: 280)
-            Button("Cancel", action: cancel).controlSize(.large)
+            Button("Cancel", action: cancel).buttonStyle(.brand)
         case .failed(let message):
-            Label(message, systemImage: "exclamationmark.triangle").font(.callout)
+            Label(message, systemImage: "exclamationmark.triangle").font(Brand.small)
             Button("Try Again", action: start).primary()
         }
     }
@@ -147,13 +151,12 @@ private struct PracticeField: View {
 
     var body: some View {
         TextEditor(text: $text)
-            .font(.body)
+            .font(Brand.body)
             .multilineTextAlignment(.leading)
             .scrollContentBackground(.hidden)
             .padding(8)
             .frame(height: 120)
-            .background(Color(nsColor: .textBackgroundColor), in: .rect(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator))
+            .card(radius: 12)
             .focused($isFocused)
             .onAppear { isFocused = true }
             .accessibilityLabel("Practice field")
@@ -167,7 +170,7 @@ private struct StepDots: View {
         HStack(spacing: 8) {
             ForEach(SetupStep.allCases, id: \.self) { step in
                 Circle()
-                    .fill(step == current ? AnyShapeStyle(.tint) : AnyShapeStyle(.quaternary))
+                    .fill(step == current ? Brand.orange : Brand.cream.opacity(0.3))
                     .frame(width: 7, height: 7)
             }
         }
@@ -179,6 +182,6 @@ private struct StepDots: View {
 extension View {
     /// The one button that leads on, which also answers to Return.
     fileprivate func primary() -> some View {
-        buttonStyle(.borderedProminent).controlSize(.large).keyboardShortcut(.defaultAction)
+        buttonStyle(BrandButtonStyle(isPrimary: true, isLarge: true)).keyboardShortcut(.defaultAction)
     }
 }

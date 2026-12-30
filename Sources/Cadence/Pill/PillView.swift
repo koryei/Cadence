@@ -4,25 +4,25 @@ import SwiftUI
 struct PillView: View {
     let model: PillModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
-    var body: some View {
-        PillContent(model: model, reduceMotion: reduceMotion, isOpaque: reduceTransparency)
-    }
+    var body: some View { PillContent(model: model, reduceMotion: reduceMotion) }
 }
 
 struct PillContent: View {
     let model: PillModel
     let reduceMotion: Bool
-    let isOpaque: Bool
 
     var body: some View {
         content
-            .font(.system(size: 13, weight: .medium))
+            .font(.custom("HostGrotesk-Medium", size: 13.5))
+            .foregroundStyle(Brand.cream, Brand.quiet)
             .padding(.horizontal, 16)
             // One size for the usual steps, so the pill does not jump about.
             .frame(minWidth: 136, minHeight: 38)
-            .modifier(PillSurface(isOpaque: isOpaque))
+            .background(Brand.ink, in: .capsule)
+            .overlay(Capsule().strokeBorder(Brand.cream, lineWidth: 1.5))
+            .shadow(color: .black.opacity(0.35), radius: 10, y: 4)
+            .environment(\.colorScheme, .dark)
             .animation(reduceMotion ? nil : .smooth(duration: 0.18), value: model.phase)
             .padding(.bottom, 20)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
@@ -55,7 +55,7 @@ struct PillContent: View {
                     .accessibilityHidden(true)
                 Text(message.title)
                 if let detail = message.detail {
-                    Text(detail).fontWeight(.regular).foregroundStyle(.secondary)
+                    Text(detail).font(Brand.small).foregroundStyle(.secondary)
                 }
             }
         }
@@ -72,9 +72,9 @@ extension PillMessage.Tone {
     }
     fileprivate var color: Color {
         switch self {
-        case .success: .green
-        case .neutral: .secondary
-        case .problem: .orange
+        case .success: Brand.orange
+        case .neutral: Brand.quiet
+        case .problem: Brand.red
         }
     }
 }
@@ -108,38 +108,4 @@ struct Waveform: View {
         guard isStill else { return levels }
         return levels.map { _ in (levels.suffix(4).max() ?? 0) * 0.6 }
     }
-}
-
-/// Glass on macOS 26 and later, the closest older material before that, and a
-/// plain background for people who prefer less transparency.
-private struct PillSurface: ViewModifier {
-    let isOpaque: Bool
-
-    func body(content: Content) -> some View {
-        if isOpaque {
-            content
-                .background(Color(nsColor: .windowBackgroundColor), in: .capsule)
-                .overlay(Capsule().strokeBorder(.primary.opacity(0.25)))
-        } else if #available(macOS 26, *) {
-            content.glassEffect(.regular, in: .capsule)
-        } else {
-            content
-                .background(HUDMaterial().clipShape(.capsule))
-                .overlay(Capsule().strokeBorder(.primary.opacity(0.1)))
-                .shadow(color: .black.opacity(0.18), radius: 8, y: 3)
-        }
-    }
-}
-
-/// Blurs what is behind the panel, which SwiftUI's own materials do not do
-/// reliably in a transparent window.
-private struct HUDMaterial: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSVisualEffectView {
-        let view = NSVisualEffectView()
-        view.material = .hudWindow
-        view.blendingMode = .behindWindow
-        view.state = .active
-        return view
-    }
-    func updateNSView(_ view: NSVisualEffectView, context: Context) {}
 }

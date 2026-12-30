@@ -47,9 +47,14 @@ final class AppWindow: NSObject, NSWindowDelegate {
             contentRect: NSRect(origin: .zero, size: size), styleMask: style, backing: .buffered,
             defer: true)
         window.title = title
+        // The liquid runs up behind the title bar.
+        window.styleMask.insert(.fullSizeContentView)
+        window.titlebarAppearsTransparent = true
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.backgroundColor = NSColor(Brand.ink)
         window.isReleasedWhenClosed = false
         window.delegate = self
-        window.contentView = NSHostingView(rootView: content())
+        window.contentView = NSHostingView(rootView: content().branded())
         window.setContentSize(size)
         if isResizable { window.contentMinSize = NSSize(width: 420, height: 320) }
         window.center()

@@ -25,7 +25,6 @@ struct SnippetSettings: View {
             EntryList(
                 entries: snippets, emptyTitle: "No snippets yet",
                 emptyText: "Say a short phrase to insert a longer text, such as your address.",
-                symbol: "text.badge.plus",
                 add: { draft = Draft() },
                 edit: { index in
                     draft = Draft(
@@ -41,7 +40,7 @@ struct SnippetSettings: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(snippet.trigger)
                     Text(snippet.expansion)
-                        .font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                        .font(Brand.small).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
             if let problem { ProblemText(problem).padding([.horizontal, .bottom]) }
