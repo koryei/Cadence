@@ -33,6 +33,7 @@ work="$(mktemp -d)"
 keychain="$work/test.keychain-db"
 mountpoint="$work/mounted"
 attached=false
+known=()
 
 clean_up() {
     # A volume left mounted would break the next run on this build server, so it comes
@@ -40,6 +41,11 @@ clean_up() {
     if $attached; then
         hdiutil detach -quiet "$mountpoint" >/dev/null 2>&1 ||
             hdiutil detach -force -quiet "$mountpoint" >/dev/null 2>&1 || true
+    fi
+    # The list of keychains this Mac searches is put back before the keychain goes, so a
+    # run that died halfway still leaves the search as it was.
+    if [[ ${#known[@]} -gt 0 ]]; then
+        security list-keychains -d user -s "${known[@]}" >/dev/null 2>&1 || true
     fi
     security delete-keychain "$keychain" >/dev/null 2>&1 || true
     rm -rf "$work"
@@ -63,6 +69,15 @@ security import "$CADENCE_SIGNING/cadence-signing.p12" -k "$keychain" \
     -P "$(cat "$CADENCE_SIGNING/password")" -T /usr/bin/codesign >/dev/null
 security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" \
     "$keychain" >/dev/null
+
+# codesign looks for signing identities only in the keychains on this Mac's search list,
+# whatever --keychain says. Without this step it reports "no identity found" for a
+# certificate that is in this run's keychain. This run's keychain goes in front and
+# clean_up puts the list back. scripts/check_update.sh found the same thing the hard way.
+while IFS= read -r line; do known+=("$(xargs <<<"$line")"); done < <(security list-keychains -d user)
+security list-keychains -d user -s "$keychain" "${known[@]}"
+# Only for the log when a later step fails: what codesign can see, and by which names.
+security find-identity "$keychain" >&2 || true
 
 # Naming the certificate by its fingerprint rules out signing with another one.
 fingerprint="$(/usr/bin/openssl x509 -in "$CADENCE_SIGNING/certificate.pem" \
