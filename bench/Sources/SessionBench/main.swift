@@ -74,7 +74,7 @@ let session = DictationSession(
     .init(
         microphone: microphone, inserter: AcceptingInserter(), history: history, clock: clock,
         startEngine: { try EngineProcess(executable: engine, model: model, clock: clock) },
-        cleanUp: TranscriptCleaner.clean))
+        cleanUp: { TranscriptCleaner.clean($0) }))
 
 var generator = SeededGenerator(seed: 1)
 var runs: [Run] = []
