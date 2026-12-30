@@ -57,3 +57,16 @@ code is valid, without building:
 ```sh
 engine/build.sh --check --blood /path/to/blood
 ```
+
+## Test it
+
+The test runs a built engine, so it needs a Mac, a speech model and two different
+recordings of speech (WAV, 16-bit, mono, 16 kHz):
+
+```sh
+python3 engine/test_session.py build/engine/whisper_blood MODEL.bin FIRST.wav SECOND.wav
+```
+
+**This has not run on a Mac yet.** So far the session code has only run on Linux with
+a stand-in for the GPU. That checks the messages, the order of answers and the release
+of memory. It says nothing about speed, real transcription or real GPU memory.
