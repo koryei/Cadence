@@ -94,6 +94,19 @@ struct UpdateRulesTests {
         #expect(RestartRules.wait(for: activity) == 30)
     }
 
+    /// Someone who pressed the button should not be told to close their windows:
+    /// the app closes them itself. Only a dictation still in progress waits.
+    @Test func anAskedForUpdateWaitsForDictationOnly() {
+        let open = RestartRules.Activity(
+            isDictating: false, isTranscribing: false, hasOpenWindow: true, secondsLeftAlone: 0)
+        #expect(RestartRules.canInstallNow(open))
+        for reason in [\RestartRules.Activity.isDictating, \.isTranscribing] {
+            var busy = open
+            busy[keyPath: reason] = true
+            #expect(!RestartRules.canInstallNow(busy))
+        }
+    }
+
     @Test func explainsWhyACopyCannotUpdate() {
         func find(_ change: (inout UpdateObstacle.Facts) -> Void) -> UpdateObstacle? {
             var facts = UpdateObstacle.Facts(

@@ -70,6 +70,37 @@ public final class Updater {
         replaceWork { [self] in await keepUpToDate(firstLook: .zero, isAskedFor: true) }
     }
 
+    /// The version that is downloaded, checked and waiting for a word from the person.
+    public var installableVersion: AppVersion? {
+        switch status {
+        case .ready(let version): return version
+        case .waitingToInstall(let version): return version
+        default: return nil
+        }
+    }
+
+    /// Installs the newest version straight away, because the person asked for it.
+    ///
+    /// The automatic path waits until Cadence is left alone. This one does not: its
+    /// windows close with it. It still refuses to cut off a dictation, because no
+    /// word may be lost to an update.
+    public func updateNow() {
+        replaceWork { [self] in
+            if prepared == nil {
+                status = .checking
+                await look(waitsForConnection: false)
+            }
+            guard let prepared else { return }
+            guard RestartRules.canInstallNow(await activity()) else {
+                status = .waitingToInstall(prepared.version)
+                // The automatic path picks it up as soon as the words are written.
+                await keepUpToDate(firstLook: .seconds(5))
+                return
+            }
+            await restart(into: prepared)
+        }
+    }
+
     /// Call before quitting.
     public func stop() async {
         work?.cancel()

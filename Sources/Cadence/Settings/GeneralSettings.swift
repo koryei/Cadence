@@ -37,8 +37,12 @@ struct GeneralSettings: View {
             Section {
                 Toggle("Update automatically", isOn: updatesAutomatically)
                 LabeledContent {
-                    Button("Check Now") { updater.checkNow() }
-                        .disabled(updater.status == .checking)
+                    if updater.installableVersion != nil {
+                        Button("Update Now") { updater.updateNow() }
+                    } else {
+                        Button("Check Now") { updater.checkNow() }
+                            .disabled(updater.status == .checking)
+                    }
                 } label: {
                     Text("Version \(Updater.currentVersion)")
                     Text(updater.status.description)
