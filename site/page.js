@@ -1,7 +1,7 @@
 // The moving parts of the landing page: the liquid, and the ribbon of speech that runs
 // through Cadence's pill. The speech is a sample. The microphone is never used.
 
-import { createLiquid } from "./liquid.js";
+import { createLiquid } from "./liquid.js?v=dev";
 
 const find = (selector) => document.querySelector(selector);
 const calmMotion = matchMedia("(prefers-reduced-motion: reduce)");
@@ -214,7 +214,11 @@ document.fonts.load('500 24px "Host Grotesk"').finally(() => {
   new ResizeObserver(() => {
     measure();
     wake();
-  }).observe(document.body);
+  }).observe(find("main"));
+  addEventListener("resize", () => {
+    measure();
+    wake();
+  });
 });
 
 // ----------------------------------------------------------------- The buttons

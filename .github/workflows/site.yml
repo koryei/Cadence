@@ -31,6 +31,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+      # Browsers keep each file for ten minutes. A new address for every version stops
+      # them from combining an old stylesheet with a new page.
+      - run: sed -i "s/?v=dev/?v=${GITHUB_SHA::12}/" site/index.html site/page.js
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: site
