@@ -71,10 +71,18 @@ struct Screenshots {
         defer { try? FileManager.default.removeItem(at: folder) }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let vocabulary = VocabularyStore(directory: folder)
+        let actions = GeneralSettings.Actions(
+            setHotkey: { _ in }, setAutomaticUpdates: { _ in }, showFiles: { _ in })
+        // Never started, so it does not use the network.
+        func updater(_ status: UpdateStatus = .upToDate) -> Updater {
+            Updater(workFolder: folder, isAutomatic: true, status: status) {
+                .init(isDictating: false, isTranscribing: false, hasOpenWindow: true, secondsLeftAlone: 0)
+            }
+        }
         for scheme in Appearance.windows {
             try draw(
                 SettingsView(
-                    general: .init(setHotkey: { _ in }, showFiles: { _ in }), vocabulary: vocabulary,
+                    general: actions, updater: updater(), vocabulary: vocabulary,
                     initialHotkey: .rightOption, page: .dictionary), "settings-dictionary-empty",
                 scheme, 520, 420)
         }
@@ -85,7 +93,6 @@ struct Screenshots {
         try vocabulary.setSnippets([
             Snippet(trigger: "my address", expansion: "12 Harbour Road, Bergen")
         ])
-        let actions = GeneralSettings.Actions(setHotkey: { _ in }, showFiles: { _ in })
 
         let past = folder.appendingPathComponent("History")
         try writeHistory(to: past)
@@ -94,14 +101,19 @@ struct Screenshots {
         await history.search("")
 
         for scheme in Appearance.windows {
-            try draw(
-                SettingsView(general: actions, vocabulary: vocabulary, initialHotkey: .rightOption),
-                "settings-general", scheme, 520, 420)
+            let ready = UpdateStatus.ready(try #require(AppVersion("1.2.0")))
+            for (name, status) in [("", UpdateStatus.upToDate), ("-update-ready", ready)] {
+                // Taller than the real window, so that every setting is in the picture.
+                try draw(
+                    SettingsView(
+                        general: actions, updater: updater(status), vocabulary: vocabulary,
+                        initialHotkey: .rightOption), "settings-general\(name)", scheme, 520, 640)
+            }
             for page in [SettingsView.Page.dictionary, .snippets] {
                 try draw(
                     SettingsView(
-                        general: actions, vocabulary: vocabulary, initialHotkey: .rightOption,
-                        page: page), "settings-\(page)", scheme, 520, 420)
+                        general: actions, updater: updater(), vocabulary: vocabulary,
+                        initialHotkey: .rightOption, page: page), "settings-\(page)", scheme, 520, 420)
             }
             try draw(HistoryView(model: history), "history", scheme, 560, 520)
         }

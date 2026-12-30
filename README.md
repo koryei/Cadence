@@ -6,7 +6,8 @@ Cadence is a free, open-source voice dictation app for Macs with Apple silicon.
 Hold a key, speak in English, let go, and the text appears where your cursor is.
 
 - **Private:** your speech is turned into text on your own Mac. After a one-time
-  download of the speech model, Cadence does not use the network.
+  download of the speech model, Cadence uses the network only to look for new versions
+  of itself, and you can switch that off.
 - **Fast:** in tests on an M5 MacBook Air, the text was ready 137 ms after letting go
   of the key, and within 255 ms in 95% of cases. This does not include the microphone
   or the app you type into. Older Macs will be slower.

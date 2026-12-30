@@ -7,6 +7,8 @@ cask "cadence" do
   desc "Private push-to-talk dictation that runs entirely on your Mac"
   homepage "https://github.com/koryei/Cadence"
 
+  # Cadence replaces itself, so Homebrew leaves it alone unless asked.
+  auto_updates true
   depends_on arch: :arm64
   depends_on macos: ">= :sequoia"
 

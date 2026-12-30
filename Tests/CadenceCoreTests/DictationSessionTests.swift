@@ -177,9 +177,12 @@ struct DictationSessionTests {
 
         let retried = Task { try await rig.session.retry(entry.id) }
         let request = await rig.nextRequest()
+        // An update must not restart Cadence now.
+        #expect(await !rig.session.isIdle)
         #expect(request.sampleCount == 16_000)
         request.reply("hello")
         #expect(try await retried.value.text == "hello")
+        #expect(await rig.session.isIdle)
         #expect(try await onlyEntry(rig.history).outcome == .saved)
         #expect(rig.inserted.isEmpty)
         #expect(rig.folder.files("wav").isEmpty)

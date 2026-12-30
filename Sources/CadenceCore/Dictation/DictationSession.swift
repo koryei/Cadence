@@ -64,6 +64,7 @@ public actor DictationSession {
     private let use: Dependencies
     private var phase = Phase.idle
     private var isClosed = false
+    private var retries = 0
     /// Every running engine, including retries from history, so that quitting
     /// can stop them all.
     private var engines: [ObjectIdentifier: any SpeechEngine] = [:]
@@ -110,9 +111,16 @@ public actor DictationSession {
         engines = [:]
     }
 
+    /// Nothing is being recorded, transcribed or inserted, also not from history.
+    public var isIdle: Bool {
+        if case .idle = phase { retries == 0 } else { false }
+    }
+
     /// Transcribes a kept recording again. The text goes to history only, since
     /// the cursor has probably moved on. Dictation keeps working meanwhile.
     public func retry(_ id: UUID) async throws -> HistoryEntry {
+        retries += 1
+        defer { retries -= 1 }
         guard var entry = await use.history.entry(id),
             let recording = await use.history.recording(id)
         else { throw RetryError.recordingNotFound }

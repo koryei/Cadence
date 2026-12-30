@@ -16,6 +16,7 @@ final class Services {
     private let session: DictationSession
     private let monitor: HotkeyMonitor
     private let controller: DictationController
+    private let updater: Updater
     private var statusMenu: StatusMenu?
     private var observers: [Any] = []
     private var hadAccessibility = false
@@ -39,10 +40,19 @@ final class Services {
                 },
                 cleanUp: vocabulary.clean))
         monitor = HotkeyMonitor(choice: settings.current.hotkey)
-        controller = DictationController(session: session, monitor: monitor, pill: Pill())
+        let controller = DictationController(session: session, monitor: monitor, pill: Pill())
+        self.controller = controller
+        updater = Updater(
+            workFolder: folder.update, isAutomatic: settings.current.updatesAutomatically
+        ) { [session] in
+            .init(
+                isDictating: controller.isDictating, isTranscribing: await !session.isIdle,
+                hasOpenWindow: AppWindow.isAnyOpen, secondsLeftAlone: LastInput.secondsAgo)
+        }
     }
 
-    func start() {
+    /// - Parameter opensSetup: false after an update, which must not interrupt anyone.
+    func start(opensSetup: Bool) {
         controller.isReady = { [weak self] in
             guard let self else { return false }
             if facts.isReady { return true }
@@ -59,7 +69,8 @@ final class Services {
                 openSettings: { [weak self] in self?.settingsWindow.show() }))
         observers.append(Permissions.onAccessibilityChange { [weak self] in self?.refresh() })
         refresh()
-        if SetupStep.next(for: facts) != nil { setupWindow.show() }
+        if opensSetup, SetupStep.next(for: facts) != nil { setupWindow.show() }
+        updater.start()
     }
 
     func showMostUsefulWindow() {
@@ -69,9 +80,10 @@ final class Services {
     /// Recordings are on disk from the start, so if something here is stuck,
     /// giving up after a while loses nothing: they are recovered at next launch.
     func finishBeforeQuitting() async {
-        let work = Task { [session, inserter] in
+        let work = Task { [session, inserter, updater] in
             await session.quit()
             await inserter.returnClipboard()
+            await updater.stop()
         }
         let (done, signal) = AsyncStream.makeStream(of: Void.self)
         Task { await work.value; signal.finish() }
@@ -125,7 +137,8 @@ final class Services {
             title: "Cadence Settings", size: NSSize(width: 520, height: 420)
         ) { [unowned self] in
             SettingsView(
-                general: generalActions, vocabulary: vocabulary, initialHotkey: monitor.choice)
+                general: generalActions, updater: updater, vocabulary: vocabulary,
+                initialHotkey: monitor.choice)
         }
     }
 
@@ -162,6 +175,10 @@ final class Services {
             setHotkey: { [unowned self] choice in
                 monitor.choice = choice
                 try settings.update { $0.hotkey = choice }
+            },
+            setAutomaticUpdates: { [unowned self] isOn in
+                updater.setAutomatic(isOn)
+                try settings.update { $0.updatesAutomatically = isOn }
             },
             showFiles: { NSWorkspace.shared.activateFileViewerSelecting($0) })
     }

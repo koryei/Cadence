@@ -9,6 +9,7 @@ struct SettingsView: View {
     }
 
     let general: GeneralSettings.Actions
+    let updater: Updater
     let vocabulary: VocabularyStore
     let initialHotkey: HotkeyChoice
     @State var page = Page.general
@@ -22,8 +23,8 @@ struct SettingsView: View {
                 switch page {
                 case .general:
                     GeneralSettings(
-                        actions: general, damagedFiles: vocabulary.damagedCopies,
-                        hotkey: initialHotkey)
+                        actions: general, updater: updater,
+                        damagedFiles: vocabulary.damagedCopies, hotkey: initialHotkey)
                 case .dictionary: DictionarySettings(store: vocabulary)
                 case .snippets: SnippetSettings(store: vocabulary)
                 }

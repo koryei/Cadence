@@ -39,7 +39,7 @@ Cadence is one native Mac app, written in Swift and SwiftUI, with these modules:
 |---|---|---|
 | `CadenceCleanup` | Fixed tidying rules, dictionary and snippets | Linux and Mac |
 | `CadenceCore` | The dictation steps, recording files, silence detection, draft decisions, engine connection and history | Linux and Mac |
-| `CadenceMac` | Microphone, hotkey, text insertion, permissions and model download | Mac |
+| `CadenceMac` | Microphone, hotkey, text insertion, permissions, model download and updates | Mac |
 | `Cadence` | Menu bar, floating pill, settings and setup screens | Mac |
 
 `CadenceCore` knows the Mac-only parts only through small interfaces, so its tests
@@ -77,6 +77,8 @@ When its input closes, including when the app crashes, the engine exits.
 | Save the recording until its transcript is safely stored | Principle 1 |
 | Start the engine at key press and transcribe during pauses | A source study found that loading and transcribing after release cannot get far below today's speed. The work has to start earlier |
 | No paid Apple Developer membership | Owner's decision. See how people install Cadence, below |
+| Update automatically, about once a day, with a switch to turn it off | Owner's decision on 2026-12-30. Apart from the model download it is the only use of the network |
+| Trust the signature, not the site | An update is installed only if it is signed with the certificate of the running app, so taking over the site or the downloads is not enough |
 | Sign every release with the same free, self-made certificate | Intended to keep Accessibility permission across updates. Must be tested |
 
 ## Build order
@@ -146,6 +148,13 @@ add that mark. So this way of installing has no approval step. In its place,
 not signed with our certificate, and the site says that Apple has not checked the
 app. We do not remove the mark from apps that have it.
 
+Once installed, Cadence updates itself, starting with the first release after 1.0.2.
+It asks `latest.json` on the site for the newest version, downloads it from GitHub,
+checks it and copies it next to the installed app. When Cadence has no window open and
+nothing to do, and the Mac has been left alone for five minutes, the two apps change
+places in one step and Cadence restarts. Copies that cannot be replaced, such as one
+on the disk image, say so in Settings.
+
 Current Homebrew code carries the approval over to updates signed by the same
 identity. Two test versions signed with our certificate counted as the same app for
 macOS. A real update through Homebrew has not been tried yet.
@@ -158,4 +167,6 @@ macOS. A real update through Homebrew has not been tried yet.
 | A quiet last word is mistaken for silence and dropped | Strict silence check, whole-recording fallback, and tests with quiet endings |
 | Speed varies between Macs | Name the Mac in every result and test an M1 before claiming support |
 | Some apps reject inserted text | Fall back to pasting, then to history |
+| A stolen signing certificate would let someone else publish an update that installs itself | They would also need the site or the GitHub account. Keep the certificate offline and never on a build server |
+| macOS may stop an app without an Apple membership from replacing itself (App Management) | The old version keeps working and Settings explains it. Must be tried on a real Mac |
 | A lost signing certificate would reset users' permissions | Keep a secure backup outside this repository |

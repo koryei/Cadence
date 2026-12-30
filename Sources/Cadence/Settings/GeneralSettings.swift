@@ -4,10 +4,12 @@ import SwiftUI
 struct GeneralSettings: View {
     struct Actions {
         var setHotkey: @MainActor (HotkeyChoice) throws -> Void
+        var setAutomaticUpdates: @MainActor (Bool) throws -> Void
         var showFiles: @MainActor ([URL]) -> Void
     }
 
     let actions: Actions
+    let updater: Updater
     let damagedFiles: [URL]
     @State var hotkey: HotkeyChoice
     @State private var login = LoginItem.state
@@ -30,6 +32,22 @@ struct GeneralSettings: View {
                         Button("Open Login Items") { LoginItem.openSettings() }
                     }
                 }
+            }
+
+            Section {
+                Toggle("Update automatically", isOn: updatesAutomatically)
+                LabeledContent {
+                    Button("Check Now") { updater.checkNow() }
+                        .disabled(updater.status == .checking)
+                } label: {
+                    Text("Version \(Updater.currentVersion)")
+                    Text(updater.status.description)
+                        .font(Brand.small).foregroundStyle(Brand.quiet)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            } footer: {
+                Text("Cadence looks for a new version about once a day. It sends nothing about you.")
+                    .font(Brand.small).foregroundStyle(Brand.quiet)
             }
 
             Section("Permissions") {
@@ -74,6 +92,14 @@ struct GeneralSettings: View {
                 problem = "macOS didn't accept the change. Move Cadence to the Applications folder and try again."
             }
             login = LoginItem.state
+        }
+    }
+
+    private var updatesAutomatically: Binding<Bool> {
+        Binding {
+            updater.isAutomatic
+        } set: { isOn in
+            attempt { try actions.setAutomaticUpdates(isOn) }
         }
     }
 

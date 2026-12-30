@@ -23,7 +23,8 @@ version 1.
 
 ## Hard limits
 
-- No network use after the one-time model download, and no telemetry.
+- No network use after the one-time model download except the update check, which can
+  be switched off. No telemetry.
 - Under 500 ms from key release to inserted text in the standard mode.
 - Under 50 MB of memory while idle, and under 1.8 GB at peak.
 - No Electron or web wrapper, no Intel Macs, English only.
