@@ -1,0 +1,59 @@
+# The speech engine
+
+Cadence turns speech into text with
+[whisper.blood](https://github.com/Heman10x-NGU/whisper.blood), a separate
+open-source program that runs on the Mac's graphics chip (GPU). This folder holds
+our changes to it and the tools to build and test it. The engine's own source code
+is not stored here; the build script downloads it.
+
+| | |
+|---|---|
+| Source | <https://github.com/Heman10x-NGU/whisper.blood> |
+| Fixed commit | `504c2b633eeab9fbd8d55aac74b3d63343b93179` |
+| Licence | MIT, copyright (c) 2026 Hemant. The full text is in the `LICENSE` file of the downloaded source and must be included with any copy of the engine we distribute |
+
+## What we changed
+
+**`patches/0001-session-mode.patch`** adds the command `whisper_blood session MODEL`.
+
+Before, every transcription started a new program, which had to load the speech model
+and prepare the GPU before it could begin. With `session`, the engine starts once, does
+that work while the person is still speaking, and then transcribes as many recordings as
+Cadence asks for. [PLAN.md](../PLAN.md) shows the messages the two programs exchange.
+
+Details the plan does not cover:
+
+- **Long recordings** are processed in several windows. `no_speech` is then the lowest
+  value of any window, so one window with speech is enough to count as speech.
+  `hit_limit` is true if any window hit the limit.
+- **A recording under 10 milliseconds** gives empty text and a `no_speech` of 1.
+- **Timings** in milliseconds are added to each result: `load_ms`, `mel_ms` (preparing
+  the sound), `encode_ms`, `decode_ms` and `total_ms`.
+- **Bad requests** get an error message and the session continues. The one exception is
+  a request line longer than 1 MiB, which ends the session with exit code 1.
+- **If Cadence stops listening** to the engine's output, the engine exits when it next
+  tries to answer. While it is waiting for a request, it exits when its input closes.
+
+The existing commands give the same output as before, apart from the help text, which
+now lists `session`. The engine still has no ability to use the network.
+
+## Build it
+
+You need git, a Mac with Apple silicon, Apple's Xcode or its command line tools, and
+the [Blood 0.0.22](https://github.com/anomalyco/blood/releases/tag/v0.0.22) compiler.
+The script installs nothing. If something is missing, it says what.
+
+```sh
+engine/build.sh --blood /path/to/blood
+```
+
+The result is `build/engine/whisper_blood`, which git ignores. Leave out `--blood` if
+the compiler is on your `PATH`. It is safe to run the script again. It recreates
+`vendor/whisper.blood-patched` each time, so do not edit files there.
+
+On any system, including Linux, this checks that the patches still apply and that the
+code is valid, without building:
+
+```sh
+engine/build.sh --check --blood /path/to/blood
+```
