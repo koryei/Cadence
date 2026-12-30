@@ -1,0 +1,108 @@
+diff --git a/src/session.blood b/src/session.blood
+index 99bd578..e03b73e 100644
+--- a/src/session.blood
++++ b/src/session.blood
+@@ -3,10 +3,16 @@
+ /// It prints {"event":"ready"} once everything is loaded, then answers each input line
+ /// `transcribe ID PATH` with one JSON line, in order, until standard input ends. PATH is the rest of
+ /// the line and may hold spaces. A request that fails gets an error line and the session goes on.
++///
++/// `warm COUNT` gives the GPU a little work and has no answer. A GPU that rests while the person
++/// speaks clocks down, and the first work after the rest is slower. Sending this now and then while
++/// the key is held may avoid that; engine/diagnostics/warm.py measures whether it does.
+ namespace wb
+ 
+ /// One second of silence for the warm-up pass.
+ priv const WARM_SAMPLES: u32 = 16000
++/// The most work one `warm` may ask for, because a real request has to wait until it is done.
++priv const WARM_MOST: u64 = 100
+ /// As many lanes as `transcribe` uses by default, so both cut a file in the same places.
+ priv const SESSION_LANES: u32 = 8
+ 
+@@ -16,7 +22,8 @@ pub struct Request { pub id: u64, pub path: str }
+ pub struct BadRequest { pub id: u64, pub message: str }
+ 
+ /// The parts of a session that outlive a request.
+-priv struct Session { g: Gpu, m: Model, mel: MelPipes, en: Encoder, dc: Decoder }
++/// `silence` is one second long.
++priv struct Session { g: Gpu, m: Model, mel: MelPipes, en: Encoder, dc: Decoder, silence: Wav }
+ 
+ /// Reads `transcribe ID PATH`. PATH is everything after the second space.
+ pub fn parse_request(line: str) -> Request fails { BadRequest } {
+@@ -33,6 +40,18 @@ pub fn parse_request(line: str) -> Request fails { BadRequest } {
+     Request { id: id, path: rest[space + 1..rest.len()].clone() }
+ }
+ 
++/// Reads `warm COUNT`. None if the line is something else, so that it gets the usual error.
++pub fn parse_warm(line: str) -> Option<u32> {
++    let verb = "warm "
++    if !line.starts_with(verb) { return .None }
++    let count = try { std.num.parse_u64(line[verb.len()..line.len()])? } catch {
++        std.Malformed { .. } => return .None
++        std.Overflow { .. } => return .None
++    }
++    if count == 0 || count > WARM_MOST { return .None }
++    .Some(count.to_u32())
++}
++
+ /// `s` as a quoted JSON string.
+ priv fn quoted(s: str) -> str {
+     let out = std.bytes.Bytes.new()
+@@ -72,13 +91,22 @@ priv fn Session.open(path: str) -> Session needs { GpuSys } fails { GpuError } {
+     let dc = Decoder.open(g, m, l, en)?
+     // New Metal buffers start zeroed, so this is silence.
+     let pcm = g.buffer(WARM_SAMPLES.to_u64() * 2)?
+-    defer pcm.free()
+-    let quiet = Mel.run_with(g, m, Wav { buf: pcm, data_off: 0, n_samples: WARM_SAMPLES }, mel)?
++    let silence = Wav { buf: pcm, data_off: 0, n_samples: WARM_SAMPLES }
++    let quiet = Mel.run_with(g, m, silence, mel)?
+     defer quiet.buf.free()
+     let _span = en.run(g, m, quiet, 0, quiet.n_frames, 0)?
+     // One step, not a whole decode: on silence that could run to the token limit.
+     let _picks = dc.step(g, m, [Row { slot: 0, token: SOT, pos: 0, ranges: next_ranges([]) }], true)?
+-    Session { g: g, m: m, mel: mel, en: en, dc: dc }
++    Session { g: g, m: m, mel: mel, en: en, dc: dc, silence: silence }
++}
++
++/// Prepares one second of silence `count` times, about 0.6 ms of work each, and drops the result.
++/// It only exists to save time, so a problem here is left for the next real request to report.
++priv fn Session.keep_warm(s: Session, count: u32) needs { GpuSys } {
++    for _i in 0u32..count {
++        let mel = Mel.run_with(s.g, s.m, s.silence, s.mel) catch { GpuError { .. } => return }
++        mel.buf.free()
++    }
+ }
+ 
+ /// The same steps as `transcribe`. Nothing carries over between files: the mel buffers are new, and
+@@ -117,6 +145,11 @@ pub fn session(path: str) needs { GpuSys, std.sys.Stdio } fails { GpuError } {
+             std.io.TooLong { max } => fail GpuError { message: "input line longer than $max bytes" }
+         }
+         let .Some(line) = next else { return }
+-        out(s.answer(std.text.from_utf8_lossy(line)))?
++        let request = std.text.from_utf8_lossy(line)
++        if parse_warm(request) is .Some(count) {
++            s.keep_warm(count)
++            continue
++        }
++        out(s.answer(request))?
+     }
+ }
+diff --git a/src/session_tests.blood b/src/session_tests.blood
+index 76210c6..93af4c7 100644
+--- a/src/session_tests.blood
++++ b/src/session_tests.blood
+@@ -26,6 +26,14 @@ test "a malformed request keeps its id when it has one, and otherwise uses 0" {
+     }
+ }
+ 
++test "a warm request needs a sensible count, and anything else is not one" {
++    assert parse_warm("warm 1") is .Some(1)
++    assert parse_warm("warm 100") is .Some(100)
++    for line in ["", "warm", "warm ", "warm 0", "warm 101", "warm x", "warm -1", "warm 18446744073709551616", "transcribe 7 /a.wav"] {
++        assert parse_warm(line) is .None
++    }
++}
++
+ test "an error line escapes quotes, backslashes, and control characters" {
+     assert error_line(3, "a\"b\\c\nd\te\u{1}") == "{\"event\":\"error\",\"id\":3,\"message\":\"a\\\"b\\\\c\\nd\\te\\u0001\"}\n"
+ }

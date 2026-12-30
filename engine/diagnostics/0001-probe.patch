@@ -1078,10 +1078,10 @@ index 0000000..0a868ae
 +    step_began = wb_probe_now(); // writing the report belongs to no step
 +}
 diff --git a/src/session.blood b/src/session.blood
-index 99bd578..ea963a3 100644
+index e03b73e..4cf65ce 100644
 --- a/src/session.blood
 +++ b/src/session.blood
-@@ -67,11 +67,15 @@ priv fn Session.open(path: str) -> Session needs { GpuSys } fails { GpuError } {
+@@ -86,11 +86,15 @@ priv fn Session.open(path: str) -> Session needs { GpuSys } fails { GpuError } {
      let g = Gpu.open()?
      let l = Lanes.probe(g)?
      let m = open_model(g, path)?
@@ -1095,10 +1095,10 @@ index 99bd578..ea963a3 100644
      // New Metal buffers start zeroed, so this is silence.
 -    let pcm = g.buffer(WARM_SAMPLES.to_u64() * 2)?
 +    let pcm = g.buffer(WARM_SAMPLES.to_u64() * 2)?.label("warm-up silence")
-     defer pcm.free()
-     let quiet = Mel.run_with(g, m, Wav { buf: pcm, data_off: 0, n_samples: WARM_SAMPLES }, mel)?
+     let silence = Wav { buf: pcm, data_off: 0, n_samples: WARM_SAMPLES }
+     let quiet = Mel.run_with(g, m, silence, mel)?
      defer quiet.buf.free()
-@@ -88,16 +92,21 @@ priv fn Session.run(mut s: Session, req: Request) -> str needs { GpuSys } fails
+@@ -116,16 +120,21 @@ priv fn Session.run(mut s: Session, req: Request) -> str needs { GpuSys } fails
      let w = Wav.open(s.g, req.path)?
      defer w.buf.free()
      let t1 = std.perf.now_ns()
@@ -1121,7 +1121,7 @@ index 99bd578..ea963a3 100644
  }
  
  /// The answer to one input line. Every failure becomes an error line.
-@@ -110,6 +119,9 @@ priv fn Session.answer(mut s: Session, line: str) -> str needs { GpuSys } {
+@@ -138,6 +147,9 @@ priv fn Session.answer(mut s: Session, line: str) -> str needs { GpuSys } {
  pub fn session(path: str) needs { GpuSys, std.sys.Stdio } fails { GpuError } {
      let s = Session.open(path)?
      out("{\"event\":\"ready\"}\n")?
@@ -1131,12 +1131,12 @@ index 99bd578..ea963a3 100644
      let lines = std.io.StdinLineReader.new(std.io.Options.default())
      while true {
          let next = try { lines.next_line_bytes()? } catch {
-@@ -117,6 +129,10 @@ pub fn session(path: str) needs { GpuSys, std.sys.Stdio } fails { GpuError } {
-             std.io.TooLong { max } => fail GpuError { message: "input line longer than $max bytes" }
+@@ -150,6 +162,10 @@ pub fn session(path: str) needs { GpuSys, std.sys.Stdio } fails { GpuError } {
+             s.keep_warm(count)
+             continue
          }
-         let .Some(line) = next else { return }
 +        probe_step("wait for request")
-         out(s.answer(std.text.from_utf8_lossy(line)))?
+         out(s.answer(request))?
 +        probe_stage("answer")
 +        n += 1
 +        probe_report("request", n)
