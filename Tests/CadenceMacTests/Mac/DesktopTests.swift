@@ -125,14 +125,14 @@ struct DesktopTests {
 
     /// For comparison: another way to listen, without NSEvent.
     private func listenDirectly() throws -> CFMachPort {
-        let tap = try #require(
-            CGEvent.tapCreate(
-                tap: .cgSessionEventTap, place: .headInsertEventTap, options: .listenOnly,
-                eventsOfInterest: 1 << CGEventType.keyDown.rawValue,
-                callback: { _, _, event, _ in
-                    directlySeenKeys.append(event.getIntegerValueField(.keyboardEventKeycode))
-                    return Unmanaged.passUnretained(event)
-                }, userInfo: nil))
+        let created = CGEvent.tapCreate(
+            tap: .cgSessionEventTap, place: .headInsertEventTap, options: .listenOnly,
+            eventsOfInterest: 1 << CGEventType.keyDown.rawValue,
+            callback: { _, _, event, _ in
+                directlySeenKeys.append(event.getIntegerValueField(.keyboardEventKeycode))
+                return Unmanaged.passUnretained(event)
+            }, userInfo: nil)
+        let tap = try #require(created)
         CFRunLoopAddSource(
             CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(nil, tap, 0), .commonModes)
         return tap
