@@ -37,7 +37,8 @@ final class SetupModel {
 
     init(_ actions: Actions) {
         self.actions = actions
-        facts = actions.facts()
+        let facts = actions.facts()
+        self.facts = facts
         step = SetupStep.next(for: facts) ?? .tryIt
         isMicrophoneDenied = actions.microphone() == .denied
     }
