@@ -589,7 +589,7 @@ index e67b21e..8b0f417 100644
 -void wb_release(uint64_t h) { if (h) { id o = (__bridge_transfer id)(void *)(uintptr_t)h; (void)o; } }
 +void wb_release(uint64_t h) { wb_probe_buffer_freed(h); if (h) { id o = (__bridge_transfer id)(void *)(uintptr_t)h; (void)o; } }
 diff --git a/src/model.blood b/src/model.blood
-index 52be5b6..67b119f 100644
+index f78dce4..2f61021 100644
 --- a/src/model.blood
 +++ b/src/model.blood
 @@ -237,7 +237,8 @@ priv fn dft_bytes() -> Vec<u8> {
@@ -630,13 +630,16 @@ index 52be5b6..67b119f 100644
      for i in 0u64..tensors.len() {
          let t = tensors[i]
          let e = index[i]
-@@ -313,7 +319,9 @@ pub fn Model.open(g: Gpu, path: str) -> Model needs { GpuSys } fails { GpuError
+@@ -313,9 +319,12 @@ pub fn Model.open(g: Gpu, path: str) -> Model needs { GpuSys } fails { GpuError
          }
      }
      file.copy_to(FILTERS_AT, weights, filters, filters_len)?
 +    probe_stage("model.copy")
      weights.write(dft_off, dft_bytes())?
 +    probe_stage("model.dft")
+     // Everything needed has been copied. Keeping the file mapped would keep a second set of weights.
+     file.free()
++    probe_stage("model.unmap")
  
      let at: Map<str, u64> = Map.new()
      for i in 0u64..index.len() { at.insert(index[i].name.clone(), i) }

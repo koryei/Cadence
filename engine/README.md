@@ -34,6 +34,10 @@ Details the plan does not cover:
 - **If Cadence stops listening** to the engine's output, the engine exits when it next
   tries to answer. While it is waiting for a request, it exits when its input closes.
 
+**`patches/0002-release-model-file.patch`** closes the model file once the weights have been
+copied. Before, it stayed open, and a second set of weights stayed in memory with it. macOS
+does not charge those pages to the engine and may drop them, so the footprint does not change.
+
 The existing commands give the same output as before, apart from the help text, which
 now lists `session`. The engine still has no ability to use the network.
 
