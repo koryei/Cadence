@@ -9,19 +9,23 @@ BLOOD_VERSION="0.0.22"
 
 usage() {
   cat <<'USAGE'
-usage: engine/build.sh [--check] [--blood PATH]
+usage: engine/build.sh [--check] [--diagnostics] [--blood PATH]
 
   --check       apply the patches and type-check them, without building (works on Linux)
+  --diagnostics build the engine that measures itself, apart from the one we ship
+                (see engine/diagnostics/README.md)
   --blood PATH  the Blood 0.0.22 compiler to use (default: the `blood` found on PATH)
 USAGE
 }
 die() { echo "error: $*" >&2; exit 1; }
 
 check_only=false
+diagnostics=false
 blood="blood"
 while [ $# -gt 0 ]; do
   case "$1" in
     --check) check_only=true ;;
+    --diagnostics) diagnostics=true ;;
     --blood) [ $# -ge 2 ] || die "--blood needs a path"; blood="$2"; shift ;;
     -h|--help) usage; exit 0 ;;
     *) usage >&2; die "unknown option '$1'" ;;
@@ -47,6 +51,13 @@ source_repo="$root/vendor/whisper.blood"
 # Made again on every run from the fixed commit, so never edit files in it.
 patched="$root/vendor/whisper.blood-patched"
 output="$root/build/engine/whisper_blood"
+patches=("$root"/engine/patches/*.patch)
+if $diagnostics; then
+  # Its own folder and file name, so that it can never replace or change the shipped engine.
+  patched="$root/vendor/whisper.blood-diagnostics"
+  output="$root/build/engine/whisper_blood_diagnostics"
+  patches+=("$root"/engine/diagnostics/*.patch)
+fi
 
 # Fetch the commit unless an earlier run already did. The hash also proves the content is right.
 mkdir -p "$source_repo"
@@ -59,8 +70,8 @@ fi
 rm -rf "$patched"
 mkdir -p "$patched"
 git -C "$source_repo" archive "$COMMIT" | tar -x -C "$patched"
-for patch in "$root"/engine/patches/*.patch; do
-  [ -e "$patch" ] || die "no patches found in engine/patches"
+for patch in "${patches[@]}"; do
+  [ -e "$patch" ] || die "no patches found at $patch"
   echo "Applying $(basename "$patch")"
   # The ceiling hides Cadence's own repository; inside it, git would skip these paths silently.
   (cd "$patched" && GIT_CEILING_DIRECTORIES="$root/vendor" git apply "$patch") || die "$(basename "$patch") does not apply"

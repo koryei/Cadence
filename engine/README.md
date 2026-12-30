@@ -67,6 +67,12 @@ recordings of speech (WAV, 16-bit, mono, 16 kHz):
 python3 engine/test_session.py build/engine/whisper_blood MODEL.bin FIRST.wav SECOND.wav
 ```
 
+## Measure it
+
+[diagnostics/README.md](diagnostics/README.md) explains how to build a separate copy of the
+engine that reports where its time and memory go. It also holds a map of the engine's code
+and a comparison with the original Whisper.
+
 ## Results on a real Mac
 
 Measured on 2026-12-30 on an M5 MacBook Air with 16 GB and macOS 27.4, on mains

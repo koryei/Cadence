@@ -1,0 +1,1157 @@
+diff --git a/src/decoder.blood b/src/decoder.blood
+index d014c36..1d38d9d 100644
+--- a/src/decoder.blood
++++ b/src/decoder.blood
+@@ -61,38 +61,38 @@ pub fn Decoder.open(g: Gpu, m: Model, l: Lanes, en: Encoder) -> Decoder needs {
+     let rd = rows * d * 4
+     let full: Vec<u8> = []
+     for _r in 0u32..MAX_ROWS { full.push_u32_le(CROSS_CAP) }
+-    let fb = g.buffer(rows * 4)?
++    let fb = g.buffer(rows * 4)?.label("decoder full")
+     fb.write(0, full)?
+-    let mask = g.buffer(MASK_WORDS.to_u64() * 4)?
++    let mask = g.buffer(MASK_WORDS.to_u64() * 4)?.label("decoder mask")
+     mask.write(0, suppress_mask())?
+     Decoder {
+         cfg: c,
+         n_slots: en.n_slots,
+-        logits: g.buffer(rows * N_VOCAB.to_u64() * 4)?,
++        logits: g.buffer(rows * N_VOCAB.to_u64() * 4)?.label("decoder logits"),
+         kc: en.kc,
+         vc: en.vc,
+         cross_stride: en.slot_stride,
+-        ks: g.buffer(en.n_slots.to_u64() * self_stride * 2)?,
+-        vs: g.buffer(en.n_slots.to_u64() * self_stride * 2)?,
++        ks: g.buffer(en.n_slots.to_u64() * self_stride * 2)?.label("decoder ks"),
++        vs: g.buffer(en.n_slots.to_u64() * self_stride * 2)?.label("decoder vs"),
+         self_stride: self_stride.to_u32(),
+-        a: g.buffer(rd)?,
+-        b: g.buffer(rd)?,
+-        h: g.buffer(rd)?,
+-        y: g.buffer(rd)?,
+-        q: g.buffer(rd)?,
+-        k: g.buffer(rd)?,
+-        v: g.buffer(rd)?,
+-        att: g.buffer(rd)?,
+-        o: g.buffer(rd)?,
+-        g: g.buffer(4 * rd)?,
+-        tok: g.buffer(rows * 4)?,
+-        pos: g.buffer(rows * 4)?,
+-        slots: g.buffer(rows * 4)?,
+-        lens: g.buffer(rows * 4)?,
++        a: g.buffer(rd)?.label("decoder a"),
++        b: g.buffer(rd)?.label("decoder b"),
++        h: g.buffer(rd)?.label("decoder h"),
++        y: g.buffer(rd)?.label("decoder y"),
++        q: g.buffer(rd)?.label("decoder q"),
++        k: g.buffer(rd)?.label("decoder k"),
++        v: g.buffer(rd)?.label("decoder v"),
++        att: g.buffer(rd)?.label("decoder att"),
++        o: g.buffer(rd)?.label("decoder o"),
++        g: g.buffer(4 * rd)?.label("decoder g"),
++        tok: g.buffer(rows * 4)?.label("decoder tok"),
++        pos: g.buffer(rows * 4)?.label("decoder pos"),
++        slots: g.buffer(rows * 4)?.label("decoder slots"),
++        lens: g.buffer(rows * 4)?.label("decoder lens"),
+         full: fb,
+-        ranges: g.buffer(rows * 16)?,
++        ranges: g.buffer(rows * 16)?.label("decoder ranges"),
+         mask: mask,
+-        out: g.buffer(rows * 16)?,
++        out: g.buffer(rows * 16)?.label("decoder out"),
+         mm: DecMatmulPipes.open(g, l)?,
+         attn: DecAttnPipes.open(g, l)?,
+         ops: OpsPipes.open(g, l)?,
+@@ -106,9 +106,9 @@ pub fn Decoder.grow(mut dc: Decoder, g: Gpu, en: Encoder) needs { GpuSys } fails
+     dc.vc = en.vc
+     if en.n_slots <= dc.n_slots { return }
+     let bytes = en.n_slots.to_u64() * dc.self_stride.to_u64() * 2
+-    let ks = g.buffer(bytes)?
++    let ks = g.buffer(bytes)?.label("decoder ks")
+     errdefer ks.free()
+-    let vs = g.buffer(bytes)?
++    let vs = g.buffer(bytes)?.label("decoder vs")
+     dc.ks.free()
+     dc.vs.free()
+     dc.ks = ks
+@@ -145,7 +145,10 @@ pub fn Decoder.step(dc: Decoder, g: Gpu, m: Model, rows: [Row], want_no_speech:
+     let w = m.weights
+     let d = dc.cfg.d
+     let hh = dc.cfg.n_head
++    probe_step("decoder.inputs")
+     let e = g.begin()?
++    e.label("decoder step", b)
++    e.stage("embed", 0)
+     dc.ops.enc_embed(e, z(dc.tok), z(dc.pos), w, m.embed, m.dec_pos, z(dc.a), z(dc.b), b)?
+     e.barrier()?
+     dc.ops.enc_add_ln(e, z(dc.a), z(dc.b), w, m.dec[0].self_attn.ln, z(dc.h), z(dc.y), b, d, b)?
+@@ -155,6 +158,7 @@ pub fn Decoder.step(dc: Decoder, g: Gpu, m: Model, rows: [Row], want_no_speech:
+     let n_layers = m.dec.len()
+     for l in 0u64..n_layers {
+         let blk = m.dec[l]
++        e.stage("layer", l.to_u32())
+         let s = blk.self_attn
+         let .Some(c) = blk.cross else { fail GpuError { message: "decoder layer $l has no cross attention" } }
+         let ks = At { buf: dc.ks, off: l * self_layer }
+@@ -190,11 +194,15 @@ pub fn Decoder.step(dc: Decoder, g: Gpu, m: Model, rows: [Row], want_no_speech:
+         dc.ops.enc_add_ln(e, z(dc.h), z(dc.o), w, next, z(dc.h), z(dc.y), b, d, b)?
+         e.barrier()?
+     }
++    e.stage("logits", 0)
+     dc.mm.enc(e, w, m.embed, z(dc.y), z(dc.logits), b, false)?
+     e.barrier()?
++    e.stage("pick", 0)
+     dc.ops.enc_pick(e, z(dc.logits), z(dc.ranges), z(dc.mask), z(dc.out), N_VOCAB, b, want_no_speech)?
+     e.submit()?
++    probe_step("decoder.encode")
+     let _span = e.wait()?
++    probe_step("decoder.gpu")
+     let raw: Vec<u8> = Vec.filled(n * 16, 0u8)
+     dc.out.read(0, mut raw)?
+     let picks: Vec<Pick> = []
+@@ -205,6 +213,7 @@ pub fn Decoder.step(dc: Decoder, g: Gpu, m: Model, rows: [Row], want_no_speech:
+             no_speech: std.f32.from_bits(std.bytes.load_u32_le(raw, 16 * i + 8)),
+         })
+     }
++    probe_step("decoder.read")
+     picks
+ }
+ 
+@@ -259,6 +268,7 @@ pub fn Decoder.greedy(dc: Decoder, g: Gpu, m: Model, slots: [u32], mut step_ns:
+             }
+         }
+         step += 1
++        probe_step("decoder.choose")
+     }
+     let out: Vec<Decoded> = []
+     for i in 0u64..n {
+diff --git a/src/encoder.blood b/src/encoder.blood
+index 8eddd2f..82eb43f 100644
+--- a/src/encoder.blood
++++ b/src/encoder.blood
+@@ -48,30 +48,30 @@ pub fn Encoder.open(g: Gpu, m: Model, l: Lanes, n_slots: u32) -> Encoder needs {
+     let td = ctx * d * 4
+     let slot_ids: Vec<u8> = []
+     for i in 0u32..MAX_ROWS { slot_ids.push_u32_le(i) }
+-    let slots = g.buffer(MAX_ROWS.to_u64() * 4)?
++    let slots = g.buffer(MAX_ROWS.to_u64() * 4)?.label("encoder slots")
+     slots.write(0, slot_ids)?
+     Encoder {
+         cfg: c,
+         n_slots: n_slots,
+-        kc: g.buffer(n_slots.to_u64() * slot_stride * 2)?,
+-        vc: g.buffer(n_slots.to_u64() * slot_stride * 2)?,
++        kc: g.buffer(n_slots.to_u64() * slot_stride * 2)?.label("encoder kc"),
++        vc: g.buffer(n_slots.to_u64() * slot_stride * 2)?.label("encoder vc"),
+         slot_stride: slot_stride.to_u32(),
+-        x1: g.buffer(WIN.to_u64() * 256 * 4)?,
+-        conv: g.buffer(td)?,
+-        y: g.buffer(td)?,
+-        ck: g.buffer(layers * td)?,
+-        cv: g.buffer(layers * td)?,
+-        h1: g.buffer(WIN.to_u64() * d * 4)?,
+-        x2: g.buffer(3 * td)?,
+-        h: g.buffer(td)?,
+-        q: g.buffer(td)?,
+-        k: g.buffer(td)?,
+-        v: g.buffer(td)?,
+-        a: g.buffer(td)?,
+-        o: g.buffer(td)?,
+-        g: g.buffer(4 * td)?,
++        x1: g.buffer(WIN.to_u64() * 256 * 4)?.label("encoder x1"),
++        conv: g.buffer(td)?.label("encoder conv"),
++        y: g.buffer(td)?.label("encoder y"),
++        ck: g.buffer(layers * td)?.label("encoder ck"),
++        cv: g.buffer(layers * td)?.label("encoder cv"),
++        h1: g.buffer(WIN.to_u64() * d * 4)?.label("encoder h1"),
++        x2: g.buffer(3 * td)?.label("encoder x2"),
++        h: g.buffer(td)?.label("encoder h"),
++        q: g.buffer(td)?.label("encoder q"),
++        k: g.buffer(td)?.label("encoder k"),
++        v: g.buffer(td)?.label("encoder v"),
++        a: g.buffer(td)?.label("encoder a"),
++        o: g.buffer(td)?.label("encoder o"),
++        g: g.buffer(4 * td)?.label("encoder g"),
+         slots: slots,
+-        zero: g.buffer(16)?,
++        zero: g.buffer(16)?.label("encoder zero"),
+         mm: EncMatmulPipes.open(g, l)?,
+         att: EncAttnPipes.open(g, l)?,
+         ops: OpsPipes.open(g, l)?,
+@@ -83,9 +83,9 @@ pub fn Encoder.open(g: Gpu, m: Model, l: Lanes, n_slots: u32) -> Encoder needs {
+ pub fn Encoder.grow(mut en: Encoder, g: Gpu, n_slots: u32) needs { GpuSys } fails { GpuError } {
+     if n_slots <= en.n_slots { return }
+     let bytes = n_slots.to_u64() * en.slot_stride.to_u64() * 2
+-    let kc = g.buffer(bytes)?
++    let kc = g.buffer(bytes)?.label("encoder kc")
+     errdefer kc.free()
+-    let vc = g.buffer(bytes)?
++    let vc = g.buffer(bytes)?.label("encoder vc")
+     en.kc.free()
+     en.vc.free()
+     en.kc = kc
+@@ -106,6 +106,7 @@ pub fn Encoder.enc_window(en: Encoder, e: Enc, mel: Mel, first: u32, n: u32) nee
+ pub fn Encoder.enc_body(en: Encoder, e: Enc, m: Model) needs { GpuSys } fails { GpuError } {
+     let w = m.weights
+     let d = en.cfg.d
++    e.stage("conv", 0)
+     en.mm.enc(e, w, m.conv1, at0(en.x1), at0(en.h1), WIN, true)?
+     e.barrier()?
+     en.ops.enc_unfold2(e, at0(en.h1), at0(en.x2), WIN, CTX, d, 2)?
+@@ -118,6 +119,7 @@ pub fn Encoder.enc_body(en: Encoder, e: Enc, m: Model) needs { GpuSys } fails {
+     for i in 0u64..n_layers {
+         let b = m.enc[i]
+         let s = b.self_attn
++        e.stage("block", i.to_u32())
+         en.mm.enc(e, w, s.q, at0(en.y), at0(en.q), CTX, false)?
+         en.mm.enc(e, w, s.k, at0(en.y), at0(en.k), CTX, false)?
+         en.mm.enc(e, w, s.v, at0(en.y), at0(en.v), CTX, false)?
+@@ -143,6 +145,7 @@ pub fn Encoder.enc_cross(en: Encoder, e: Enc, m: Model, slot: u32) needs { GpuSy
+     if slot >= en.n_slots { fail GpuError { message: "slot $slot of ${en.n_slots}" } }
+     let w = m.weights
+     let td = CTX.to_u64() * en.cfg.d.to_u64() * 4
++    e.stage("cross matmul", 0)
+     for l in 0u64..m.dec.len() {
+         let .Some(c) = m.dec[l].cross else { fail GpuError { message: "decoder layer $l has no cross attention" } }
+         en.mm.enc(e, w, c.k, at0(en.y), At { buf: en.ck, off: l * td }, CTX, false)?
+@@ -150,6 +153,7 @@ pub fn Encoder.enc_cross(en: Encoder, e: Enc, m: Model, slot: u32) needs { GpuSy
+     }
+     e.barrier()?
+     let layer = en.cfg.n_head.to_u64() * CTX.to_u64() * 64 * 2
++    e.stage("cross store", 0)
+     for l in 0u64..m.dec.len() {
+         let sl = At { buf: en.slots, off: 4 * slot.to_u64() }
+         en.ops.enc_kv_store(e, At { buf: en.ck, off: l * td }, At { buf: en.kc, off: l * layer }, sl, at0(en.zero), CTX, CTX, en.cfg.n_head, CTX, en.slot_stride)?
+@@ -160,9 +164,14 @@ pub fn Encoder.enc_cross(en: Encoder, e: Enc, m: Model, slot: u32) needs { GpuSy
+ /// One whole window: mel frames `first` to `first + n` into slot `slot`.
+ pub fn Encoder.run(en: Encoder, g: Gpu, m: Model, mel: Mel, first: u32, n: u32, slot: u32) -> GpuSpan needs { GpuSys } fails { GpuError } {
+     let e = g.begin()?
++    e.label("encoder", slot)
++    e.stage("mel window", 0)
+     en.enc_window(e, mel, first, n)?
+     en.enc_body(e, m)?
+     en.enc_cross(e, m, slot)?
+     e.submit()?
+-    e.wait()?
++    probe_step("encoder.encode")
++    let span = e.wait()?
++    probe_stage("encoder.gpu")
++    span
+ }
+diff --git a/src/kernel_api.blood b/src/kernel_api.blood
+index b5cbcda..7b5573f 100644
+--- a/src/kernel_api.blood
++++ b/src/kernel_api.blood
+@@ -32,12 +32,14 @@ priv fn lane_rc(v: [u32], lane: u32, which: u32) -> u32 { v[(2 * lane + which).t
+ /// not hold two neighboring columns of one row, or the four lanes of a row are not an XOR group.
+ pub fn Lanes.probe(g: Gpu) -> Lanes needs { GpuSys } fails { GpuError } {
+     let p = g.pipeline("lane_map", [0u32, 0u32, 0u32, 0u32])?
+-    let out = g.buffer(256)?
+-    let ramp = g.buffer(256)?
++    let out = g.buffer(256)?.label("lane check out")
++    let ramp = g.buffer(256)?.label("lane check ramp")
+     let bytes: Vec<u8> = []
+     for i in 0u32..64u32 { bytes.push_u32_le(i.to_f32().to_bits()) }
+     ramp.write(0, bytes)?
+     let e = g.begin()?
++    e.label("lane check", 0)
++    e.stage("lane check", 0)
+     e.pipe(p)?
+     e.buf(0, out, 0)?
+     e.buf(1, ramp, 0)?
+@@ -48,7 +50,9 @@ pub fn Lanes.probe(g: Gpu) -> Lanes needs { GpuSys } fails { GpuError } {
+     out.read(0, mut raw)?
+     let v: Vec<u32> = []
+     for i in 0u64..64u64 { v.push(std.f32.from_bits(std.bytes.load_u32_le(raw, i * 4)).to_u32()) }
+-    lanes_from_map(v)?
++    let l = lanes_from_map(v)?
++    probe_stage("lane check")
++    l
+ }
+ 
+ /// `v[2 * lane + k]` is `row * 8 + col` of the k-th element that `lane` holds.
+diff --git a/src/lanes.blood b/src/lanes.blood
+index bfa0d9e..8c23f5d 100644
+--- a/src/lanes.blood
++++ b/src/lanes.blood
+@@ -133,9 +133,11 @@ pub fn run_lanes(g: Gpu, m: Model, mel: Mel, en: Encoder, dc: Decoder, cuts: [u3
+         for j in 0u64..live.len() {
+             let i = live[j]
+             let r = res[j]
++            probe_window(lanes[i].id, lanes[i].seek, spans[j], r.tokens.len().to_u32(), r.hit_limit)
+             windows.push(Window { lane: lanes[i].id, first_frame: lanes[i].seek, n_frames: spans[j], tokens: r.tokens.clone(), avg_logprob: r.avg_logprob, no_speech: r.no_speech, hit_limit: r.hit_limit })
+             apply_window(mut lanes[i], spans[j], r.tokens, r.avg_logprob, r.no_speech)
+         }
++        probe_stage("round")
+     }
+     Transcript { windows: windows, lanes: lanes, times: times }
+ }
+diff --git a/src/main.blood b/src/main.blood
+index ac17d0c..d1eb6cd 100644
+--- a/src/main.blood
++++ b/src/main.blood
+@@ -47,13 +47,18 @@ priv fn transcribe(args: [str]) needs { GpuSys, std.sys.Stdio } fails { GpuError
+     let g = Gpu.open()?
+     let l = Lanes.probe(g)?
+     let m = open_model(g, args[1])?
++    probe_stage("model.index")
+     let w = try { Wav.open(g, args[2])? } catch { GpuError { message } => fail GpuError { message: about(args[2], message) } }
+     let t1 = std.perf.now_ns()
++    probe_stage("audio file")
+     let mel = Mel.run(g, m, w, l)?
+     let t2 = std.perf.now_ns()
+     let cuts = plan_cuts(mel.energy, max_lanes)
++    probe_step("plan")
+     let en = Encoder.open(g, m, l, (cuts.len() - 1).to_u32())?
++    probe_stage("encoder.open")
+     let dc = Decoder.open(g, m, l, en)?
++    probe_stage("decoder.open")
+     let tr = run_lanes(g, m, mel, en, dc, cuts)?
+     let t3 = std.perf.now_ns()
+     let rt = RunTimes { load_ns: t1 - t0, mel_ns: t2 - t1, encode_ns: tr.times.encode_ns, decode_ns: tr.times.decode_ns, total_ns: t3 - t0 }
+@@ -67,6 +72,8 @@ priv fn transcribe(args: [str]) needs { GpuSys, std.sys.Stdio } fails { GpuError
+         "json" => out_bytes(json_out(tr, rt))?
+         _ => out_bytes(text_out(m.vocab, tr))?
+     }
++    probe_stage("answer")
++    probe_report("transcribe", 0)
+     if stats { std.sys.Stdio.eprintln(stats_text(tr, rt)) }
+ }
+ 
+@@ -94,6 +101,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } {
+     let command = if args.len() > 0 { args[0].clone() } else { "help" }
+     provide { GpuSys } {
+         try {
++            probe_stage("main")
+             match command {
+                 "selfcheck" => selfcheck()?
+                 "info" => {
+diff --git a/src/mel.blood b/src/mel.blood
+index f85b34b..047ea04 100644
+--- a/src/mel.blood
++++ b/src/mel.blood
+@@ -26,32 +26,39 @@ pub fn Mel.run_with(g: Gpu, m: Model, w: Wav, p: MelPipes) -> Mel needs { GpuSys
+     // Frames n and n + 1 can still overlap the last samples; OpenAI's maximum includes them.
+     // Frame t overlaps the audio while 160 t - 200 <= n_samples - 1.
+     let n_ext = if w.n_samples == 0 { 1u32 } else { ((w.n_samples.to_u64() + 199) / 160 + 1).to_u32() }
+-    let logmel = g.buffer(n_ext.to_u64() * 80 * 4)?
++    let logmel = g.buffer(n_ext.to_u64() * 80 * 4)?.label("mel logmel")
+     errdefer logmel.free()
+-    let energy = g.buffer(n_ext.to_u64() * 8)?
++    let energy = g.buffer(n_ext.to_u64() * 8)?.label("mel energy")
+     defer energy.free()
+-    let fmax = g.buffer(n_ext.to_u64() * 4)?
++    let fmax = g.buffer(n_ext.to_u64() * 4)?.label("mel fmax")
+     defer fmax.free()
+     let rows = if n_ext < MEL_GROUP { n_ext } else { MEL_GROUP }
+-    let x = g.buffer(rows.to_u64() * 416 * 4)?
++    let x = g.buffer(rows.to_u64() * 416 * 4)?.label("mel x")
+     defer x.free()
+-    let spec = g.buffer(rows.to_u64() * 402 * 4)?
++    let spec = g.buffer(rows.to_u64() * 402 * 4)?.label("mel spec")
+     defer spec.free()
+     let pcm = At { buf: w.buf, off: w.data_off }
++    probe_step("mel.buffers")
+     let e = g.begin()?
++    e.label("mel", n_ext)
+     let first: u32 = 0
+     while first < n_ext {
+         let k = if n_ext - first < MEL_GROUP { n_ext - first } else { MEL_GROUP }
++        e.stage("mel unfold", first)
+         p.audio.enc_unfold(e, pcm, At { buf: x, off: 0 }, At { buf: energy, off: 0 }, first, k, w.n_samples)?
+         e.barrier()?
++        e.stage("mel dft", first)
+         p.mm.enc_f32(e, m.weights, m.dft, At { buf: x, off: 0 }, At { buf: spec, off: 0 }, k)?
+         e.barrier()?
++        e.stage("mel log", first)
+         p.audio.enc_mel_log(e, At { buf: spec, off: 0 }, At { buf: m.weights, off: m.filters }, At { buf: logmel, off: 0 }, At { buf: fmax, off: 0 }, first, k)?
+         e.barrier()?
+         first += k
+     }
+     e.submit()?
++    probe_step("mel.encode")
+     let span = e.wait()?
++    probe_step("mel.gpu")
+     let fb: Vec<u8> = Vec.filled(n_ext.to_u64() * 4, 0u8)
+     fmax.read(0, mut fb)?
+     let gmax = std.f32.from_bits(std.bytes.load_u32_le(fb, 0))
+@@ -63,5 +70,6 @@ pub fn Mel.run_with(g: Gpu, m: Model, w: Wav, p: MelPipes) -> Mel needs { GpuSys
+     if n > 0 { energy.read(0, mut eb)? }
+     let en: Vec<u64> = []
+     for i in 0u64..n.to_u64() { en.push(std.bytes.load_u32_le(eb, 8 * i).to_u64() | (std.bytes.load_u32_le(eb, 8 * i + 4).to_u64() << 32)) }
++    probe_stage("mel.read")
+     Mel { buf: logmel, n_frames: n, gmax: gmax, energy: en, span: span }
+ }
+diff --git a/src/metal.blood b/src/metal.blood
+index 4f1a9a6..d1a0143 100644
+--- a/src/metal.blood
++++ b/src/metal.blood
+@@ -25,6 +25,12 @@ pub shareable extern service GpuSys {
+     priv fn wb_cb_commit(cb: u64, enc: u64) -> i32 = "wb_cb_commit";
+     priv fn wb_cb_wait(cb: u64, mut out_t0: u64, mut out_t1: u64) -> i32 = "wb_cb_wait";
+     priv fn wb_release(handle: u64) = "wb_release";
++    priv fn wb_probe_step(name: [u8], memory: u32) = "wb_probe_step";
++    priv fn wb_probe_name_buffer(buf: u64, name: [u8]) = "wb_probe_name_buffer";
++    priv fn wb_probe_name_commands(cb: u64, name: [u8], value: u32) = "wb_probe_name_commands";
++    priv fn wb_probe_gpu_stage(cb: u64, enc: u64, name: [u8], index: u32) = "wb_probe_gpu_stage";
++    priv fn wb_probe_window(lane: u32, first_frame: u32, n_frames: u32, n_tokens: u32, hit_limit: u32) = "wb_probe_window";
++    priv fn wb_probe_report(name: [u8], id: u64) = "wb_probe_report";
+ }
+ 
+ pub struct GpuError { pub message: str }
+@@ -67,8 +73,10 @@ pub fn Gpu.open() -> Gpu needs { GpuSys } fails { GpuError } {
+     let dev: u64 = 0
+     let queue: u64 = 0
+     check(GpuSys.wb_device_open(mut dev, mut queue))?
++    probe_stage("device")
+     let lib: u64 = 0
+     check(GpuSys.wb_library_new(dev, mut lib))?
++    probe_stage("library")
+     Gpu { dev: dev, queue: queue, lib: lib }
+ }
+ 
+@@ -151,3 +159,30 @@ pub fn Enc.wait(e: Enc) -> GpuSpan needs { GpuSys } fails { GpuError } {
+     check(GpuSys.wb_cb_wait(e.cb, mut t0, mut t1))?
+     GpuSpan { start_ns: t0, end_ns: t1 }
+ }
++
++// Diagnostics only. See probe.h. Each of these does nothing when WB_PROBE is off.
++
++/// The step `name` ends now. It began where the step before it ended.
++pub fn probe_step(name: str) needs { GpuSys } { GpuSys.wb_probe_step(name, 0) }
++
++/// The same, and notes how much memory the engine holds.
++pub fn probe_stage(name: str) needs { GpuSys } { GpuSys.wb_probe_step(name, 1) }
++
++pub fn probe_window(lane: u32, first_frame: u32, n_frames: u32, n_tokens: u32, hit_limit: bool) needs { GpuSys } {
++    GpuSys.wb_probe_window(lane, first_frame, n_frames, n_tokens, if hit_limit { 1u32 } else { 0u32 })
++}
++
++/// Writes everything since the last report as one line.
++pub fn probe_report(name: str, id: u64) needs { GpuSys } { GpuSys.wb_probe_report(name, id) }
++
++/// Names a buffer in the reports and returns it.
++pub fn Buf.label(b: Buf, name: str) -> Buf needs { GpuSys } {
++    GpuSys.wb_probe_name_buffer(b.raw, name)
++    b
++}
++
++/// Names a command buffer in the reports. `value` is a number for the reader, such as a row count.
++pub fn Enc.label(e: Enc, name: str, value: u32) needs { GpuSys } { GpuSys.wb_probe_name_commands(e.cb, name, value) }
++
++/// What is encoded from here on is the GPU stage `name`. Only right after a barrier or `Gpu.begin`.
++pub fn Enc.stage(e: Enc, name: str, index: u32) needs { GpuSys } { GpuSys.wb_probe_gpu_stage(e.cb, e.enc, name, index) }
+diff --git a/src/metal_bridge.m b/src/metal_bridge.m
+index e67b21e..8b0f417 100644
+--- a/src/metal_bridge.m
++++ b/src/metal_bridge.m
+@@ -7,6 +7,7 @@
+ #include <sys/stat.h>
+ #include <unistd.h>
+ #include "metal_bridge.h"
++#include "probe.h"
+ 
+ static const char wb_msl[] = {
+ #embed "kernels/common.metal"
+@@ -29,6 +30,8 @@ static int32_t wb_fail(const char *msg) { strlcpy(wb_err, msg ? msg : "unknown e
+ static int32_t wb_fail_ns(NSError *e, const char *fb) { return wb_fail(e ? e.localizedDescription.UTF8String : fb); }
+ static uint64_t wb_keep(id o) { return (uint64_t)(uintptr_t)(__bridge_retained void *)o; }
+ #define WB_OBJ(T, h) ((__bridge T)(void *)(uintptr_t)(h))
++// The detailed probe replaces the encoder at each stage, while Blood keeps the first handle.
++#define WB_ENC(h) (wb_probe_live ? wb_probe_live : WB_OBJ(id<MTLComputeCommandEncoder>, h))
+ 
+ uint64_t wb_last_error(uint8_t *buf, size_t len) {
+     size_t n = strlen(wb_err);
+@@ -42,6 +45,7 @@ int32_t wb_device_open(uint64_t *out_dev, uint64_t *out_queue) {
+         id<MTLCommandQueue> q = [d newCommandQueue];
+         if (!q) return wb_fail("no command queue");
+         *out_dev = wb_keep(d); *out_queue = wb_keep(q);
++        wb_probe_device(d);
+         return 0;
+     }
+ }
+@@ -58,6 +62,7 @@ uint64_t wb_device_info(uint64_t dev, uint32_t what) {
+ }
+ int32_t wb_map_file(uint64_t dev, const uint8_t *path, size_t path_len, uint64_t *out_buf, uint64_t *out_file_len) {
+     @autoreleasepool {
++        const uint64_t began = wb_probe_now();
+         char p[4096];
+         if (path_len >= sizeof p) return wb_fail("path too long");
+         memcpy(p, path, path_len); p[path_len] = 0;
+@@ -74,14 +79,17 @@ int32_t wb_map_file(uint64_t dev, const uint8_t *path, size_t path_len, uint64_t
+             options:MTLResourceStorageModeShared
+             deallocator:^(void *ptr, NSUInteger len) { munmap(ptr, len); }];
+         if (!b) { munmap(m, map_len); return wb_fail("newBufferWithBytesNoCopy failed"); }
++        wb_probe_buffer_made(b, began);
+         *out_buf = wb_keep(b); *out_file_len = (uint64_t)st.st_size;
+         return 0;
+     }
+ }
+ int32_t wb_buffer_new(uint64_t dev, uint64_t len, uint64_t *out_buf) {
+     @autoreleasepool {
++        const uint64_t began = wb_probe_now();
+         id<MTLBuffer> b = [WB_OBJ(id<MTLDevice>, dev) newBufferWithLength:len options:MTLResourceStorageModeShared];
+         if (!b) return wb_fail("newBufferWithLength failed");
++        wb_probe_buffer_made(b, began);
+         *out_buf = wb_keep(b);
+         return 0;
+     }
+@@ -119,6 +127,7 @@ int32_t wb_library_new(uint64_t dev, uint64_t *out_lib) {
+ int32_t wb_pipeline_new(uint64_t dev, uint64_t lib, const uint8_t *name, size_t name_len,
+                         const uint32_t *consts, size_t n_consts, uint64_t *out_pipe) {
+     @autoreleasepool {
++        const uint64_t began = wb_probe_now();
+         NSError *e = nil;
+         NSString *s = [[NSString alloc] initWithBytes:name length:name_len encoding:NSUTF8StringEncoding];
+         MTLFunctionConstantValues *v = [MTLFunctionConstantValues new];
+@@ -127,6 +136,7 @@ int32_t wb_pipeline_new(uint64_t dev, uint64_t lib, const uint8_t *name, size_t
+         if (!f) return wb_fail_ns(e, "kernel not found");
+         id<MTLComputePipelineState> p = [WB_OBJ(id<MTLDevice>, dev) newComputePipelineStateWithFunction:f error:&e];
+         if (!p) return wb_fail_ns(e, "pipeline failed");
++        wb_probe_pipeline(name, name_len, consts, n_consts, began);
+         *out_pipe = wb_keep(p);
+         return 0;
+     }
+@@ -152,57 +162,66 @@ int32_t wb_residency_new(uint64_t dev, uint64_t queue, const uint64_t *bufs, siz
+ }
+ int32_t wb_cb_begin(uint64_t queue, uint64_t *out_cb, uint64_t *out_enc) {
+     @autoreleasepool {
++        const uint64_t began = wb_probe_now();
+         id<MTLCommandBuffer> cb = [WB_OBJ(id<MTLCommandQueue>, queue) commandBufferWithUnretainedReferences];
+-        id<MTLComputeCommandEncoder> e = [cb computeCommandEncoderWithDispatchType:MTLDispatchTypeConcurrent];
++        id<MTLComputeCommandEncoder> e = wb_probe_first_encoder(cb);
++        if (!e) e = [cb computeCommandEncoderWithDispatchType:MTLDispatchTypeConcurrent];
+         if (!e) return wb_fail("no compute encoder");
+         *out_cb = wb_keep(cb); *out_enc = wb_keep(e);
++        wb_probe_begun(*out_cb, began);
+         return 0;
+     }
+ }
+ int32_t wb_enc_pipeline(uint64_t enc, uint64_t pipe) {
+-    [WB_OBJ(id<MTLComputeCommandEncoder>, enc) setComputePipelineState:WB_OBJ(id<MTLComputePipelineState>, pipe)];
++    [WB_ENC(enc) setComputePipelineState:WB_OBJ(id<MTLComputePipelineState>, pipe)];
+     return 0;
+ }
+ int32_t wb_enc_buffer(uint64_t enc, uint32_t index, uint64_t buf, uint64_t off) {
+     id<MTLBuffer> b = WB_OBJ(id<MTLBuffer>, buf);
+     if (!b || off >= b.length || index > 30) return wb_fail("bad buffer binding");
+-    [WB_OBJ(id<MTLComputeCommandEncoder>, enc) setBuffer:b offset:off atIndex:index];
++    [WB_ENC(enc) setBuffer:b offset:off atIndex:index];
+     return 0;
+ }
+ int32_t wb_enc_u32s(uint64_t enc, uint32_t index, const uint32_t *src, size_t n) {
+     if (n == 0 || n > 1024 || index > 30) return wb_fail("bad params binding");
+-    [WB_OBJ(id<MTLComputeCommandEncoder>, enc) setBytes:src length:n * 4 atIndex:index];
++    [WB_ENC(enc) setBytes:src length:n * 4 atIndex:index];
+     return 0;
+ }
+ int32_t wb_enc_threadgroup_mem(uint64_t enc, uint32_t index, uint64_t bytes) {
+     if (bytes % 16 != 0) return wb_fail("threadgroup memory must be a multiple of 16");
+-    [WB_OBJ(id<MTLComputeCommandEncoder>, enc) setThreadgroupMemoryLength:bytes atIndex:index];
++    [WB_ENC(enc) setThreadgroupMemoryLength:bytes atIndex:index];
+     return 0;
+ }
+ int32_t wb_enc_dispatch(uint64_t enc, uint32_t gx, uint32_t gy, uint32_t gz, uint32_t tx, uint32_t ty, uint32_t tz) {
+-    [WB_OBJ(id<MTLComputeCommandEncoder>, enc) dispatchThreadgroups:MTLSizeMake(gx, gy, gz)
++    [WB_ENC(enc) dispatchThreadgroups:MTLSizeMake(gx, gy, gz)
+                                               threadsPerThreadgroup:MTLSizeMake(tx, ty, tz)];
++    wb_probe_dispatched();
+     return 0;
+ }
+ int32_t wb_enc_barrier(uint64_t enc) {
+-    [WB_OBJ(id<MTLComputeCommandEncoder>, enc) memoryBarrierWithScope:MTLBarrierScopeBuffers];
++    [WB_ENC(enc) memoryBarrierWithScope:MTLBarrierScopeBuffers];
++    wb_probe_barrier();
+     return 0;
+ }
+ int32_t wb_cb_commit(uint64_t cb, uint64_t enc) {
+     @autoreleasepool {
+         id<MTLComputeCommandEncoder> e = (__bridge_transfer id<MTLComputeCommandEncoder>)(void *)(uintptr_t)enc;
+-        [e endEncoding];
++        const uint64_t encoded = wb_probe_now();
++        [(wb_probe_live ? wb_probe_live : e) endEncoding];
+         [WB_OBJ(id<MTLCommandBuffer>, cb) commit];
++        wb_probe_committed(cb, encoded);
+         return 0;
+     }
+ }
+ int32_t wb_cb_wait(uint64_t cb, uint64_t *t0, uint64_t *t1) {
+     @autoreleasepool {
+         id<MTLCommandBuffer> c = (__bridge_transfer id<MTLCommandBuffer>)(void *)(uintptr_t)cb;
++        const uint64_t began = wb_probe_now();
+         [c waitUntilCompleted];
++        wb_probe_waited(cb, c, began);
+         *t0 = (uint64_t)(c.GPUStartTime * 1e9); *t1 = (uint64_t)(c.GPUEndTime * 1e9);
+         if (c.status != MTLCommandBufferStatusCompleted) return wb_fail_ns(c.error, "command buffer failed");
+         return 0;
+     }
+ }
+-void wb_release(uint64_t h) { if (h) { id o = (__bridge_transfer id)(void *)(uintptr_t)h; (void)o; } }
++void wb_release(uint64_t h) { wb_probe_buffer_freed(h); if (h) { id o = (__bridge_transfer id)(void *)(uintptr_t)h; (void)o; } }
+diff --git a/src/model.blood b/src/model.blood
+index 52be5b6..67b119f 100644
+--- a/src/model.blood
++++ b/src/model.blood
+@@ -237,7 +237,8 @@ priv fn dft_bytes() -> Vec<u8> {
+ 
+ pub fn Model.open(g: Gpu, path: str) -> Model needs { GpuSys } fails { GpuError } {
+     let file_len: u64 = 0
+-    let file = g.map_file(path, mut file_len)?
++    let file = g.map_file(path, mut file_len)?.label("model file")
++    probe_stage("model.map")
+     let head: Vec<u8> = Vec.filled(if file_len < HEAD_MAX { file_len } else { HEAD_MAX }, 0u8)
+     file.read(0, mut head)?
+     need(head, file_len, 0, 48, "the header")?
+@@ -254,6 +255,8 @@ pub fn Model.open(g: Gpu, path: str) -> Model needs { GpuSys } fails { GpuError
+     let pos: u64 = FILTERS_AT + filters_len
+     let vocab = read_vocab(head, file_len, mut pos, cfg.n_vocab)?
+ 
++    probe_stage("model.header")
++
+     // Walk every tensor header; nothing is copied until the whole file checks out.
+     let tensors: Vec<Tensor> = []
+     let seen: Map<str, u64> = Map.new()
+@@ -280,6 +283,8 @@ pub fn Model.open(g: Gpu, path: str) -> Model needs { GpuSys } fails { GpuError
+         if t.ty != ty { fail GpuError { message: "tensor ${t.name} has type ${t.ty}, expected type $ty" } }
+     }
+ 
++    probe_step("model.check")
++
+     // Layout: each tensor at the next multiple of 256, then the filters and the DFT matrix.
+     let index: Vec<Entry> = []
+     let cursor: u64 = 0
+@@ -301,7 +306,8 @@ pub fn Model.open(g: Gpu, path: str) -> Model needs { GpuSys } fails { GpuError
+     let total = align256(dft_off + DFT_ROWS.to_u64() * dft_row)
+ 
+     // New Metal buffers start zeroed, so conv1's padding columns are 0.
+-    let weights = g.buffer(total)?
++    let weights = g.buffer(total)?.label("weights")
++    probe_stage("model.buffer")
+     for i in 0u64..tensors.len() {
+         let t = tensors[i]
+         let e = index[i]
+@@ -313,7 +319,9 @@ pub fn Model.open(g: Gpu, path: str) -> Model needs { GpuSys } fails { GpuError
+         }
+     }
+     file.copy_to(FILTERS_AT, weights, filters, filters_len)?
++    probe_stage("model.copy")
+     weights.write(dft_off, dft_bytes())?
++    probe_stage("model.dft")
+ 
+     let at: Map<str, u64> = Map.new()
+     for i in 0u64..index.len() { at.insert(index[i].name.clone(), i) }
+diff --git a/src/package.blood b/src/package.blood
+index 6d6b5d6..c637929 100644
+--- a/src/package.blood
++++ b/src/package.blood
+@@ -7,7 +7,7 @@ Package {
+     ffi: Ffi {
+         symbols: ["wb_*"]
+         macos: Link {
+-            c_sources: ["metal_bridge.m"]
++            c_sources: ["metal_bridge.m", "probe.m"]
+             include_dirs: ["."]
+             c_flags: ["-std=gnu23", "-fobjc-arc", "-O2", "-Wall", "-Wextra", "-Werror"]
+             frameworks: ["Metal", "Foundation"]
+diff --git a/src/probe.h b/src/probe.h
+new file mode 100644
+index 0000000..0abcd43
+--- /dev/null
++++ b/src/probe.h
+@@ -0,0 +1,36 @@
++#pragma once
++// Measurements for the diagnostic engine. Nothing here is part of the shipped engine.
++// WB_PROBE chooses the mode: "off" (the default), "coarse" or "detailed".
++// WB_PROBE_OUT names the file that gets one JSON line per report (default: standard error).
++#include <stddef.h>
++#include <stdint.h>
++
++// Called from Blood. `index` and `value` are plain numbers for the reader, such as a layer or a row count.
++// The step `name` ends now. It began where the step before it ended.
++void wb_probe_step(const uint8_t *name, size_t len, uint32_t memory);
++void wb_probe_name_buffer(uint64_t buf, const uint8_t *name, size_t len);
++void wb_probe_name_commands(uint64_t cb, const uint8_t *name, size_t len, uint32_t value);
++// Commands encoded from here on belong to the GPU stage `name`. Only call it right after a barrier.
++void wb_probe_gpu_stage(uint64_t cb, uint64_t enc, const uint8_t *name, size_t len, uint32_t index);
++void wb_probe_window(uint32_t lane, uint32_t first_frame, uint32_t n_frames, uint32_t n_tokens, uint32_t hit_limit);
++// Writes everything since the last report as one JSON line, then forgets it.
++void wb_probe_report(const uint8_t *name, size_t len, uint64_t id);
++
++#ifdef __OBJC__
++#import <Metal/Metal.h>
++// Called from metal_bridge.m. Each returns at once when the mode is off.
++uint64_t wb_probe_now(void);
++void wb_probe_device(id<MTLDevice> dev);
++void wb_probe_pipeline(const uint8_t *name, size_t len, const uint32_t *consts, size_t n_consts, uint64_t began);
++void wb_probe_buffer_made(id<MTLBuffer> buf, uint64_t began);
++void wb_probe_buffer_freed(uint64_t handle);
++// The first encoder of a command buffer that samples GPU time, or nil to make the usual one.
++id<MTLComputeCommandEncoder> wb_probe_first_encoder(id<MTLCommandBuffer> cb);
++void wb_probe_begun(uint64_t cb, uint64_t began);
++void wb_probe_dispatched(void);
++void wb_probe_barrier(void);
++void wb_probe_committed(uint64_t cb, uint64_t encoded);
++void wb_probe_waited(uint64_t handle, id<MTLCommandBuffer> cb, uint64_t wait_began);
++// The encoder that replaced the one Blood holds, or nil. The engine has one open encoder at a time.
++extern id<MTLComputeCommandEncoder> wb_probe_live;
++#endif
+diff --git a/src/probe.m b/src/probe.m
+new file mode 100644
+index 0000000..0a868ae
+--- /dev/null
++++ b/src/probe.m
+@@ -0,0 +1,376 @@
++// Measurements for the diagnostic engine. See engine/diagnostics/README.md in Cadence.
++// Events go into plain arrays while the engine works, and become text only in wb_probe_report,
++// after the answer has been sent. The engine uses one thread, so nothing here is locked.
++#import <Foundation/Foundation.h>
++#include <libproc.h>
++#include <mach/mach_time.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/resource.h>
++#include <sys/sysctl.h>
++#include <time.h>
++#include <unistd.h>
++#include "probe.h"
++
++enum { OFF, COARSE, DETAILED };
++enum { NAME = 24, STAGES_PER_COMMAND = 64 };
++#define NONE UINT64_MAX
++
++typedef struct { char name[NAME]; uint64_t began, ended, footprint, allocated; } Step;
++typedef struct { char name[NAME]; uint32_t bias, gelu; uint64_t began, ended; } Pipeline;
++typedef struct {
++    char name[NAME];
++    uint64_t handle, bytes, allocated, storage, hazard, began, made, freed;
++    bool reported;
++} Buffer;
++typedef struct {
++    char name[NAME];
++    uint32_t value, encoders, dispatches, barriers;
++    uint64_t handle, began, encoded, committed, wait_began, wait_ended;
++    uint64_t kernel_start, kernel_end, gpu_start, gpu_end;
++} Commands;
++typedef struct { char name[NAME]; uint32_t index, commands, sample; uint64_t began, gpu_start, gpu_end; } Stage;
++typedef struct { uint32_t lane, first_frame, n_frames, n_tokens, hit_limit; } Window;
++
++// A growing array. When memory runs out, new entries are counted in `dropped` instead of kept.
++#define LIST(T) struct { T *at; size_t n, room; }
++static LIST(Step) steps;
++static LIST(Pipeline) pipelines;
++static LIST(Buffer) buffers;
++static LIST(Commands) commands;
++static LIST(Stage) stages;
++static LIST(Window) windows;
++static uint64_t dropped;
++
++static bool has_room(void **at, size_t n, size_t *room, size_t size) {
++    if (n < *room) return true;
++    size_t more = *room ? *room * 2 : 1024;
++    void *p = realloc(*at, more * size);
++    if (!p) { dropped++; return false; }
++    *at = p; *room = more;
++    return true;
++}
++// A new, zeroed entry at the end of `list`, or NULL.
++#define ADD(list) \
++    (has_room((void **)&(list).at, (list).n, &(list).room, sizeof *(list).at) \
++         ? (__typeof__((list).at))memset(&(list).at[(list).n++], 0, sizeof *(list).at) : NULL)
++
++static int mode = OFF;
++static FILE *out;
++static uint64_t loaded, step_began;
++static id<MTLDevice> device;
++id<MTLComputeCommandEncoder> wb_probe_live;
++
++// GPU timestamps, only in the detailed mode. `samples` is reused once its results are read.
++static id<MTLCounterSampleBuffer> samples;
++static uint32_t samples_used, samples_room;
++static size_t stages_read;
++static MTLTimestamp cpu_anchor, gpu_anchor;
++
++static void set_name(char *to, const uint8_t *name, size_t len) {
++    size_t n = len < NAME - 1 ? len : NAME - 1;
++    memcpy(to, name, n);
++    to[n] = 0;
++}
++
++// The clock of mach_absolute_time in nanoseconds, which GPUStartTime and kernelStartTime also use.
++uint64_t wb_probe_now(void) { return mode == OFF ? 0 : clock_gettime_nsec_np(CLOCK_UPTIME_RAW); }
++
++// Runs before main, when the system has loaded the program and its libraries.
++__attribute__((constructor)) static void start(void) {
++    const char *want = getenv("WB_PROBE"), *path = getenv("WB_PROBE_OUT");
++    if (!want || !strcmp(want, "off")) return;
++    if (!strcmp(want, "coarse")) mode = COARSE;
++    else if (!strcmp(want, "detailed")) mode = DETAILED;
++    else { fprintf(stderr, "error: WB_PROBE is off, coarse or detailed, not '%s'\n", want); exit(1); }
++    loaded = wb_probe_now();
++    out = path ? fopen(path, "a") : stderr;
++    if (!out) { fprintf(stderr, "error: cannot open WB_PROBE_OUT '%s'\n", path); exit(1); }
++}
++
++static struct rusage_info_v4 usage(void) {
++    struct rusage_info_v4 u = {};
++    proc_pid_rusage(getpid(), RUSAGE_INFO_V4, (rusage_info_t *)&u);
++    return u;
++}
++
++static uint64_t process_start(void) {
++    mach_timebase_info_data_t t;
++    mach_timebase_info(&t);
++    return (uint64_t)((__uint128_t)usage().ri_proc_start_abstime * t.numer / t.denom);
++}
++
++void wb_probe_step(const uint8_t *name, size_t len, uint32_t memory) {
++    if (mode == OFF) return;
++    if (!step_began) step_began = process_start();
++    uint64_t now = wb_probe_now();
++    Step *s = ADD(steps);
++    if (s) {
++        set_name(s->name, name, len);
++        s->began = step_began; s->ended = now;
++        s->footprint = memory ? usage().ri_phys_footprint : NONE;
++        s->allocated = memory ? device.currentAllocatedSize : NONE;
++    }
++    // Reading the memory counters takes a moment, which belongs to no step.
++    step_began = memory ? wb_probe_now() : now;
++}
++
++void wb_probe_window(uint32_t lane, uint32_t first_frame, uint32_t n_frames, uint32_t n_tokens, uint32_t hit_limit) {
++    Window *w = mode == OFF ? NULL : ADD(windows);
++    if (w) *w = (Window){ lane, first_frame, n_frames, n_tokens, hit_limit };
++}
++
++void wb_probe_pipeline(const uint8_t *name, size_t len, const uint32_t *consts, size_t n_consts, uint64_t began) {
++    if (mode == OFF) return;
++    uint64_t ended = wb_probe_now();
++    Pipeline *p = ADD(pipelines);
++    if (!p) return;
++    set_name(p->name, name, len);
++    p->bias = n_consts > 0 ? consts[0] : 0; p->gelu = n_consts > 1 ? consts[1] : 0;
++    p->began = began; p->ended = ended;
++}
++
++// Buffers
++
++void wb_probe_buffer_made(id<MTLBuffer> buf, uint64_t began) {
++    if (mode == OFF) return;
++    uint64_t made = wb_probe_now();
++    Buffer *b = ADD(buffers);
++    if (b) *b = (Buffer){ .name = "unnamed", .handle = (uint64_t)(uintptr_t)(__bridge void *)buf, .bytes = buf.length,
++                          .allocated = buf.allocatedSize, .storage = buf.storageMode, .hazard = buf.hazardTrackingMode,
++                          .began = began, .made = made };
++}
++// Searches from the end, because Metal may give a new buffer the address of a freed one.
++static Buffer *live_buffer(uint64_t handle) {
++    for (size_t i = buffers.n; i > 0; i--) {
++        Buffer *b = &buffers.at[i - 1];
++        if (b->handle == handle && !b->freed) return b;
++    }
++    return NULL;
++}
++void wb_probe_name_buffer(uint64_t buf, const uint8_t *name, size_t len) {
++    Buffer *b = mode == OFF ? NULL : live_buffer(buf);
++    if (b) set_name(b->name, name, len);
++}
++void wb_probe_buffer_freed(uint64_t handle) {
++    Buffer *b = mode == OFF ? NULL : live_buffer(handle);
++    if (b) b->freed = wb_probe_now();
++}
++
++// GPU time inside a command buffer. Apple GPUs sample their clock only where an encoder starts or
++// ends, so the detailed mode gives each stage its own encoder in the same command buffer.
++
++void wb_probe_device(id<MTLDevice> dev) {
++    device = dev;
++    if (mode != DETAILED) return;
++    if (![dev supportsCounterSampling:MTLCounterSamplingPointAtStageBoundary]) return;
++    for (id<MTLCounterSet> set in dev.counterSets) {
++        if (![set.name isEqualToString:MTLCommonCounterSetTimestamp]) continue;
++        MTLCounterSampleBufferDescriptor *d = [MTLCounterSampleBufferDescriptor new];
++        d.counterSet = set;
++        d.storageMode = MTLStorageModeShared;
++        // Metal limits the size, so take the largest that works.
++        for (samples_room = 4096; !samples && samples_room >= 2 * STAGES_PER_COMMAND; samples_room /= 2) {
++            d.sampleCount = samples_room;
++            samples = [dev newCounterSampleBufferWithDescriptor:d error:nil];
++            if (samples) break;
++        }
++    }
++    if (samples) [dev sampleTimestamps:&cpu_anchor gpuTimestamp:&gpu_anchor];
++}
++
++// Turns the samples taken so far into CPU time and frees their places. Every command buffer has
++// finished by then, because the engine waits for each one before it begins the next.
++static void read_samples(void) {
++    if (!samples || !samples_used) return;
++    MTLTimestamp cpu, gpu;
++    [device sampleTimestamps:&cpu gpuTimestamp:&gpu];
++    double scale = gpu > gpu_anchor ? (double)(cpu - cpu_anchor) / (double)(gpu - gpu_anchor) : 1;
++    NSData *data = [samples resolveCounterRange:NSMakeRange(0, samples_used)];
++    const MTLCounterResultTimestamp *t = data.bytes;
++    size_t n = data.length / sizeof *t;
++    for (; stages_read < stages.n; stages_read++) {
++        Stage *s = &stages.at[stages_read];
++        if (s->sample + 1 >= n) continue;
++        uint64_t a = t[s->sample].timestamp, b = t[s->sample + 1].timestamp;
++        if (!a || a == MTLCounterErrorValue || b == MTLCounterErrorValue || b < a) continue;
++        s->gpu_start = (uint64_t)((double)cpu_anchor + ((double)a - (double)gpu_anchor) * scale);
++        s->gpu_end = s->gpu_start + (uint64_t)((double)(b - a) * scale);
++    }
++    samples_used = 0;
++}
++
++// `index` is the place in `commands` of the command buffer `cb`.
++static id<MTLComputeCommandEncoder> sampled_encoder(id<MTLCommandBuffer> cb, size_t index) {
++    MTLComputePassDescriptor *d = [MTLComputePassDescriptor new];
++    d.dispatchType = MTLDispatchTypeConcurrent;
++    MTLComputePassSampleBufferAttachmentDescriptor *a = d.sampleBufferAttachments[0];
++    a.sampleBuffer = samples;
++    a.startOfEncoderSampleIndex = samples_used;
++    a.endOfEncoderSampleIndex = samples_used + 1;
++    id<MTLComputeCommandEncoder> e = [cb computeCommandEncoderWithDescriptor:d];
++    if (!e) return nil;
++    Stage *s = ADD(stages);
++    if (s) *s = (Stage){ .name = "unnamed", .commands = (uint32_t)index, .sample = samples_used, .began = wb_probe_now() };
++    samples_used += 2;
++    return e;
++}
++
++id<MTLComputeCommandEncoder> wb_probe_first_encoder(id<MTLCommandBuffer> cb) {
++    if (!samples) return nil;
++    if (samples_used + 2 * STAGES_PER_COMMAND > samples_room) read_samples();
++    return sampled_encoder(cb, commands.n); // wb_probe_begun adds it next
++}
++
++// Command buffers
++
++void wb_probe_begun(uint64_t cb, uint64_t began) {
++    Commands *c = mode == OFF ? NULL : ADD(commands);
++    if (c) *c = (Commands){ .name = "unnamed", .handle = cb, .began = began, .encoders = 1 };
++}
++static Commands *find_commands(uint64_t handle) {
++    for (size_t i = commands.n; i > 0; i--) {
++        if (commands.at[i - 1].handle == handle && !commands.at[i - 1].wait_ended) return &commands.at[i - 1];
++    }
++    return NULL;
++}
++void wb_probe_name_commands(uint64_t cb, const uint8_t *name, size_t len, uint32_t value) {
++    Commands *c = mode == OFF ? NULL : find_commands(cb);
++    if (c) { set_name(c->name, name, len); c->value = value; }
++}
++void wb_probe_dispatched(void) { if (commands.n) commands.at[commands.n - 1].dispatches++; }
++void wb_probe_barrier(void) { if (commands.n) commands.at[commands.n - 1].barriers++; }
++
++void wb_probe_gpu_stage(uint64_t cb, uint64_t enc, const uint8_t *name, size_t len, uint32_t index) {
++    if (!samples || !commands.n) return;
++    Commands *c = &commands.at[commands.n - 1];
++    // The first stage takes over the encoder that came with the command buffer.
++    bool first = c->dispatches == 0;
++    if (!first) {
++        if (samples_used + 2 > samples_room || c->encoders >= STAGES_PER_COMMAND) { dropped++; return; }
++        @autoreleasepool {
++            id<MTLComputeCommandEncoder> old = wb_probe_live ? wb_probe_live : (__bridge id<MTLComputeCommandEncoder>)(void *)(uintptr_t)enc;
++            [old endEncoding];
++            id<MTLCommandBuffer> b = (__bridge id<MTLCommandBuffer>)(void *)(uintptr_t)cb;
++            wb_probe_live = sampled_encoder(b, commands.n - 1);
++            if (!wb_probe_live) { fprintf(stderr, "error: the probe could not make an encoder\n"); exit(1); }
++        }
++        c->encoders++;
++    }
++    Stage *s = stages.n ? &stages.at[stages.n - 1] : NULL;
++    if (!s || s->commands != commands.n - 1) return; // there was no memory to note it
++    set_name(s->name, name, len);
++    s->index = index;
++}
++
++void wb_probe_committed(uint64_t cb, uint64_t encoded) {
++    wb_probe_live = nil;
++    Commands *c = mode == OFF ? NULL : find_commands(cb);
++    if (c) { c->encoded = encoded; c->committed = wb_probe_now(); }
++}
++void wb_probe_waited(uint64_t handle, id<MTLCommandBuffer> cb, uint64_t wait_began) {
++    if (mode == OFF) return;
++    uint64_t ended = wb_probe_now();
++    Commands *c = find_commands(handle);
++    if (!c) return;
++    c->wait_began = wait_began; c->wait_ended = ended;
++    c->kernel_start = (uint64_t)(cb.kernelStartTime * 1e9); c->kernel_end = (uint64_t)(cb.kernelEndTime * 1e9);
++    c->gpu_start = (uint64_t)(cb.GPUStartTime * 1e9); c->gpu_end = (uint64_t)(cb.GPUEndTime * 1e9);
++}
++
++// The report
++
++#define U(x) (unsigned long long)(x)
++static void put_text(const char *s) {
++    fputc('"', out);
++    for (; *s; s++) if (*s >= ' ' && *s != '"' && *s != '\\') fputc(*s, out);
++    fputc('"', out);
++}
++static void put_optional(const char *key, uint64_t v) {
++    if (v == NONE) fprintf(out, ",\"%s\":null", key);
++    else fprintf(out, ",\"%s\":%llu", key, U(v));
++}
++#define EACH(list, var) \
++    for (size_t i_ = 0; i_ < (list).n; i_++) \
++        for (__typeof__((list).at) var = &(list).at[i_]; var; var = NULL)
++#define NEXT (i_ ? "," : "")
++
++static void put_machine(void) {
++    char model[64] = "unknown";
++    size_t n = sizeof model;
++    sysctlbyname("hw.model", model, &n, NULL, 0);
++    fputs(",\"mac\":", out); put_text(model);
++    fputs(",\"macos\":", out); put_text(NSProcessInfo.processInfo.operatingSystemVersionString.UTF8String);
++    fputs(",\"gpu\":", out); put_text(device ? device.name.UTF8String : "none");
++}
++
++void wb_probe_report(const uint8_t *name, size_t len, uint64_t id) {
++    if (mode == OFF) return;
++    @autoreleasepool {
++        read_samples();
++        struct rusage_info_v4 u = usage();
++        char kind[NAME];
++        set_name(kind, name, len);
++        fputs("{\"report\":", out); put_text(kind);
++        fprintf(out, ",\"id\":%llu,\"mode\":\"%s\",\"loaded\":%llu,\"gpu_stages\":%s", U(id), mode == COARSE ? "coarse" : "detailed",
++                U(loaded), samples ? "true" : "false");
++        put_machine();
++        fprintf(out, ",\"thermal_state\":%ld,\"low_power\":%s", (long)NSProcessInfo.processInfo.thermalState,
++                NSProcessInfo.processInfo.lowPowerModeEnabled ? "true" : "false");
++        fprintf(out, ",\"peak_footprint\":%llu,\"dropped\":%llu", U(u.ri_lifetime_max_phys_footprint), U(dropped));
++
++        fputs(",\"steps\":[", out);
++        EACH(steps, s) {
++            fprintf(out, "%s{\"name\":", NEXT); put_text(s->name);
++            fprintf(out, ",\"began\":%llu,\"ended\":%llu", U(s->began), U(s->ended));
++            put_optional("footprint", s->footprint); put_optional("allocated", s->allocated);
++            fputc('}', out);
++        }
++        fputs("],\"pipelines\":[", out);
++        EACH(pipelines, p) {
++            fprintf(out, "%s{\"name\":", NEXT); put_text(p->name);
++            fprintf(out, ",\"bias\":%u,\"gelu\":%u,\"began\":%llu,\"ended\":%llu}", p->bias, p->gelu, U(p->began), U(p->ended));
++        }
++        fputs("],\"commands\":[", out);
++        EACH(commands, c) {
++            fprintf(out, "%s{\"name\":", NEXT); put_text(c->name);
++            fprintf(out, ",\"value\":%u,\"encoders\":%u,\"dispatches\":%u,\"barriers\":%u", c->value, c->encoders, c->dispatches, c->barriers);
++            fprintf(out, ",\"began\":%llu,\"encoded\":%llu,\"committed\":%llu,\"wait_began\":%llu,\"wait_ended\":%llu",
++                    U(c->began), U(c->encoded), U(c->committed), U(c->wait_began), U(c->wait_ended));
++            fprintf(out, ",\"kernel_start\":%llu,\"kernel_end\":%llu,\"gpu_start\":%llu,\"gpu_end\":%llu}",
++                    U(c->kernel_start), U(c->kernel_end), U(c->gpu_start), U(c->gpu_end));
++        }
++        fputs("],\"stages\":[", out);
++        EACH(stages, s) {
++            fprintf(out, "%s{\"name\":", NEXT); put_text(s->name);
++            fprintf(out, ",\"index\":%u,\"commands\":%u,\"began\":%llu,\"gpu_start\":%llu,\"gpu_end\":%llu}",
++                    s->index, s->commands, U(s->began), U(s->gpu_start), U(s->gpu_end));
++        }
++        fputs("],\"windows\":[", out);
++        EACH(windows, w) {
++            fprintf(out, "%s{\"lane\":%u,\"first_frame\":%u,\"n_frames\":%u,\"tokens\":%u,\"hit_limit\":%s}", NEXT,
++                    w->lane, w->first_frame, w->n_frames, w->n_tokens, w->hit_limit ? "true" : "false");
++        }
++        // Buffers made or freed since the last report. `freed` is 0 while a buffer is alive.
++        fputs("],\"buffers\":[", out);
++        bool any = false;
++        size_t kept = 0;
++        EACH(buffers, b) {
++            if (!b->reported || b->freed) {
++                fprintf(out, "%s{\"name\":", any ? "," : ""); put_text(b->name);
++                fprintf(out, ",\"bytes\":%llu,\"allocated\":%llu,\"storage\":%llu,\"hazard_tracking\":%llu,\"began\":%llu,\"made\":%llu,\"freed\":%llu}",
++                        U(b->bytes), U(b->allocated), U(b->storage), U(b->hazard), U(b->began), U(b->made), U(b->freed));
++                any = true;
++                b->reported = true;
++            }
++            if (!b->freed) buffers.at[kept++] = *b;
++        }
++        buffers.n = kept;
++        fputs("]}\n", out);
++        fflush(out);
++    }
++    steps.n = pipelines.n = commands.n = stages.n = windows.n = stages_read = 0;
++    dropped = 0;
++    step_began = wb_probe_now(); // writing the report belongs to no step
++}
+diff --git a/src/session.blood b/src/session.blood
+index 99bd578..ea963a3 100644
+--- a/src/session.blood
++++ b/src/session.blood
+@@ -67,11 +67,15 @@ priv fn Session.open(path: str) -> Session needs { GpuSys } fails { GpuError } {
+     let g = Gpu.open()?
+     let l = Lanes.probe(g)?
+     let m = open_model(g, path)?
++    probe_stage("model.index")
+     let mel = MelPipes.open(g, l)?
++    probe_stage("mel.open")
+     let en = Encoder.open(g, m, l, 1)?
++    probe_stage("encoder.open")
+     let dc = Decoder.open(g, m, l, en)?
++    probe_stage("decoder.open")
+     // New Metal buffers start zeroed, so this is silence.
+-    let pcm = g.buffer(WARM_SAMPLES.to_u64() * 2)?
++    let pcm = g.buffer(WARM_SAMPLES.to_u64() * 2)?.label("warm-up silence")
+     defer pcm.free()
+     let quiet = Mel.run_with(g, m, Wav { buf: pcm, data_off: 0, n_samples: WARM_SAMPLES }, mel)?
+     defer quiet.buf.free()
+@@ -88,16 +92,21 @@ priv fn Session.run(mut s: Session, req: Request) -> str needs { GpuSys } fails
+     let w = Wav.open(s.g, req.path)?
+     defer w.buf.free()
+     let t1 = std.perf.now_ns()
++    probe_stage("audio file")
+     let mel = Mel.run_with(s.g, s.m, w, s.mel)?
+     defer mel.buf.free()
+     let t2 = std.perf.now_ns()
+     let cuts = plan_cuts(mel.energy, SESSION_LANES)
++    probe_step("plan")
+     s.en.grow(s.g, (cuts.len() - 1).to_u32())?
+     s.dc.grow(s.g, s.en)?
++    probe_stage("caches")
+     let tr = run_lanes(s.g, s.m, mel, s.en, s.dc, cuts)?
+     let t3 = std.perf.now_ns()
+     let rt = RunTimes { load_ns: t1 - t0, mel_ns: t2 - t1, encode_ns: tr.times.encode_ns, decode_ns: tr.times.decode_ns, total_ns: t3 - t0 }
+-    result_line(req.id, text_out(s.m.vocab, tr), tr.windows, rt)
++    let line = result_line(req.id, text_out(s.m.vocab, tr), tr.windows, rt)
++    probe_step("text")
++    line
+ }
+ 
+ /// The answer to one input line. Every failure becomes an error line.
+@@ -110,6 +119,9 @@ priv fn Session.answer(mut s: Session, line: str) -> str needs { GpuSys } {
+ pub fn session(path: str) needs { GpuSys, std.sys.Stdio } fails { GpuError } {
+     let s = Session.open(path)?
+     out("{\"event\":\"ready\"}\n")?
++    probe_stage("ready")
++    probe_report("startup", 0)
++    let n: u64 = 0
+     let lines = std.io.StdinLineReader.new(std.io.Options.default())
+     while true {
+         let next = try { lines.next_line_bytes()? } catch {
+@@ -117,6 +129,10 @@ pub fn session(path: str) needs { GpuSys, std.sys.Stdio } fails { GpuError } {
+             std.io.TooLong { max } => fail GpuError { message: "input line longer than $max bytes" }
+         }
+         let .Some(line) = next else { return }
++        probe_step("wait for request")
+         out(s.answer(std.text.from_utf8_lossy(line)))?
++        probe_stage("answer")
++        n += 1
++        probe_report("request", n)
+     }
+ }
+diff --git a/src/wav.blood b/src/wav.blood
+index 225367f..9b76025 100644
+--- a/src/wav.blood
++++ b/src/wav.blood
+@@ -16,7 +16,7 @@ priv fn u16_at(b: [u8], at: u64) -> u32 { b[at].to_u32() | (b[at + 1].to_u32() <
+ 
+ pub fn Wav.open(g: Gpu, path: str) -> Wav needs { GpuSys } fails { GpuError } {
+     let file_len: u64 = 0
+-    let buf = g.map_file(path, mut file_len)?
++    let buf = g.map_file(path, mut file_len)?.label("audio file")
+     errdefer buf.free()
+     let head: Vec<u8> = Vec.filled(if file_len < 12 { file_len } else { 12 }, 0u8)
+     buf.read(0, mut head)?
