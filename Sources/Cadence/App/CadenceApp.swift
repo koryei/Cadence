@@ -10,7 +10,7 @@ enum CadenceApp {
     static func main() {
         let app = NSApplication.shared
         app.delegate = delegate
-        // No Dock icon, also when started without the app bundle.
+        // No Dock icon until a window opens, also when started without the app bundle.
         app.setActivationPolicy(.accessory)
         app.run()
     }

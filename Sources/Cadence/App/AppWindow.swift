@@ -3,9 +3,15 @@ import SwiftUI
 
 /// One of Cadence's windows. It is built when shown and thrown away when closed,
 /// so that a closed window costs no memory.
+///
+/// Cadence lives in the menu bar. It is in the Dock only while one of its windows is
+/// open, so that people can find that window again behind others.
 @MainActor
 final class AppWindow: NSObject, NSWindowDelegate {
-    private static var openWindows = 0
+    private static var openWindows = 0 {
+        didSet { NSApp.setActivationPolicy(openWindows > 0 ? .regular : .accessory) }
+    }
+    static var isAnyOpen: Bool { openWindows > 0 }
 
     private let title: String
     private let size: NSSize
@@ -26,8 +32,8 @@ final class AppWindow: NSObject, NSWindowDelegate {
     func show() {
         let window = window ?? make()
         self.window = window
-        // The newer `activate()` only asks, and macOS turns down apps without a
-        // Dock icon: the window would appear without the keyboard.
+        // The newer `activate()` only asks, and macOS turns down apps that had no
+        // Dock icon until now: the window would appear without the keyboard.
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
     }
@@ -54,8 +60,8 @@ final class AppWindow: NSObject, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         window?.delegate = nil
         window = nil
-        Self.openWindows -= 1
         // Hands the keyboard back to the app the user was in before.
-        if Self.openWindows == 0 { NSApp.hide(nil) }
+        if Self.openWindows == 1 { NSApp.hide(nil) }
+        Self.openWindows -= 1
     }
 }
