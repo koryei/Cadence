@@ -51,6 +51,9 @@ func keepsTheListWellFormed() throws {
             #expect(word == word.lowercased(), "\(entry.spelling): \(word) is not lower case")
             #expect(
                 word.allSatisfy { $0.isLetter }, "\(entry.spelling): \(word) is not one word")
+            #expect(
+                !FunctionWords.all.contains(word) || entry.needsContext,
+                "\(entry.spelling): \(word) is a function word")
         }
     }
 }
