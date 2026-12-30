@@ -3,7 +3,9 @@ public struct DictionaryEntry: Codable, Sendable, Equatable {
     /// The correct spelling, used exactly as given.
     public let written: String
     /// Other ways the engine may hear it, such as "corey eye" for "Koryei".
-    /// The correct spelling is always recognised, so it need not be listed.
+    /// The correct spelling is recognised too, so it need not be listed. The
+    /// exception is an acronym that is also an everyday word: an entry for "US"
+    /// must not turn "tell us" into "tell US" unless "us" is listed here.
     public let heardAs: [String]
 
     /// Spaces around each form are dropped.
@@ -15,6 +17,13 @@ public struct DictionaryEntry: Codable, Sendable, Equatable {
         guard self.heardAs.allSatisfy({ Phrase($0) != nil }) else {
             throw VocabularyError.emptyHeardForm(written: self.written)
         }
+    }
+
+    /// Every form that should be replaced by the correct spelling.
+    fileprivate var recognisedForms: [String] {
+        let isAcronym = written == written.uppercased()
+        let isEverydayWord = Vocabulary.wordsSharedWithAcronyms.contains(written.lowercased())
+        return isAcronym && isEverydayWord ? heardAs : [written] + heardAs
     }
 
     public init(from decoder: any Decoder) throws {
@@ -47,7 +56,7 @@ public struct PersonalDictionary: Codable, Sendable, Equatable {
     public init(_ entries: [DictionaryEntry]) throws {
         var owners: [Phrase: Int] = [:]
         for (index, entry) in entries.enumerated() {
-            for form in ([entry.written] + entry.heardAs).compactMap({ Phrase($0) }) {
+            for form in entry.recognisedForms.compactMap({ Phrase($0) }) {
                 // Repeats inside one entry are harmless; between entries they
                 // would leave it unclear which spelling to use.
                 if let owner = owners[form], owner != index {
