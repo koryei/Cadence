@@ -38,6 +38,8 @@ wrapper() { # NAME ENGINE [OPTIONS...]
 }
 
 a=$(wrapper main main)
+base=models/ggml-base.en.bin small=models/ggml-small.en.bin
+model_a=$base model_b=$base
 short="--lengths 1.5,5,15"
 case "$name" in
   # A minute: does every engine work at all? The quick run uses the tune clips.
@@ -47,16 +49,30 @@ case "$name" in
   trim)    b=$(wrapper trim trim --trim-ms 500); mode=full; what="$short --sets clean,quiet20,noise5" ;;
   stack)   b=$(wrapper stack stack --trim-ms 500); mode=full; what="--sets clean,quiet20,noise5" ;;
   untrimmed-stack) b=$(wrapper untrimmed-stack stack); mode=full; what="$short --sets clean,quiet20" ;;
+  # The stronger model. Every side after this uses the engine with all changes.
+  small)   b=$(wrapper stack stack --trim-ms 500); model_b=$small; mode=full; what="--sets clean,quiet20,noise5" ;;
+  untrimmed-small) b=$(wrapper untrimmed-stack stack); model_b=$small; mode=full; what="$short --sets clean,quiet20" ;;
+  # Accuracy only: expanded models have the speed and memory of small.en itself.
+  small-q5|small-q8)
+    a=$(wrapper untrimmed-stack stack); b=$a; model_a=$small; mode=accuracy; what="--sets clean,noise5"
+    [ "$name" = small-q5 ] && kind=q5_1 || kind=q8_0
+    model_b=models/ggml-small.en-$kind-as-fp16.bin ;;
+  # The GPU reads the weights from a file in place, instead of from a copy.
+  prepared|prepared-small)
+    [ "$name" = prepared-small ] && model_a=$small && model_b=$small
+    weights="$output/$name.weights"; "$engines/stack" prepare "$model_a" "$weights"
+    a=$(wrapper untrimmed-stack stack); b=$(wrapper "$name" stack "$weights"); mode=full; what="$short --sets clean" ;;
   *) echo "unknown run $name" >&2; exit 2 ;;
 esac
 [ "$mode" = full ] && what="--parts speed,bursts,accuracy --rounds 1 --gaps 100 $what"
+[ "$mode" = accuracy ] && mode=full && what="--parts accuracy $what"
 
 may_start
 started=$(date +%s)
 # caffeinate only keeps the Mac from falling asleep until this run ends.
 # shellcheck disable=SC2086
 caffeinate -i bench/.build/release/PerfBench "$mode" --engine "A=$a" --engine "B=$b" \
-  --model models/ggml-base.en.bin --insert none $what --output "$output/$name"
+  --model "A=$model_a" --model "B=$model_b" --insert none $what --output "$output/$name"
 took=$(( $(date +%s) - started ))
 if [ "$(idle_seconds)" -lt "$took" ]; then
   echo "DISTURBED: someone used the Mac during this run, so its times are not a result"
