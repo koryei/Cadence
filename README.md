@@ -37,6 +37,14 @@ See [how to install Cadence](docs/INSTALL.md).
 `swift test` runs the tests. On a Mac, `scripts/build_app.sh --help` explains how to
 build the app.
 
+If you have only Apple's command line tools for macOS 27, not Xcode, the tests fail
+to build with "plugin for module 'SwiftUIMacros' not found". Use the older SDK that
+comes with them:
+
+```sh
+SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.sdk swift test
+```
+
 ## Licence
 
 Cadence is available under the [MIT licence](LICENSE). It includes

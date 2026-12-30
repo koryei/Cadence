@@ -52,6 +52,14 @@ mkdir -p "$output"
 output="$(cd "$output" && pwd)"
 cd "$(dirname "$0")/.."
 
+# Apple's command line tools for macOS 27 lack a part that SwiftUI needs with their
+# newest SDK. They also bring the macOS 26 SDK, which works. Xcode is not affected.
+tools="$(xcode-select -p)"
+if [[ -z "${SDKROOT:-}" && -d "$tools/SDKs/MacOSX26.sdk" &&
+    ! -e "$tools/usr/lib/swift/host/plugins/libSwiftUIMacros.dylib" ]]; then
+    export SDKROOT="$tools/SDKs/MacOSX26.sdk"
+fi
+
 swift build -c release --arch arm64 --product Cadence
 binary="$(swift build -c release --arch arm64 --show-bin-path)/Cadence"
 
