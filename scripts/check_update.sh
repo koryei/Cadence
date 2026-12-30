@@ -26,6 +26,10 @@ work="$(mktemp -d)"
 keychain="$work/test.keychain-db"
 server=""
 clean_up() {
+    if [[ $? -ne 0 ]]; then
+        echo "What Cadence noted about updates:"
+        log show --last 15m --style compact --predicate 'subsystem == "io.github.koryei.cadence"' | tail -60 || true
+    fi
     pkill -x Cadence || true
     [[ -z "$server" ]] || sudo kill "$server" 2>/dev/null || true
     if [[ -e "$work/hosts" ]]; then sudo cp "$work/hosts" /etc/hosts; fi
