@@ -18,6 +18,7 @@ import pathlib
 import struct
 import subprocess
 import sys
+import tempfile
 import wave
 
 SAMPLE_RATE = 16_000
@@ -81,19 +82,42 @@ def wav_samples(contents):
     raise ValueError("WAV file has no sound data")
 
 
+def decode(flac):
+    """Returns the 16 kHz mono 16-bit samples of a FLAC file.
+
+    FLAC loses nothing, so Apple's tool and ffmpeg give identical samples. The
+    manifests are made on Linux with ffmpeg and the Mac needs only its own tool.
+    """
+    if sys.platform != "darwin":
+        return subprocess.run(["ffmpeg", "-v", "error", "-i", flac, "-f", "s16le", "-ac", "1",
+                               "-ar", str(SAMPLE_RATE), "-"], check=True, stdout=subprocess.PIPE).stdout
+    with tempfile.TemporaryDirectory() as folder:
+        temporary = pathlib.Path(folder) / "clip.wav"
+        subprocess.run(["/usr/bin/afconvert", "-f", "WAVE", "-d", f"LEI16@{SAMPLE_RATE}", "-c", "1",
+                        flac, temporary], check=True)
+        return wav_samples(temporary.read_bytes())
+
+
+def write_wav(path, samples):
+    """Writes a plain WAV and returns its SHA256.
+
+    afconvert's own files have an "extensible" header, which the engine does not
+    accept, so the samples always get the plain header it needs.
+    """
+    with wave.open(str(path), "wb") as target:
+        target.setparams((1, 2, SAMPLE_RATE, 0, "NONE", ""))
+        target.writeframes(samples)
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def flac_path(root, clip_id):
+    speaker, chapter, _ = clip_id.split("-")
+    return root / speaker / chapter / f"{clip_id}.flac"
+
+
 def convert(root, clip_id, out):
     """Writes one clip as a plain 16 kHz mono 16-bit WAV and returns its SHA256."""
-    speaker, chapter, _ = clip_id.split("-")
-    wav, temporary = out / f"{clip_id}.wav", out / f"{clip_id}.tmp.wav"
-    subprocess.run(["/usr/bin/afconvert", "-f", "WAVE", "-d", f"LEI16@{SAMPLE_RATE}", "-c", "1",
-                    root / speaker / chapter / f"{clip_id}.flac", temporary], check=True)
-    # afconvert writes an "extensible" header, which the engine does not accept.
-    # Keep the sound samples and give them the plain header it needs.
-    with wave.open(str(wav), "wb") as target:
-        target.setparams((1, 2, SAMPLE_RATE, 0, "NONE", ""))
-        target.writeframes(wav_samples(temporary.read_bytes()))
-    temporary.unlink()
-    return hashlib.sha256(wav.read_bytes()).hexdigest()
+    return write_wav(out / f"{clip_id}.wav", decode(flac_path(root, clip_id)))
 
 
 def main():
