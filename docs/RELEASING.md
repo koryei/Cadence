@@ -8,7 +8,10 @@ Everything runs on a Mac with Apple silicon. Nothing is published automatically.
 2. Build the engine: `engine/build.sh --blood /path/to/blood`
 3. Build the release: `scripts/release.sh 1.0.0 build/engine/whisper_blood`
 4. Install the app from the `.dmg` in `dist/1.0.0` and dictate with it.
-5. Publish the `.dmg` as release `v1.0.0` on GitHub.
+5. Publish the `.dmg` as a **pre-release** on GitHub. Every 1.x release is one. 2.0 is
+   the first verified release: only that one drops `--prerelease`, gets announced, and
+   is the version the site and the download page call current. The site already follows
+   pre-releases, so nothing else changes until then.
 6. Copy `dist/1.0.0/cadence.rb` to `Casks/cadence.rb` and merge that, so that
    Homebrew offers the new version. Do this last, because it needs the published
    file.
