@@ -1,0 +1,64 @@
+#!/bin/bash
+# Measures one 10WH comparison on the owner's Mac. One job at a time, and never
+# while someone is using the Mac. Changes no settings and opens no window.
+#
+#   bench/10wh/run.sh check                   may a run start now?
+#   bench/10wh/run.sh NAME ENGINES OUTPUT     NAME is one of the cases below
+#
+# ENGINES holds main, memory, queue, trim and stack, each a built engine.
+# OUTPUT is the folder for the results.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+
+IDLE_NEEDED=300   # seconds without keyboard, mouse or trackpad
+
+idle_seconds() { ioreg -r -d 1 -k HIDIdleTime | awk '/"HIDIdleTime"/ {print int($NF / 1000000000); exit}'; }
+
+may_start() {
+  local idle; idle=$(idle_seconds)
+  echo "idle ${idle}s, load $(sysctl -n vm.loadavg), $(pmset -g batt | head -1)"
+  pmset -g batt | grep -q "AC Power" || { echo "STOP: not on mains power"; return 1; }
+  [ "$idle" -ge "$IDLE_NEEDED" ] || { echo "STOP: someone used the Mac ${idle}s ago"; return 1; }
+  if pgrep -x PerfBench >/dev/null || pgrep -f 'whisper_blood.* session ' >/dev/null; then
+    echo "STOP: another measurement or a dictation is running"; return 1
+  fi
+}
+
+[ "${1:-}" = check ] && { may_start; exit; }
+[ $# -eq 3 ] || { sed -n '2,11p' "$0"; exit 2; }
+name=$1 engines=$(cd "$2" && pwd)
+mkdir -p "$3"; output=$(cd "$3" && pwd)
+
+# The app has no option for a trimmed window yet, so a tiny script adds it. The
+# other side goes through an equal script, so that both start the same way.
+wrapper() { # NAME ENGINE [OPTIONS...]
+  local file="$output/engine-$1" engine="$engines/$2"; shift 2
+  printf '#!/bin/bash\nexec "%s" "$@" %s\n' "$engine" "$*" > "$file"
+  chmod +x "$file"; echo "$file"
+}
+
+a=$(wrapper main main)
+short="--lengths 1.5,5,15"
+case "$name" in
+  # A minute: does every engine work at all? The quick run uses the tune clips.
+  smoke-*) b=$(wrapper "$name" "${name#smoke-}"); mode=quick; what="--parts accuracy --sets clean" ;;
+  memory)  b=$(wrapper memory memory); mode=full; what="$short --sets clean,quiet20" ;;
+  queue)   b=$(wrapper queue queue); mode=full; what="$short --sets clean,quiet20" ;;
+  trim)    b=$(wrapper trim trim --trim-ms 500); mode=full; what="$short --sets clean,quiet20,noise5" ;;
+  stack)   b=$(wrapper stack stack --trim-ms 500); mode=full; what="--sets clean,quiet20,noise5" ;;
+  untrimmed-stack) b=$(wrapper untrimmed-stack stack); mode=full; what="$short --sets clean,quiet20" ;;
+  *) echo "unknown run $name" >&2; exit 2 ;;
+esac
+[ "$mode" = full ] && what="--parts speed,bursts,accuracy --rounds 1 --gaps 100 $what"
+
+may_start
+started=$(date +%s)
+# caffeinate only keeps the Mac from falling asleep until this run ends.
+# shellcheck disable=SC2086
+caffeinate -i bench/.build/release/PerfBench "$mode" --engine "A=$a" --engine "B=$b" \
+  --model models/ggml-base.en.bin --insert none $what --output "$output/$name"
+took=$(( $(date +%s) - started ))
+if [ "$(idle_seconds)" -lt "$took" ]; then
+  echo "DISTURBED: someone used the Mac during this run, so its times are not a result"
+fi
+python3 bench/10wh/compare.py "$output/$name.json"
