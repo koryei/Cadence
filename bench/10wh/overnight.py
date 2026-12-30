@@ -1,0 +1,176 @@
+#!/usr/bin/env python3
+"""Works through the 10WH measurements on the owner's Mac while nobody uses it.
+
+  caffeinate -s python3 bench/10wh/overnight.py BLOCK ENGINES OUTPUT --until "2026-12-31 09:00"
+
+Waits until the Mac has been left alone for five minutes on mains power, then does one step at a
+time. If somebody comes back, the step is stopped at once, so that the Mac is theirs again, and
+repeated later. Finished steps are remembered in OUTPUT/done, so the same command carries on.
+
+Ends with 0 when the block is finished, 10 to be started again (it never runs for more than about
+two hours), and 11 when the time given with --until has come.
+"""
+import argparse
+import json
+import os
+import signal
+import subprocess
+import sys
+import time
+from datetime import datetime
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+MAIN_CHECKOUT = Path("/Users/aarav/Developer/Cadence")
+BLOOD = MAIN_CHECKOUT / "vendor/blood-0.0.22/blood"
+COMMITS = {"main": "5990b94", "memory": "dbe2632b7d9c66a318d670e1c1dc2aab28ea2573",
+           "queue": "eaa97e997fffdec3125e879f30bf8c26612399e9", "trim": "adbe4ffef87e8bce0b950ae5c169749b87565ab5",
+           "stack": "HEAD"}
+BASE, SMALL = "models/ggml-base.en.bin", "models/ggml-small.en.bin"
+IDLE_BEFORE_START = 300  # seconds
+BACK = 15  # less idle time than this during a step means that somebody is here
+LAST_START = 60 * 60  # no step starts later than this, so that the longest still fits in two hours
+
+
+def output_of(*command):
+    return subprocess.run(command, capture_output=True, text=True).stdout
+
+
+def idle_seconds():
+    for line in output_of("ioreg", "-r", "-d", "1", "-k", "HIDIdleTime").splitlines():
+        if '"HIDIdleTime"' in line:
+            return int(line.split("=")[1]) / 1e9
+    return 0  # unknown counts as in use
+
+
+def on_mains():
+    return "AC Power" in output_of("pmset", "-g", "batt")
+
+
+def dictating():
+    return bool(output_of("pgrep", "-f", "whisper_blood.* session "))
+
+
+def clips(group, count):
+    """The first clips of about `group` seconds."""
+    listed = json.loads((ROOT / "bench/clips/speed.json").read_text())["clips"]
+    names = [clip["id"] for clip in listed if clip["target_seconds"] == group]
+    return [str(ROOT / f"vendor/perf-clips/speed/{name}.wav") for name in names[:count]]
+
+
+def build(name, engines):
+    """Builds one engine in its own worktree and keeps only the program."""
+    source = engines / f"src-{name}"
+    script = f"""
+      set -euo pipefail
+      [ -d "{source}" ] || git -C "{ROOT}" worktree add --detach "{source}" {COMMITS[name]}
+      mkdir -p "{source}/vendor"
+      [ -d "{source}/vendor/whisper.blood" ] || cp -R "{MAIN_CHECKOUT}/vendor/whisper.blood" "{source}/vendor/"
+      cd "{source}" && nice -n 10 engine/build.sh --blood "{BLOOD}"
+      cp build/engine/whisper_blood "{engines}/{name}" && shasum -a 256 "{engines}/{name}" """
+    return ["bash", "-c", script]
+
+
+def steps(block, engines, results):
+    """(name, command) in order. Block 1 also prepares everything."""
+    run = lambda name: (name, ["bench/10wh/run.sh", name, str(engines), str(results)])
+    if block == 1:
+        # The tests of #21 also cover prepared weights, which the stack has too.
+        tests = {name: "memory" if name == "stack" else name for name in COMMITS}
+        return ([(f"build-{name}", build(name, engines)) for name in COMMITS]
+                + [("clips", ["bench/scripts/setup_perf.sh"]),
+                   ("tool", ["nice", "-n", "10", "swift", "build", "--package-path", "bench", "-c", "release", "--jobs", "2"])]
+                + [(f"session-{name}", ["python3", str(engines / f"src-{tests[name]}/engine/test_session.py"),
+                                        str(engines / name), BASE, *clips(5.0, 2)]) for name in COMMITS]
+                + [run(f"smoke-{name}") for name in COMMITS if name != "main"]
+                + [run("memory"), run("queue")])
+    if block == 2:
+        return [run("trim"), run("stack"), run("untrimmed-stack")]
+    # The engine-stack script, made by the run "stack", adds the trimmed window.
+    warm = lambda model: ["python3", "engine/diagnostics/warm.py", str(results / "engine-stack"), model,
+                          *clips(1.5, 4), "--rounds", "12"]
+    return [("models", ["bench/scripts/setup_models.sh"]), run("small"), run("small-q8"), run("small-q5"),
+            run("untrimmed-small"), ("warm-base", warm(BASE)), ("warm-small", warm(SMALL)),
+            run("prepared"), run("prepared-small")]
+
+
+class Queue:
+    def __init__(self, options):
+        self.results, self.engines = options.output.resolve(), options.engines.resolve()
+        for folder in (self.engines, self.results / "done", self.results / "logs"):
+            folder.mkdir(parents=True, exist_ok=True)
+        self.block, self.until, self.began = options.block, options.until, time.monotonic()
+
+    def say(self, text):
+        line = f"{datetime.now():%m-%d %H:%M:%S} {text}"
+        print(line, flush=True)
+        with open(self.results / "status.txt", "a") as file:
+            file.write(line + "\n")
+
+    def wait_until_free(self):
+        told = False
+        while not (idle_seconds() >= IDLE_BEFORE_START and on_mains() and not dictating()):
+            if datetime.now() >= self.until:
+                self.say("the time is up")
+                sys.exit(11)
+            if time.monotonic() - self.began > LAST_START:
+                sys.exit(10)
+            if not told:
+                self.say(f"waiting: idle {idle_seconds():.0f} s, mains {on_mains()}")
+                told = True
+            time.sleep(20)
+        if datetime.now() >= self.until:
+            sys.exit(11)
+        if time.monotonic() - self.began > LAST_START:
+            sys.exit(10)
+
+    def attempt(self, name, command):
+        """Runs one step. Returns "done", "failed" or "disturbed"."""
+        self.say(f"{name}: start, load {os.getloadavg()[0]:.1f}")
+        log = self.results / "logs" / f"{name}.txt"
+        with open(log, "w") as file:
+            # Its own group, so that stopping it also stops the engines it started.
+            process = subprocess.Popen(command, cwd=ROOT, stdout=file, stderr=subprocess.STDOUT, start_new_session=True)
+            while process.poll() is None:
+                time.sleep(5)
+                if idle_seconds() < BACK or not on_mains():
+                    os.killpg(process.pid, signal.SIGTERM)
+                    try:
+                        process.wait(timeout=10)
+                    except subprocess.TimeoutExpired:
+                        os.killpg(process.pid, signal.SIGKILL)
+                        process.wait()
+                    return "disturbed"
+        text = log.read_text(errors="replace")
+        if "\nDISTURBED" in text or "STOP: " in text:
+            return "disturbed"
+        return "done" if process.returncode == 0 else "failed"
+
+    def work(self):
+        for name, command in steps(self.block, self.engines, self.results):
+            marker = self.results / "done" / name
+            while not marker.exists():
+                self.wait_until_free()
+                outcome = self.attempt(name, command)
+                self.say(f"{name}: {outcome}")
+                if outcome == "disturbed":
+                    continue
+                marker.write_text(outcome + "\n")
+                time.sleep(30)  # lets the Mac cool down a little
+            if marker.read_text().strip() == "failed" and name.startswith(("build", "clips", "tool", "models")):
+                self.say(f"stopped, because everything after {name} needs it")
+                sys.exit(1)
+        self.say(f"block {self.block} is finished")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("block", type=int, choices=[1, 2, 3])
+    parser.add_argument("engines", type=Path)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--until", type=lambda text: datetime.strptime(text, "%Y-%m-%d %H:%M"), required=True)
+    Queue(parser.parse_args()).work()
+
+
+if __name__ == "__main__":
+    main()
