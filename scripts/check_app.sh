@@ -12,6 +12,9 @@ data="$HOME/Library/Application Support/Cadence"
 open -n "$app"
 sleep 6
 pid="$(pgrep -x Cadence)" || { echo "error: Cadence is not running" >&2; exit 1; }
+# Cadence belongs in the Dock only while a window is open.
+in_dock() { lsappinfo info -only ApplicationType "$pid" | grep -q Foreground; }
+in_dock || { echo "error: not in the Dock with the setup window open" >&2; exit 1; }
 screencapture -x "$screenshots/app-first-launch.png" || echo "No screenshot: not permitted here"
 
 sips -s format png "$app/Contents/Resources/Cadence.icns" --out "$screenshots/icon.png" >/dev/null
@@ -23,7 +26,8 @@ footprint "$pid" | grep -i 'phys_footprint:'
 # nearly all of its time. See goal 4 in GOALS.md.
 if osascript -e 'tell application "System Events" to tell process "Cadence" to click button 1 of window 1' >/dev/null; then
     sleep 3
-    echo "Idle:"
+    ! in_dock || { echo "error: still in the Dock without a window" >&2; exit 1; }
+    echo "Not in the Dock any more. Idle:"
     footprint "$pid" | grep -i 'phys_footprint:'
     echo "CPU time now and 10 seconds later:"
     ps -o cputime= -p "$pid"; sleep 10; ps -o cputime= -p "$pid"

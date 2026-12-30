@@ -38,8 +38,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// Opening Cadence again from Finder is how people look for a window.
+    /// Opening Cadence again from Finder is how people look for a window. A click on
+    /// the Dock icon only brings back the window that is already open.
     func applicationShouldHandleReopen(_ app: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        if AppWindow.isAnyOpen { return true }
         services?.showMostUsefulWindow()
         return false
     }

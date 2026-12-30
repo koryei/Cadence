@@ -33,11 +33,10 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 
     func updateIcon() {
         let isReady = actions.status() != .needsSetup
-        let image = NSImage(
-            systemSymbolName: isReady ? "waveform" : "waveform.badge.exclamationmark",
-            accessibilityDescription: isReady ? "Cadence" : "Cadence, setup needed")
-        image?.isTemplate = true
-        item.button?.image = image
+        item.button?.image = Mark.menuBarImage(
+            description: isReady ? "Cadence" : "Cadence, setup needed")
+        // Dimmed, as macOS shows menu bar items that are not working yet.
+        item.button?.appearsDisabled = !isReady
     }
 
     /// Built each time it opens, so nothing has to be kept up to date meanwhile.

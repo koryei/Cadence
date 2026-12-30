@@ -74,7 +74,12 @@ cp packaging/Info.plist "$app/Contents/Info.plist"
 plutil -replace CFBundleShortVersionString -string "$version" "$app/Contents/Info.plist"
 plutil -replace CFBundleVersion -string "$version" "$app/Contents/Info.plist"
 cp -R packaging/licences "$app/Contents/Resources/Licences"
-swift scripts/draw_icon.swift "$work/Cadence.iconset"
+mkdir "$work/Cadence.iconset"
+for size in 16 32 128 256 512; do
+    sips -z $size $size packaging/icon.png --out "$work/Cadence.iconset/icon_${size}x$size.png" >/dev/null
+    sips -z $((size * 2)) $((size * 2)) packaging/icon.png \
+        --out "$work/Cadence.iconset/icon_${size}x$size@2x.png" >/dev/null
+done
 iconutil --convert icns --output "$app/Contents/Resources/Cadence.icns" "$work/Cadence.iconset"
 
 # The hardened runtime stops other programs from loading code into Cadence and
