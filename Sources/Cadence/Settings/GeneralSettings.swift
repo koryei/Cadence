@@ -1,0 +1,111 @@
+import CadenceMac
+import SwiftUI
+
+struct GeneralSettings: View {
+    struct Actions {
+        var setHotkey: @MainActor (HotkeyChoice) throws -> Void
+        var showFiles: @MainActor ([URL]) -> Void
+    }
+
+    let actions: Actions
+    let damagedFiles: [URL]
+    @State var hotkey: HotkeyChoice
+    @State private var login = LoginItem.state
+    @State private var problem: String?
+
+    var body: some View {
+        Form {
+            Section {
+                Picker("Dictation key", selection: $hotkey) {
+                    ForEach(HotkeyChoice.allCases) { Text("\($0.title)  \($0.symbol)").tag($0) }
+                }
+            } footer: {
+                Text(keyHelp).font(.callout).foregroundStyle(.secondary)
+            }
+
+            Section {
+                Toggle("Open Cadence at login", isOn: opensAtLogin)
+                if login == .needsApproval {
+                    LabeledContent("macOS needs your approval") {
+                        Button("Open Login Items") { LoginItem.openSettings() }
+                    }
+                }
+            }
+
+            Section("Permissions") {
+                permission("Microphone", Permissions.microphone == .granted, page: .microphone)
+                permission("Accessibility", Permissions.hasAccessibility, page: .accessibility)
+            }
+
+            if !damagedFiles.isEmpty {
+                Section {
+                    LabeledContent("Some dictionary entries or snippets couldn't be read") {
+                        Button("Show File") { actions.showFiles(damagedFiles) }
+                    }
+                } footer: {
+                    Text("Cadence kept the original file and uses every entry it could read.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+            }
+            if let problem { ProblemText(problem) }
+        }
+        .formStyle(.grouped)
+        .onChange(of: hotkey) { _, choice in
+            attempt { try actions.setHotkey(choice) }
+        }
+    }
+
+    private var keyHelp: String {
+        let help = "Hold to talk, or tap twice for hands-free. Esc cancels."
+        guard hotkey == .globe else { return help }
+        return help + " In System Settings, under Keyboard, set the Globe key to Do Nothing."
+    }
+
+    private var opensAtLogin: Binding<Bool> {
+        Binding {
+            login != .off
+        } set: { isOn in
+            do {
+                try LoginItem.set(isOn)
+                problem = nil
+            } catch {
+                problem = "macOS didn't accept the change. Move Cadence to the Applications folder and try again."
+            }
+            login = LoginItem.state
+        }
+    }
+
+    private func permission(
+        _ name: String, _ isGranted: Bool, page: Permissions.SettingsPage
+    ) -> some View {
+        LabeledContent(name) {
+            if isGranted {
+                Text("Allowed")
+            } else {
+                Button("Open System Settings") { Permissions.openSettings(page) }
+            }
+        }
+    }
+
+    private func attempt(_ change: () throws -> Void) {
+        do {
+            try change()
+            problem = nil
+        } catch {
+            problem = explain(error)
+        }
+    }
+}
+
+/// Why the last change was refused.
+struct ProblemText: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Label(text, systemImage: "exclamationmark.triangle.fill")
+            .font(.callout)
+            .symbolRenderingMode(.multicolor)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}

@@ -1,0 +1,174 @@
+import AppKit
+import CadenceCleanup
+import CadenceCore
+import CadenceMac
+import SwiftUI
+import Testing
+
+@testable import Cadence
+
+/// Draws every screen into a PNG so that the design can be looked at without a
+/// Mac. Runs only when `CADENCE_SCREENSHOTS` names a folder.
+@MainActor
+@Suite(.serialized, .enabled(if: screenshotFolder != nil))
+struct Screenshots {
+    @Test func pill() throws {
+        let messages: [(String, DictationState)] = [
+            ("inserted", .inserted), ("no-field", .savedToHistoryOnly(.insertionFailed(.noTextField))),
+            ("not-transcribed", .failed(.notTranscribed)),
+            ("cancelled", .savedToHistoryOnly(.cancelled)),
+        ]
+        for scheme in Appearance.allCases {
+            let model = PillModel()
+            for step in 0..<PillModel.barCount {
+                model.add(level: abs(sin(Float(step) * 0.9)) * (0.3 + 0.6 * abs(sin(Float(step) * 0.23))))
+            }
+            // Build servers have Reduce Motion and Reduce Transparency switched on.
+            let full = PillContent(model: model, reduceMotion: false, isOpaque: false)
+            try draw(full, "pill-1-listening", scheme)
+            try draw(PillView(model: model), "pill-1-listening-reduced", scheme)
+            model.isHandsFree = true
+            try draw(PillView(model: model), "pill-2-hands-free", scheme)
+            model.phase = .processing
+            try draw(PillView(model: model), "pill-3-processing", scheme)
+            for (name, state) in messages {
+                model.phase = .message(try #require(PillMessage(state, cancellation: nil)))
+                try draw(PillView(model: model), "pill-4-\(name)", scheme)
+            }
+        }
+    }
+
+    @Test func setup() throws {
+        var facts = SetupStep.Facts(
+            hasStarted: false, hasMicrophone: false, hasAccessibility: false, hasModel: false,
+            hasFinished: false)
+        try drawSetup("setup-1-welcome", facts)
+        facts.hasStarted = true
+        try drawSetup("setup-2-microphone", facts)
+        facts.hasMicrophone = true
+        try drawSetup("setup-3-accessibility", facts)
+        try drawSetup("setup-3-accessibility-waiting", facts) { $0.isWaitingForAccessibility = true }
+        facts.hasAccessibility = true
+        try drawSetup("setup-4-model", facts)
+        try drawSetup("setup-4-model-downloading", facts) { $0.download = .running(0.42) }
+        try drawSetup("setup-4-model-failed", facts) {
+            $0.download = .failed("The connection was interrupted. Cadence will continue where it stopped.")
+        }
+        facts.hasModel = true
+        try drawSetup("setup-5-try-it", facts) {
+            $0.practiceText = "Let's meet on Thursday at ten, and bring the drawings."
+        }
+    }
+
+    @Test func settingsAndHistory() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let vocabulary = VocabularyStore(directory: folder)
+        for scheme in Appearance.allCases {
+            try draw(DictionarySettings(store: vocabulary), "settings-dictionary-empty", scheme, 520, 420)
+        }
+        try vocabulary.setDictionary([
+            DictionaryEntry(written: "Siobhan", heardAs: ["shiv on", "chevonne"]),
+            DictionaryEntry(written: "PostgreSQL", heardAs: ["post gress"]),
+        ])
+        try vocabulary.setSnippets([
+            Snippet(trigger: "my address", expansion: "12 Harbour Road, Bergen")
+        ])
+        let actions = GeneralSettings.Actions(setHotkey: { _ in }, showFiles: { _ in })
+
+        let past = folder.appendingPathComponent("History")
+        try writeHistory(to: past)
+        let store = try HistoryStore(directory: past)
+        let history = HistoryModel(store: store, retry: { _ in throw CancellationError() })
+        await history.search("")
+
+        for scheme in Appearance.allCases {
+            try draw(
+                SettingsView(general: actions, vocabulary: vocabulary, initialHotkey: .rightOption),
+                "settings-general", scheme, 520, 420)
+            try draw(DictionarySettings(store: vocabulary), "settings-dictionary", scheme, 520, 420)
+            try draw(SnippetSettings(store: vocabulary), "settings-snippets", scheme, 520, 420)
+            try draw(HistoryView(model: history), "history", scheme, 560, 520)
+        }
+    }
+
+    // MARK: - Helpers
+
+    enum Appearance: String, CaseIterable {
+        case light, dark
+        var native: NSAppearance? { NSAppearance(named: self == .light ? .aqua : .darkAqua) }
+    }
+
+    private func drawSetup(
+        _ name: String, _ facts: SetupStep.Facts, prepare: (SetupModel) -> Void = { _ in }
+    ) throws {
+        for scheme in Appearance.allCases {
+            let model = SetupModel(
+                .init(
+                    facts: { facts }, microphone: { .notAsked }, markStarted: {},
+                    requestMicrophone: {}, requestAccessibility: {}, openSettings: { _ in },
+                    download: { _ in }, factsChanged: {}, finish: {}))
+            prepare(model)
+            try draw(SetupView(model: model, key: .rightOption), name, scheme, 520, 440)
+        }
+    }
+
+    private func draw(
+        _ view: some View, _ name: String, _ scheme: Appearance, _ width: CGFloat = 460,
+        _ height: CGFloat = 96
+    ) throws {
+        let folder = try #require(screenshotFolder)
+        let window = NSWindow(
+            contentRect: NSRect(x: 100, y: 100, width: width, height: height),
+            styleMask: height > 100 ? [.titled, .closable] : [.borderless], backing: .buffered,
+            defer: false)
+        window.isReleasedWhenClosed = false
+        window.appearance = scheme.native
+        window.contentView = NSHostingView(rootView: view)
+        window.makeKeyAndOrderFront(nil)
+        window.orderFrontRegardless()
+        RunLoop.main.run(until: Date() + 0.4)
+        defer { window.close() }
+
+        let file = folder.appendingPathComponent("\(name)-\(scheme.rawValue).png")
+        // The real screen shows glass and shadows, which drawing into memory
+        // does not. It needs a permission the build server may lack.
+        let capture = Process()
+        capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+        capture.arguments = ["-x", "-o", "-l", "\(window.windowNumber)", file.path]
+        try? capture.run()
+        capture.waitUntilExit()
+        if capture.terminationStatus == 0, FileManager.default.fileExists(atPath: file.path) { return }
+
+        let content = try #require(window.contentView)
+        let image = try #require(content.bitmapImageRepForCachingDisplay(in: content.bounds))
+        content.cacheDisplay(in: content.bounds, to: image)
+        try image.representation(using: .png, properties: [:])?.write(to: file)
+    }
+
+    private func writeHistory(to folder: URL) throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let samples: [(HistoryEntry.Outcome, String?, Double)] = [
+            (.inserted, "Let's meet on Thursday at ten, and bring the drawings.", 4.2),
+            (.saved, "Remind me to call the landlord about the heating before the weekend.", 6.1),
+            (.notTranscribed, nil, 11.8),
+            (.cancelled, nil, 2.4),
+            (.inserted, "The second draft reads much better. I would still cut the introduction, because it repeats what the summary already says and most people will skip it.", 12.3),
+        ]
+        for (index, sample) in samples.enumerated() {
+            var entry = HistoryEntry(
+                id: UUID(), date: Date() - Double(index) * 4_000, duration: sample.2,
+                outcome: sample.0)
+            entry.text = sample.1
+            let file = folder.appendingPathComponent(entry.id.uuidString)
+            try JSONEncoder().encode(entry).write(to: file.appendingPathExtension("json"))
+            if sample.1 == nil {
+                try Data(count: 1_044).write(to: file.appendingPathExtension("wav"))
+            }
+        }
+    }
+}
+
+private let screenshotFolder = ProcessInfo.processInfo.environment["CADENCE_SCREENSHOTS"]
+    .map { URL(fileURLWithPath: $0) }

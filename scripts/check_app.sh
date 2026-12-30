@@ -1,0 +1,40 @@
+#!/bin/bash
+# Starts Cadence.app and checks that it stays up, that it is light while idle and
+# that it quits properly. For build servers: it uses the real app folder, so it
+# refuses to run where Cadence has been used before.
+set -euo pipefail
+
+app="$1"
+screenshots="$2"
+data="$HOME/Library/Application Support/Cadence"
+[[ ! -e "$data" ]] || { echo "error: Cadence has been used on this Mac" >&2; exit 1; }
+
+open -n "$app"
+sleep 6
+pid="$(pgrep -x Cadence)" || { echo "error: Cadence is not running" >&2; exit 1; }
+screencapture -x "$screenshots/app-first-launch.png" || echo "No screenshot: not permitted here"
+
+sips -s format png "$app/Contents/Resources/Cadence.icns" --out "$screenshots/icon.png" >/dev/null
+
+echo "With the setup window open:"
+footprint "$pid" | grep -i 'phys_footprint:'
+
+# Without the window only the menu bar icon is left, which is how Cadence spends
+# nearly all of its time. See goal 4 in GOALS.md.
+if osascript -e 'tell application "System Events" to tell process "Cadence" to click button 1 of window 1' >/dev/null; then
+    sleep 3
+    echo "Idle:"
+    footprint "$pid" | grep -i 'phys_footprint:'
+    echo "CPU time now and 10 seconds later:"
+    ps -o cputime= -p "$pid"; sleep 10; ps -o cputime= -p "$pid"
+else
+    echo "Idle use not measured: this Mac does not let scripts close windows"
+fi
+
+osascript -e 'tell application id "io.github.koryei.cadence" to quit'
+for _ in $(seq 20); do
+    kill -0 "$pid" 2>/dev/null || { echo "Cadence started and quit properly"; exit 0; }
+    sleep 0.5
+done
+echo "error: Cadence did not quit" >&2
+exit 1

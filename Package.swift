@@ -16,3 +16,24 @@ let package = Package(
         .testTarget(name: "CadenceCoreTests", dependencies: ["CadenceCore"]),
     ]
 )
+
+// The Mac parts need Apple's frameworks. Their decisions are kept apart in
+// "Rules" folders without any framework, so Linux can build and test those too.
+#if os(macOS)
+    let macOnly: (sources: [String], tests: [String]) = ([], [])
+    package.products.append(.executable(name: "Cadence", targets: ["Cadence"]))
+    package.targets += [
+        .executableTarget(
+            name: "Cadence", dependencies: ["CadenceCleanup", "CadenceCore", "CadenceMac"]),
+        .testTarget(name: "CadenceTests", dependencies: ["Cadence"]),
+    ]
+#else
+    let macOnly = (sources: ["Audio", "Input", "Insertion", "Model", "System"], tests: ["Mac"])
+#endif
+
+package.targets += [
+    .target(
+        name: "CadenceMac", dependencies: ["CadenceCleanup", "CadenceCore"],
+        exclude: macOnly.sources),
+    .testTarget(name: "CadenceMacTests", dependencies: ["CadenceMac"], exclude: macOnly.tests),
+]
