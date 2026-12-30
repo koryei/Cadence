@@ -31,21 +31,13 @@ struct DesktopTests {
 
     /// Chromium is the reason for checking every insertion.
     @Test func textReachesChromeOnce() async throws {
-        let folder = try ScratchFolder()
         let page = """
             <title>empty</title><textarea autofocus
             oninput="document.title = 'got:' + this.value + ':end'"></textarea>
             """
-        try folder.write(page, to: "page.html")
-        let app = try open(
-            "com.google.Chrome", [folder.file("page.html").path],
-            options: [
-                "--no-first-run", "--no-default-browser-check", "--use-mock-keychain",
-                "--user-data-dir=\(folder.file("profile").path)",
-            ])
-        defer { app.forceTerminate() }
+        let (app, folder) = try openInChrome(page)
+        defer { withExtendedLifetime(folder) { _ = app.forceTerminate() } }
         putOnClipboard("the user's own text")
-        pause(3)
 
         let inserter = CursorInserter()
         for expected in ["One.", "One.One."] {
@@ -58,15 +50,12 @@ struct DesktopTests {
     }
 
     @Test func passwordFieldsStayEmpty() async throws {
-        let folder = try ScratchFolder()
         let page = """
             <title>empty</title><input type=password autofocus
             oninput="document.title = 'got something'">
             """
-        try folder.write(page, to: "page.html")
-        let app = try open("com.apple.Safari", [folder.file("page.html").path])
-        defer { app.forceTerminate() }
-        pause(3)
+        let (app, folder) = try openInChrome(page)
+        defer { withExtendedLifetime(folder) { _ = app.forceTerminate() } }
         noteFocus()
         let result = await insert("secret", with: CursorInserter())
         pause(1)
@@ -119,11 +108,34 @@ struct DesktopTests {
         try press(escape, isDown: false, flags: nil)
         try press(61, isDown: true, flags: 0x8_0040)
         monitor.watchesTyping = true
+        let tap = try listenDirectly()
+        defer { CFMachPortInvalidate(tap) }
         handleEvents(for: 0.3)
+        let letter: CGKeyCode = 0
+        for key in [letter, escape] {
+            try press(key, isDown: true, flags: nil)
+            try press(key, isDown: false, flags: nil)
+        }
+        try press(61, isDown: false, flags: 0)
         try press(escape, isDown: true, flags: nil)
         try press(escape, isDown: false, flags: nil)
-        try press(61, isDown: false, flags: 0)
-        #expect(events == [.down, .escape, .up])
+        note("a direct listener saw keys \(directlySeenKeys)")
+        #expect(events == [.down, .otherKey, .escape, .up, .escape])
+    }
+
+    /// For comparison: another way to listen, without NSEvent.
+    private func listenDirectly() throws -> CFMachPort {
+        let tap = try #require(
+            CGEvent.tapCreate(
+                tap: .cgSessionEventTap, place: .headInsertEventTap, options: .listenOnly,
+                eventsOfInterest: 1 << CGEventType.keyDown.rawValue,
+                callback: { _, _, event, _ in
+                    directlySeenKeys.append(event.getIntegerValueField(.keyboardEventKeycode))
+                    return Unmanaged.passUnretained(event)
+                }, userInfo: nil))
+        CFRunLoopAddSource(
+            CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(nil, tap, 0), .commonModes)
+        return tap
     }
 
     // MARK: - Helpers
@@ -152,6 +164,20 @@ struct DesktopTests {
         return result
     }
 
+    /// The folder holds the page and has to outlive the app.
+    private func openInChrome(_ page: String) throws -> (NSRunningApplication, ScratchFolder) {
+        let folder = try ScratchFolder()
+        try folder.write(page, to: "page.html")
+        let app = try open(
+            "com.google.Chrome", [folder.file("page.html").path],
+            options: [
+                "--no-first-run", "--no-default-browser-check", "--use-mock-keychain",
+                "--user-data-dir=\(folder.file("profile").path)",
+            ])
+        pause(3)
+        return (app, folder)
+    }
+
     private func open(
         _ bundle: String, _ files: [String], options: [String] = []
     ) throws -> NSRunningApplication {
@@ -172,7 +198,8 @@ struct DesktopTests {
         note("opening \(bundle)")
         // Not waiting for it: if macOS asks a question, nobody would answer.
         try process.run()
-        for _ in 0..<40 {
+        // The first start of an app on a fresh Mac is slow.
+        for _ in 0..<80 {
             pause(0.25)
             if let front = NSWorkspace.shared.frontmostApplication, front.bundleIdentifier == bundle {
                 pause(1.5)
@@ -234,3 +261,6 @@ struct DesktopTests {
         return value
     }
 }
+
+/// Written by the listener on the main thread only.
+private nonisolated(unsafe) var directlySeenKeys: [Int64] = []
