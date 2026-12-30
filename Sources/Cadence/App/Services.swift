@@ -133,7 +133,8 @@ final class Services {
         AppWindow(
             title: "History", size: NSSize(width: 560, height: 520), isResizable: true
         ) { [unowned self] in
-            HistoryView(model: HistoryModel(store: history, retry: { [session] in try await session.retry($0) }))
+            HistoryView(
+                model: HistoryModel(store: history) { [session] in try await session.retry($0) })
         }
     }
 
