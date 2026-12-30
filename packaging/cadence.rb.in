@@ -1,0 +1,27 @@
+cask "cadence" do
+  version "@VERSION@"
+  sha256 "@SHA256@"
+
+  url "https://github.com/koryei/Cadence/releases/download/v#{version}/Cadence-#{version}.dmg"
+  name "Cadence"
+  desc "Private push-to-talk dictation that runs entirely on your Mac"
+  homepage "https://github.com/koryei/Cadence"
+
+  depends_on arch: :arm64
+  depends_on macos: ">= :sequoia"
+
+  app "Cadence.app"
+
+  uninstall quit: "io.github.koryei.cadence"
+
+  # Includes the dictation history and the speech model.
+  zap trash: [
+    "~/Library/Application Support/Cadence",
+    "~/Library/Preferences/io.github.koryei.cadence.plist",
+  ]
+
+  caveats <<~EOS
+    macOS blocks Cadence the first time, because it is not registered with Apple.
+    Open it once, then choose System Settings > Privacy & Security > Open Anyway.
+  EOS
+end
