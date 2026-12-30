@@ -8,6 +8,9 @@ let package = Package(
     products: [
         .library(name: "CadenceCleanup", targets: ["CadenceCleanup"]),
         .library(name: "CadenceCore", targets: ["CadenceCore"]),
+        // Names and brands, fixed after transcription by sound and by context.
+        // Nothing depends on it yet: the app does not call it. See its README.
+        .library(name: "CadenceRespell", targets: ["CadenceRespell"]),
         .library(name: "CadenceMac", targets: ["CadenceMac"]),
     ],
     targets: [
@@ -15,6 +18,8 @@ let package = Package(
         .testTarget(name: "CadenceCleanupTests", dependencies: ["CadenceCleanup"]),
         .target(name: "CadenceCore"),
         .testTarget(name: "CadenceCoreTests", dependencies: ["CadenceCore"]),
+        .target(name: "CadenceRespell"),
+        .testTarget(name: "CadenceRespellTests", dependencies: ["CadenceRespell"]),
     ]
 )
 
