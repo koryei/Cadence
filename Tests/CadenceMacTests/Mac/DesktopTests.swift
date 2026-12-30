@@ -57,6 +57,10 @@ struct DesktopTests {
         let (app, folder) = try openInChrome(page)
         defer { withExtendedLifetime(folder) { _ = app.forceTerminate() } }
         noteFocus()
+        let terms = try await screenTerms()
+        // The names of apps show that the reader did run.
+        #expect(!terms.isEmpty)
+        #expect(terms.allSatisfy { $0.source == .application })
         let result = await insert("secret", with: CursorInserter())
         pause(1)
         note("title: \(windowTitle(of: app) ?? "none")")
@@ -69,6 +73,10 @@ struct DesktopTests {
         try folder.write("Siobhan knows. ", to: "Koryei.txt")
         let app = try open("com.apple.TextEdit", [folder.file("Koryei.txt").path])
         defer { app.forceTerminate() }
+
+        let found = try await screenTerms()
+        note("screen terms: \(found.filter { $0.source != .application }.map(\.spelling))")
+        #expect(found.contains { $0.spelling == "Koryei" && $0.source == .documentPath })
 
         var learned: [Correction] = []
         let watcher = CorrectionWatcher { learned.append($0) }
@@ -172,6 +180,13 @@ struct DesktopTests {
         let result = await inserter.insert(text)
         note("insert took \(ContinuousClock.now - started): \(result)")
         return result
+    }
+
+    /// Waits without blocking the main thread, which the reader needs at first.
+    private func screenTerms() async throws -> [ScreenTerm] {
+        let terms = ScreenReader().begin()
+        try await Task.sleep(for: .seconds(1))
+        return terms.finish()
     }
 
     /// The folder holds the page and has to outlive the app.

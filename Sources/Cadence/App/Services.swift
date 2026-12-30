@@ -17,6 +17,9 @@ final class Services {
     private let monitor: HotkeyMonitor
     private let controller: DictationController
     private let updater: Updater
+    /// Matches words on the screen to words that sound like them. While there is
+    /// none, the screen is never read. CadenceRespell plugs in here.
+    private static let termMatcher: (any TermMatcher)? = nil
     private var statusMenu: StatusMenu?
     private var observers: [Any] = []
     private var hadAccessibility = false
@@ -38,13 +41,19 @@ final class Services {
                 try? vocabulary.learn(correction)
             })
 
-        session = DictationSession(
-            .init(
-                microphone: microphone, inserter: inserter, history: history, clock: clock,
-                startEngine: {
-                    try EngineProcess(executable: engine, model: model.url, clock: clock)
-                },
-                cleanUp: vocabulary.clean))
+        var parts = DictationSession.Dependencies(
+            microphone: microphone, inserter: inserter, history: history, clock: clock,
+            startEngine: {
+                try EngineProcess(executable: engine, model: model.url, clock: clock)
+            },
+            cleanUp: vocabulary.clean)
+        if let matcher = Self.termMatcher {
+            let screen = ScreenReader()
+            parts.beginCleanUp = {
+                matcher.cleanUp(using: screen.begin(), then: vocabulary.clean)
+            }
+        }
+        session = DictationSession(parts)
         monitor = HotkeyMonitor(choice: settings.current.hotkey)
         let controller = DictationController(session: session, monitor: monitor, pill: Pill())
         self.controller = controller
