@@ -1,0 +1,88 @@
+#!/bin/bash
+# Builds Cadence.app from the Swift package. Needs a Mac with Apple silicon and
+# Apple's Xcode or its command line tools. Installs nothing.
+set -euo pipefail
+
+usage() {
+    cat <<'TEXT'
+Usage: scripts/build_app.sh (--engine PATH | --without-engine) [options]
+
+  --engine PATH      the speech engine, as built by engine/build.sh
+  --without-engine   build an app that cannot transcribe, for automated checks
+  --sign IDENTITY    certificate to sign with (default: "-", for this Mac only)
+  --version VERSION  version number (default: 0.0.0)
+  --output FOLDER    where to put Cadence.app (default: build)
+TEXT
+}
+
+fail() { echo "error: $*" >&2; exit 1; }
+
+engine="" without_engine=false identity="-" version="0.0.0" output="build"
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --without-engine) without_engine=true; shift; continue ;;
+        -h | --help) usage; exit ;;
+        --engine | --sign | --version | --output)
+            [[ $# -ge 2 && -n "$2" ]] || fail "$1 needs a value" ;;
+        *) usage >&2; fail "unknown option $1" ;;
+    esac
+    case "$1" in
+        --engine) engine="$2" ;;
+        --sign) identity="$2" ;;
+        --version) version="$2" ;;
+        --output) output="$2" ;;
+    esac
+    shift 2
+done
+
+[[ "$(uname -s)" == Darwin ]] || fail "this only works on a Mac"
+[[ "$version" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]] || fail "the version must look like 1.2.3"
+if $without_engine; then
+    [[ -z "$engine" ]] || fail "choose either --engine or --without-engine"
+else
+    [[ -n "$engine" ]] || { usage >&2; fail "say where the engine is, or use --without-engine"; }
+    [[ -f "$engine" && -x "$engine" ]] || fail "there is no program at $engine"
+    # An engine for another kind of processor would only fail once someone dictates.
+    lipo -archs "$engine" | grep -qw arm64 || fail "the engine is not built for Apple silicon"
+    engine="$(cd "$(dirname "$engine")" && pwd)/$(basename "$engine")"
+fi
+mkdir -p "$output"
+output="$(cd "$output" && pwd)"
+cd "$(dirname "$0")/.."
+
+swift build -c release --arch arm64 --product Cadence
+binary="$(swift build -c release --arch arm64 --show-bin-path)/Cadence"
+
+# Assemble elsewhere, so that a failure never leaves half an app behind.
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+app="$work/Cadence.app"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$app/Contents/Helpers"
+cp "$binary" "$app/Contents/MacOS/Cadence"
+strip -x "$app/Contents/MacOS/Cadence"
+cp packaging/Info.plist "$app/Contents/Info.plist"
+plutil -replace CFBundleShortVersionString -string "$version" "$app/Contents/Info.plist"
+plutil -replace CFBundleVersion -string "$version" "$app/Contents/Info.plist"
+cp -R packaging/licences "$app/Contents/Resources/Licences"
+swift scripts/draw_icon.swift "$work/Cadence.iconset"
+iconutil --convert icns --output "$app/Contents/Resources/Cadence.icns" "$work/Cadence.iconset"
+
+# The hardened runtime stops other programs from loading code into Cadence and
+# borrowing its Accessibility permission. Inner parts must be signed first.
+if ! $without_engine; then
+    cp "$engine" "$app/Contents/Helpers/whisper_blood"
+    codesign --force --sign "$identity" --options runtime "$app/Contents/Helpers/whisper_blood"
+fi
+codesign --force --sign "$identity" --options runtime \
+    --entitlements packaging/Cadence.entitlements "$app"
+codesign --verify --strict --deep "$app"
+
+# Only ever replaces an app that this script built.
+target="$output/Cadence.app"
+if [[ -e "$target" ]]; then
+    found="$(plutil -extract CFBundleIdentifier raw "$target/Contents/Info.plist" 2>/dev/null || true)"
+    [[ "$found" == io.github.koryei.cadence ]] || fail "$target exists and is not Cadence"
+    rm -rf "$target"
+fi
+mv "$app" "$target"
+echo "Built $target"
