@@ -254,15 +254,14 @@ The sequence is gated, not scheduled:
 6. Polished mode.
 7. Languages and other platforms, only after the rest is proven.
 
-### Open questions for the owner
+### What the owner decided (2026-12-30)
 
-- **Languages.** English-only stays a defensible way to win on speed and weight, but it
-  cannot win "every rival" outright. Which languages matter, and do they belong in 2.0
-  or after it?
-- **Platforms.** Mac only, or Windows and iPhone in 2.0? Each one splits the effort on
-  the formatting work that decides Zero Edit Rate.
-- **Rival comparison.** Does the owner accept renting a separate Mac for a day, or is
-  published bench data enough for 2.0's claims?
-- **Accuracy budget.** Staying on `base.en` keeps the speed and memory crowns. 2.0 can
-  win Zero Edit Rate on formatting alone, or spend memory for a bigger model. Which
-  trade is allowed?
+- **Languages:** English only for 2.0. Multilingual waits until after it ships, to
+  protect the latency and memory targets.
+- **Platforms:** macOS on Apple silicon only. Windows and iOS are out of scope for 2.0.
+- **Rival numbers:** build the harness first. Run it later on bare metal, a rented M4
+  mini or the owner's M5 overnight, and disclose the region and network with every
+  number. Vendor marketing figures are not accepted as evidence.
+- **Accuracy:** win Zero Edit Rate with formatting, numbers and casing, self-corrections,
+  the personal dictionary and voice commands, while staying under 200 MB peak. No
+  bigger model.
