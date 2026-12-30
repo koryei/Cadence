@@ -60,7 +60,7 @@ Details worth knowing:
 
 - **The text cannot change.** The kernels, their order and the numbers they compute are
   the same. The only difference is who writes the next step's inputs: the CPU before, the
-  GPU now.
+  GPU now. `engine/test_decoder_kernels.py` checks that the two agree, bit for bit.
 - **A window ends with one step too many.** The next step is queued before the current
   one is read, so at the end token a step has already been handed over. It costs about
   2 ms of GPU time after the answer is written, and is part of no timing the engine
@@ -100,6 +100,22 @@ recordings of speech (WAV, 16-bit, mono, 16 kHz):
 ```sh
 python3 engine/test_session.py build/engine/whisper_blood MODEL.bin FIRST.wav SECOND.wav
 ```
+
+A second test needs no Mac, no model and no GPU. It takes the decoder's kernels out of
+the patched source, compiles them as C++, and runs every GPU thread of them on the CPU.
+Then it decodes made-up windows twice and compares them: the tokens, their
+probabilities, `no_speech`, and the inputs of every step.
+
+```sh
+engine/build.sh --check --blood /path/to/blood
+python3 engine/test_decoder_kernels.py
+```
+
+This catches a mistake in the rules for what may follow a token, which is the part of
+`patches/0002-queue-next-step.patch` that could change text. Six wrong versions of those
+rules were tried against it. Five made it stop and name the window and step. The sixth
+cannot be reached, because the engine stops at the end token. It says nothing about
+speed, or about how Metal compiles and schedules a kernel.
 
 ## Measure it
 
