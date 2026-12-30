@@ -211,6 +211,10 @@ extension Fragment {
         // of a sentence. A date or a count has more than one digit.
         if stem.allSatisfy(\.isNumber), stem.count < 2 { return false }
         if last == "." {
+            // "a.m." and "S.A.T." end in a full stop wherever they stand.
+            if stem.contains("."), stem.split(separator: ".").allSatisfy({ $0.count == 1 }) {
+                return stem.contains(where: \.isNumber)
+            }
             let word = stem.asciiLowercase
             if stem.count == 1 || FormatterVocabulary.abbreviations.contains(word) { return false }
         }

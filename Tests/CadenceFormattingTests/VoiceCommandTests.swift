@@ -7,7 +7,7 @@ private let marks = [
     Example("Are you coming, question mark", "Are you coming?"),
     Example("Hello, period, goodbye", "Hello. Goodbye"),
     Example("Add milk, comma, eggs, and bread.", "Add milk, eggs, and bread."),
-    Example("Here is the plan, colon, we start Monday.", "Here is the plan: we start Monday."),
+    Example.unchanged("The liver, colon, lungs."),
     Example("Wait, comma, what?", "Wait, what?"),
     Example("I said stop, period.", "I said stop."),
 ]

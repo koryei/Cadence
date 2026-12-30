@@ -65,9 +65,16 @@ enum FormatterVocabulary {
         "won't", "wouldn't", "shouldn't",
     ]
 
-    /// Words that are often repeated on purpose, so collapsing them would take
-    /// away emphasis the person meant. "I had had enough", "no, no, thank you".
-    static let deliberateRepeats: Set<String> = [
-        "had", "that", "very", "bye", "night", "so", "no", "oh", "yes", "well",
+    /// Words that can come right after "May third" when it is a date.
+    static let followsADate: Set<String> = [
+        "at", "is", "was", "works", "would", "will", "for", "through", "to", "and", "or",
+        "from", "in", "on",
+    ]
+
+    /// Small words that people trip over. Leaves out the ones that can rightly
+    /// stand twice in a row: "had had", "that that", "what it is is", "log in in".
+    static let stutters: Set<String> = [
+        "the", "a", "an", "i", "i'm", "we", "you", "he", "she", "they", "it's", "my",
+        "your", "our", "their", "this", "to", "of", "for", "with", "if", "but",
     ]
 }

@@ -4,21 +4,17 @@
 /// the cue were withdrawn, the words after it replace them, and the cue itself
 /// never reaches the page.
 ///
-/// The judgement is how much of what came before to withdraw. Three cases cover
-/// what people actually say, and each one is bounded on purpose:
+/// Taking away the wrong words is the worst thing this module could do, and
+/// "wait", "no" and "sorry" are ordinary words: "there's no wait at the desk".
+/// So a correction is only applied when both of these are true:
 ///
-/// - A number phrase just before the cue is withdrawn whole, because "seven
-///   thousand" is one idea, and replacing only "thousand" would leave
-///   "seven 4,000".
-/// - A replacement that begins with "the", "a", "my" and the like is restating
-///   a whole noun phrase, so the phrase it restates is withdrawn: "the red car,
-///   wait no, the blue car". If no such phrase is in front of the cue, nothing
-///   is touched.
-/// - Anything else withdraws the single word before the cue, which is what
-///   "send it to Bob, wait no, Alice" and "Tuesday, wait no, Wednesday" need.
+/// - A pause was written down in front of the cue.
+/// - What follows clearly takes the place of what came before: a number for a
+///   number, a name for a name, or a phrase that starts over with the same word,
+///   as in "the red car, wait no, the blue car".
 ///
-/// A withdrawal never crosses the end of a sentence, so a cue can never swallow
-/// the sentence before it.
+/// Otherwise every word stays, the cue included, so that the person can see what
+/// they said and decide. Nothing is withdrawn across the end of a sentence.
 enum SelfCorrection {
     static func apply(to fragments: inout [Fragment]) {
         let unchanged = fragments
@@ -29,12 +25,12 @@ enum SelfCorrection {
                 continue
             }
             let cueEnd = index + cue.words.count
-            guard let span = withdrawal(before: index, after: cueEnd, in: fragments) else {
+            guard let start = withdrawalStart(before: index, after: cueEnd, in: fragments) else {
                 index = cueEnd
                 continue
             }
             let spacing = fragments[index].spacing
-            index = remove(span.lowerBound..<cueEnd, replacingWith: spacing, in: &fragments)
+            index = remove(start..<cueEnd, replacingWith: spacing, in: &fragments)
         }
         // Withdrawing everything would throw the dictation away, and keeping
         // words we cannot place on the page beats losing them.
@@ -70,7 +66,8 @@ enum SelfCorrection {
     /// themselves. "wait", "no" and "I mean" on their own are left out: they
     /// are ordinary words far more often than they are a correction.
     private static let cues: [Cue] = [
-        Cue(["wait", "no"]),
+        // "Wait no longer" and "wait, no one told me" are not corrections.
+        Cue(["wait", "no"], cancelsWhenFollowedBy: ["one", "matter", "more", "longer"]),
         Cue(["no", "wait"]),
         Cue(["scratch", "that"], needsMarkAfter: true),
         // "I'm sorry I meant to call" is an apology with an infinitive in it.
@@ -85,6 +82,7 @@ enum SelfCorrection {
         for cue in cues {
             let end = index + cue.words.count
             guard end <= fragments.count,
+                index > 0, !fragments[index - 1].mark.isEmpty || fragments[index - 1].isDash,
                 cue.words.enumerated().allSatisfy({ offset, word in
                     fragments[index + offset].key == word
                 })
@@ -111,58 +109,103 @@ enum SelfCorrection {
 
     // MARK: - How much to withdraw
 
-    private static func withdrawal(
-        before cueStart: Int, after cueEnd: Int, in fragments: [Fragment]
-    ) -> Range<Int>? {
-        // A cue that starts a line, the whole dictation, or a sentence whose
-        // only word is a spoken mark has nothing in front of it to withdraw.
-        guard cueStart > 0, fragments[cueStart].spacing == .space,
-            fragments[cueStart - 1].hasLetterOrNumber
-        else {
-            return cueStart..<cueEnd
-        }
-        // With no word after it, the cue is dropped and the words before it
-        // stay: there is nothing to put in their place. A mark on its own is
-        // not a word.
-        var after = cueEnd
-        while after < fragments.count, fragments[after].stem.isEmpty { after += 1 }
-        guard after < fragments.count else { return cueStart..<cueEnd }
+    /// The most words a phrase that starts over can take back.
+    private static let longestRestart = 5
 
-        let start: Int
-        if let numberStart = SpokenNumbers.figureEnding(before: cueStart, in: fragments) {
-            start = numberStart
-        } else if FormatterVocabulary.isDeterminer(fragments[cueEnd].key) {
-            guard let determiner = determinerStart(before: cueStart, in: fragments) else {
-                return nil
-            }
-            start = determiner
-        } else {
-            start = cueStart - 1
+    /// Where the withdrawn words begin, or nil when it is not clear what the
+    /// correction replaces.
+    private static func withdrawalStart(
+        before cueStart: Int, after cueEnd: Int, in fragments: [Fragment]
+    ) -> Int? {
+        guard cueEnd < fragments.count, fragments[cueEnd].spacing == .space,
+            fragments[cueStart].spacing == .space
+        else { return nil }
+        let first = sentenceStart(before: cueStart, in: fragments)
+        guard first < cueStart else { return nil }
+
+        // Numbers first: "four thousand three hundred, wait no, three thousand"
+        // is a new number, not a phrase that starts over at "three".
+        if isNumber(fragments[cueEnd]) {
+            return numberStart(before: cueStart, from: first, replacement: cueEnd, in: fragments)
         }
-        return max(start, sentenceStart(before: cueStart, in: fragments))..<cueEnd
+        return restart(before: cueStart, from: first, replacement: cueEnd, in: fragments)
+            ?? nameStart(before: cueStart, from: first, replacement: cueEnd, in: fragments)
     }
 
-    /// The last place a withdrawal may reach back to: the start of the sentence
-    /// the cue sits in.
+    /// The first word of the sentence, or of the part after the last pause, that
+    /// a withdrawal may reach back to.
     private static func sentenceStart(before cueStart: Int, in fragments: [Fragment]) -> Int {
         var index = cueStart - 1
-        while index > 0 {
-            if fragments[index].endsSentence { return index + 1 }
-            if fragments[index].spacing != .space { return index }
+        guard !fragments[index].endsSentence else { return cueStart }
+        while index > 0, fragments[index].spacing == .space, fragments[index - 1].mark.isEmpty,
+            !fragments[index - 1].isDash
+        {
             index -= 1
         }
-        return fragments[0].endsSentence ? 1 : 0
+        return index
     }
 
-    private static func determinerStart(before cueStart: Int, in fragments: [Fragment]) -> Int? {
-        var index = cueStart - 1
-        while index >= 0 {
-            if FormatterVocabulary.isDeterminer(fragments[index].key) { return index }
-            if fragments[index].endsSentence { return nil }
-            if fragments[index].spacing != .space { return nil }
-            index -= 1
+    private static func isNumber(_ fragment: Fragment) -> Bool {
+        fragment.isNumberWord || fragment.isFigure
+    }
+
+    /// "fifteen dollars, wait no, fifty dollars". The unit belongs to the number,
+    /// so it is only withdrawn when the new number brings one too.
+    private static func numberStart(
+        before cueStart: Int, from first: Int, replacement: Int, in fragments: [Fragment]
+    ) -> Int? {
+        var end = cueStart
+        if SpokenNumbers.isUnitWord(fragments[end - 1]) {
+            let rest = fragments[replacement...].drop { isNumber($0) && $0.mark.isEmpty }
+            guard let unit = rest.first, SpokenNumbers.isUnitWord(unit) else { return nil }
+            end -= 1
         }
-        return nil
+        var start = end
+        while start > first, isNumber(fragments[start - 1]) { start -= 1 }
+        // "the red one, wait no, two of them": "one" is not a number there.
+        guard start < end, !(end - start == 1 && fragments[start].key == "one") else { return nil }
+        return start
+    }
+
+    /// "at the front, wait no, at the back" starts over at "at".
+    private static func restart(
+        before cueStart: Int, from first: Int, replacement: Int, in fragments: [Fragment]
+    ) -> Int? {
+        let key = fragments[replacement].key
+        guard !["and", "or", "but", "so"].contains(key),
+            let start = (first..<cueStart).last(where: { fragments[$0].key == key }),
+            cueStart - start <= longestRestart
+        else { return nil }
+        guard FormatterVocabulary.isDeterminer(key) else { return start }
+
+        // "The" is everywhere. In "the man in the red car, wait no, the woman" it
+        // is not clear what the woman replaces, so the two phrases must match.
+        var end = replacement
+        while end + 1 < fragments.count, fragments[end].mark.isEmpty,
+            fragments[end + 1].spacing == .space
+        {
+            end += 1
+        }
+        let isSameLength = end - replacement == cueStart - 1 - start
+        return isSameLength || fragments[end].key == fragments[cueStart - 1].key ? start : nil
+    }
+
+    /// "to Bob Smith, wait no, Alice" withdraws the whole name.
+    private static func nameStart(
+        before cueStart: Int, from first: Int, replacement: Int, in fragments: [Fragment]
+    ) -> Int? {
+        func isName(_ index: Int) -> Bool {
+            let fragment = fragments[index]
+            return fragment.isPlainWord && fragment.stem.first?.isUppercase == true
+                && fragment.key != "i" && !fragment.key.hasPrefix("i'")
+        }
+        guard isName(replacement) else { return nil }
+        var start = cueStart
+        while start > first, isName(start - 1) { start -= 1 }
+        guard start < cueStart else { return nil }
+        // The first word has a capital anyway: "Ask Bob" is not a name.
+        if start == first, cueStart - start > 1 { return nil }
+        return start
     }
 
     // MARK: - Making the change

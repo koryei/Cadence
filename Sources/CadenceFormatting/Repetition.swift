@@ -4,7 +4,11 @@
 /// copy. A repeat is only ever collapsed when the two copies sit next to each
 /// other inside one sentence, so "It works. It works." and "no, no, thank you"
 /// keep both, and a repeated number keeps both too: "twenty twenty" is a year,
-/// not a stutter.
+/// not a stutter, and "5 5 5" is part of a phone number.
+///
+/// People also repeat words on purpose: "New York, New York", "over and over and
+/// over", "I know, I know". So only small words that carry no meaning of their
+/// own count as a stutter, or a phrase that begins with one and then goes on.
 enum Repetition {
     /// The longest repeat that is treated as a stutter. A whole clause said
     /// twice is usually a person insisting, not a slip.
@@ -39,8 +43,15 @@ enum Repetition {
                 zip(first, second).allSatisfy({ $0.key == $1.key })
             else { continue }
 
-            if length == 1, FormatterVocabulary.deliberateRepeats.contains(fragments[index].key) {
-                continue
+            guard !second.contains(where: { $0.key.contains(where: \.isNumber) }) else { continue }
+            let key = fragments[index].key
+            if length == 1 {
+                guard FormatterVocabulary.stutters.contains(key) else { continue }
+            } else {
+                guard FormatterVocabulary.stutters.contains(key)
+                    || FormatterVocabulary.questionOpenings.contains(key),
+                    index + length < fragments.count, second.last?.mark.isEmpty == true
+                else { continue }
             }
             return length
         }

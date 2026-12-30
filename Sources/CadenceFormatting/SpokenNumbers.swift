@@ -21,6 +21,12 @@
 ///   digit by digit, as in "ten oh five", where "10 oh five" would be half a
 ///   conversion.
 ///
+/// - A number that is only half of an expression keeps its words when the other
+///   half would: "nine to twelve weeks", "twenty five and a half miles".
+/// - "a hundred" and "a million" are figures of speech, as in "thanks a million",
+///   unless a unit such as "dollars" follows.
+/// - A sentence does not begin with a figure: "Twenty people came".
+///
 /// Money, percentages, dates and times are decided elsewhere and are always
 /// written as figures, because there a numeral is what everyone expects.
 enum SpokenNumbers {
@@ -47,23 +53,28 @@ enum SpokenNumbers {
             guard !touchesAnotherNumber(from: index, to: end, in: fragments),
                 !isDecimal(from: index, to: end, in: fragments),
                 !leadsIntoAnOrdinal(at: end, in: fragments),
-                !isReadOutDigitByDigit(from: index, to: end, in: fragments)
+                !isReadOutDigitByDigit(from: index, to: end, in: fragments),
+                !leadsIntoAFraction(at: end, in: fragments),
+                !isHalfOfARange(from: index, to: end, in: fragments)
             else {
                 index = end
                 continue
             }
 
             if let amount = writtenAmount(run.value, after: end, in: fragments) {
-                replace(index..<amount.consumed, with: [amount.text], in: &fragments)
-                index += 1
+                replace(index..<amount.consumed, with: amount.pieces, in: &fragments)
+                index += amount.pieces.count
                 continue
             }
-            guard run.value >= smallestNumeral else {
+            guard run.value >= smallestNumeral, key != "a", key != "an",
+                !opensALongerSentence(from: index, to: end, in: fragments)
+            else {
                 index = end
                 continue
             }
-            replace(index..<end, with: [render(run.value)], in: &fragments)
-            index += 1
+            let pieces = render(run.value)
+            replace(index..<end, with: pieces, in: &fragments)
+            index += pieces.count
         }
     }
 
@@ -144,17 +155,19 @@ enum SpokenNumbers {
         var pendingArticle = false
         /// The last word was a scale, so "and" may follow it.
         var lastWasScale = false
-        /// The value of the last scale word, so that "hundred thousand" reads
-        /// as one number and "thousand hundred" does not.
-        var lastScale = 0
+        /// The last "thousand", "million" or "billion". The next one has to be
+        /// smaller: "five thousand fifty thousand" is two numbers, not 55,000.
+        var lastLargeScale = Int.max
         var lastWasTens = false
         /// The last word was the "and" of "one hundred and five".
         var afterConjunction = false
 
         /// "five hundred" and "a hundred" are numbers; a bare "hundred" is not,
-        /// and neither is "thousand thousand".
+        /// and neither is "one hundred two hundred".
         func acceptsScale(_ scale: Int) -> Bool {
-            length > 0 && scale > lastScale
+            if pendingArticle { return true }
+            if scale == 100 { return (1...99).contains(underThousand) }
+            return underThousand > 0 && scale < lastLargeScale
         }
 
         func accepts(_ value: Int) -> Bool {
@@ -172,7 +185,6 @@ enum SpokenNumbers {
             pendingArticle = false
             afterConjunction = false
             lastWasScale = false
-            lastScale = 0
             lastWasTens = value >= 20 && value % 10 == 0
         }
 
@@ -182,13 +194,13 @@ enum SpokenNumbers {
             } else {
                 total += max(underThousand, 1) * scale
                 underThousand = 0
+                lastLargeScale = scale
             }
             hasValue = true
             pendingArticle = false
             afterConjunction = false
             lastWasTens = false
             lastWasScale = true
-            lastScale = scale
         }
     }
 
@@ -202,51 +214,44 @@ enum SpokenNumbers {
         return false
     }
 
-    /// The start of a number that ends at `end`, or nil when no number does.
-    /// Used to withdraw "seven thousand" whole when someone corrects it.
-    static func phraseEnding(at end: Int, in fragments: [Fragment]) -> Int? {
-        guard end >= 0, end < fragments.count else { return nil }
-        for start in max(0, end - 5)...end {
-            if let run = read(from: start, in: fragments), start + run.length == end + 1 {
-                return start
-            }
-        }
-        return nil
+    static func isUnitWord(_ fragment: Fragment) -> Bool {
+        ["percent", "am", "pm", "a.m", "p.m"].contains(fragment.key)
+            || currencySymbols[fragment.key] != nil
     }
 
-    /// The start of a figure that ends just before `cueStart`, such as "fifteen"
-    /// in "fifteen dollars, wait no". The unit word is part of the figure, so
-    /// the whole "fifteen dollars" is withdrawn and not just "dollars".
-    ///
-    /// Only figures count. "the red one" ends on a number word, but "one" here
-    /// is a pronoun, and withdrawing it would leave "the red the blue one".
-    static func figureEnding(before cueStart: Int, in fragments: [Fragment]) -> Int? {
-        let last = cueStart - 1
-        guard last >= 0, last < fragments.count else { return nil }
-        if let start = phraseEnding(at: last, in: fragments), isFigure(start, endingAt: last + 1, in: fragments) {
-            return start
-        }
-        guard last > 0, isUnitWord(fragments[last]),
-            let start = phraseEnding(at: last - 1, in: fragments)
-        else { return nil }
-        return start
+    /// "twenty five and a half": the half stays in words, so the rest does too.
+    private static func leadsIntoAFraction(at end: Int, in fragments: [Fragment]) -> Bool {
+        end + 2 < fragments.count && fragments[end].key == "and"
+            && ["a", "one"].contains(fragments[end + 1].key)
+            && ["half", "quarter", "third"].contains(fragments[end + 2].key)
     }
 
-    /// Whether a number that was said in words would have been written as a
-    /// figure, which is the only reason to withdraw it whole.
-    private static func isFigure(
-        _ start: Int, endingAt end: Int, in fragments: [Fragment]
+    /// Whether this is one side of "nine to twelve" or "ten or twenty dollars",
+    /// where the two sides would not be written alike.
+    private static func isHalfOfARange(
+        from index: Int, to end: Int, in fragments: [Fragment]
     ) -> Bool {
-        guard let run = read(from: start, in: fragments), run.value >= smallestNumeral else {
-            return false
+        let links: Set = ["to", "or", "by", "through"]
+        if index > 1, links.contains(fragments[index - 1].key), fragments[index - 2].isNumberWord,
+            fragments[index - 2].mark.isEmpty
+        {
+            // Read first, so it would be a figure by now if it could be one.
+            return true
         }
-        return true
+        guard end + 1 < fragments.count, links.contains(fragments[end].key),
+            fragments[end - 1].mark.isEmpty, let other = read(from: end + 1, in: fragments)
+        else { return false }
+        let after = end + 1 + other.length
+        return other.value < smallestNumeral
+            || (after < fragments.count && isUnitWord(fragments[after]))
     }
 
-    private static func isUnitWord(_ fragment: Fragment) -> Bool {
-        let key = fragment.key
-        return key == "percent" || key == "per" || key == "cent"
-            || currencySymbols[key] != nil
+    private static func opensALongerSentence(
+        from index: Int, to end: Int, in fragments: [Fragment]
+    ) -> Bool {
+        guard end < fragments.count, fragments[end - 1].mark.isEmpty else { return false }
+        return index == 0 || fragments[index - 1].endsSentence
+            || fragments[index].spacing != .space
     }
 
     /// True when a number word was left over on either side of this one. The
@@ -314,13 +319,13 @@ enum SpokenNumbers {
     /// "percent", plus how many words that unit took.
     private static func writtenAmount(
         _ value: Int, after end: Int, in fragments: [Fragment]
-    ) -> (text: String, consumed: Int)? {
+    ) -> (pieces: [String], consumed: Int)? {
         guard end < fragments.count else { return nil }
         let unit = fragments[end].key
 
-        if unit == "percent" { return (render(value) + "%", end + 1) }
+        if unit == "percent" { return ([grouped(value) + "%"], end + 1) }
         if unit == "per", end + 1 < fragments.count, fragments[end + 1].key == "cent" {
-            return (render(value) + "%", end + 2)
+            return ([grouped(value) + "%"], end + 2)
         }
         if let symbol = currencySymbols[unit] {
             // "five dollars and fifty cents" is one amount, so it is written as
@@ -328,9 +333,11 @@ enum SpokenNumbers {
             // half-written sum.
             if let cents = cents(after: end, in: fragments) {
                 let padded = cents.value < 10 ? "0\(cents.value)" : String(cents.value)
-                return (symbol + render(value) + "." + padded, cents.consumed)
+                return ([symbol + grouped(value) + "." + padded], cents.consumed)
             }
-            return (symbol + render(value), end + 1)
+            var pieces = value % 1_000_000 == 0 ? render(value) : [grouped(value)]
+            pieces[0] = symbol + pieces[0]
+            return (pieces, end + 1)
         }
         return nil
     }
@@ -349,8 +356,18 @@ enum SpokenNumbers {
 
     // MARK: - Writing the figure
 
+    /// The way people write a count: "4,000", but "10 million", and no comma in
+    /// what may be a year, such as "2026".
+    private static func render(_ value: Int) -> [String] {
+        for (scale, name) in [(1_000_000_000, "billion"), (1_000_000, "million")]
+        where value >= scale && value % scale == 0 {
+            return [grouped(value / scale), name]
+        }
+        return [(2_001...2_099).contains(value) ? String(value) : grouped(value)]
+    }
+
     /// Writes a value with thousands separators, the way US English does.
-    static func render(_ value: Int) -> String {
+    private static func grouped(_ value: Int) -> String {
         guard value >= 1000 else { return String(value) }
         var digits = Array(String(value))
         var groups: [String] = []

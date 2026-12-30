@@ -9,8 +9,11 @@ private let numerals = [
     Example("two hundred thousand", "200,000"),
     Example("three thousand five hundred", "3,500"),
     Example("one hundred and five", "105"),
-    Example("one million", "1,000,000"),
+    Example("one million", "1 million"),
     Example("We counted sixty three people.", "We counted 63 people."),
+    Example("It launched in two thousand twenty six.", "It launched in 2026."),
+    Example("We raised ten million dollars.", "We raised $10 million."),
+    Example("It takes ten to twelve weeks.", "It takes 10 to 12 weeks."),
     Example("chapter eleven", "Chapter 11"),
     Example("route sixty six.", "Route 66."),
     Example("She turned forty last week.", "She turned 40 last week."),
@@ -24,6 +27,14 @@ private let numerals = [
 /// part of a larger number that cannot be read.
 private let notQuantities = [
     // Below ten, ordinary prose keeps the word.
+    // Reading these as one number once gave 10,200, 55,000 and 1,002,000.
+    Example.unchanged("One hundred two hundred"),
+    Example.unchanged("Five thousand fifty thousand"),
+    Example.unchanged("Two thousand million"),
+    Example.unchanged("Thanks a million."),
+    Example.unchanged("Nine to twelve weeks."),
+    Example.unchanged("It is twenty five and a half miles."),
+    Example.unchanged("Twenty people came."),
     Example.unchanged("One of the best, I think."),
     Example.unchanged("Two or three things came up."),
     Example.unchanged("She is one of a kind."),
@@ -62,7 +73,7 @@ private let groups = [
     Example("four thousand", "4,000"),
     Example("three thousand five hundred", "3,500"),
     Example("two hundred thousand", "200,000"),
-    Example("one million", "1,000,000"),
+    Example("one million", "1 million"),
     Example("twelve million three hundred forty five thousand", "12,345,000"),
 ]
 

@@ -8,13 +8,15 @@ private let corrections = [
     Example("Send it to Bob, wait no, Alice.", "Send it to Alice."),
     Example("Meet on Tuesday, no, I mean Wednesday.", "Meet on Wednesday."),
     Example("It leaves at nine, no wait, ten", "It leaves at 10"),
+    Example("Send it to Bob Smith, wait no, Alice.", "Send it to Alice."),
+    Example("We meet at the front, wait no, at the back.", "We meet at the back."),
     Example("Buy milk, scratch that, buy eggs.", "Buy eggs."),
     Example("Call him at five, sorry, I meant six.", "Call him at six."),
     Example("It costs fifteen dollars, wait no, fifty dollars.", "It costs $50."),
     Example("The red car, wait no, the blue car.", "The blue car."),
     Example("I'll take the red one, wait no, the blue one.", "I'll take the blue one."),
-    Example("Wait no, four thousand.", "4,000."),
-    Example("It costs seven thousand, wait no.", "It costs 7,000"),
+    Example("Wait no, four thousand.", "Wait no, 4,000."),
+    Example.unchanged("It costs 7,000, wait no."),
     Example("It rained. Send it to Bob, wait no, Alice.", "It rained. Send it to Alice."),
 ]
 
@@ -27,6 +29,13 @@ private let notCorrections = [
     Example.unchanged("We waited no more than a minute."),
     Example.unchanged("Scratch that itch for me."),
     Example.unchanged("You should, wait no, the other one."),
+    // Each of these once lost words.
+    Example.unchanged("There's no wait at the desk."),
+    Example.unchanged("I can't wait, no matter what."),
+    Example.unchanged("He left. Wait, no one told me."),
+    Example.unchanged("No, wait, I'll come with you."),
+    Example.unchanged("Leave at noon, wait no, let me check first."),
+    Example.unchanged("The man in the red car, wait no, the woman."),
     Example.unchanged("Next time I mean to call you first."),
 ]
 

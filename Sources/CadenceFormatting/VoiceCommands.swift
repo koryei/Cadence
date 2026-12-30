@@ -11,6 +11,12 @@
 /// written down: "Hello, period, goodbye". "Hello period", with no mark either
 /// side, is left alone. That misses some real commands, and it is the safer
 /// way to be wrong.
+///
+/// Two more things keep the words. A command with nothing in front of it has
+/// nothing to act on: "Period, that's final". And a list may name the thing
+/// itself: "cramps, period, and bloating". "Colon" and "bullet" are not commands
+/// at all for that reason: "liver, colon, lungs" must not lose an organ, and
+/// Whisper writes most colons on its own.
 enum VoiceCommands {
     static func apply(to fragments: inout [Fragment]) {
         var index = 0
@@ -48,16 +54,13 @@ enum VoiceCommands {
         let effect: Effect
     }
 
-    /// Longer phrases come first, so "bullet point" is matched before "bullet".
     private static let commands: [Command] = [
         Command(words: ["new", "paragraph"], effect: .paragraph),
         Command(words: ["new", "line"], effect: .line),
         Command(words: ["bullet", "point"], effect: .bullet),
-        Command(words: ["bullet"], effect: .bullet),
         Command(words: ["question", "mark"], effect: .mark("?")),
         Command(words: ["comma"], effect: .mark(",")),
         Command(words: ["period"], effect: .mark(".")),
-        Command(words: ["colon"], effect: .mark(":")),
     ]
 
     private static func command(at index: Int, in fragments: [Fragment]) -> Command? {
@@ -75,11 +78,13 @@ enum VoiceCommands {
     // MARK: - Being set apart
 
     private static func isSetOff(at index: Int, length: Int, in fragments: [Fragment]) -> Bool {
-        startsPhrase(at: index, in: fragments) && endsPhrase(after: index + length, in: fragments)
+        let end = index + length
+        guard index > 0 else { return false }
+        if end < fragments.count, ["and", "or"].contains(fragments[end].key) { return false }
+        return startsPhrase(at: index, in: fragments) && endsPhrase(after: end, in: fragments)
     }
 
     private static func startsPhrase(at index: Int, in fragments: [Fragment]) -> Bool {
-        guard index > 0 else { return true }
         if fragments[index].spacing != .space { return true }
         if !fragments[index].openingMark.isEmpty { return true }
         guard let last = fragments[index - 1].text.last else { return true }

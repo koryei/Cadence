@@ -38,6 +38,12 @@ enum SpokenTimes {
         guard cursor < fragments.count, let suffix = meridiem(fragments[cursor]) else {
             return nil
         }
+        // "Which one am I?"
+        if fragments[cursor].key == "am", cursor + 1 < fragments.count,
+            fragments[cursor + 1].key == "i"
+        {
+            return nil
+        }
 
         let hourText = String(hour.value)
         let pieces: [String]

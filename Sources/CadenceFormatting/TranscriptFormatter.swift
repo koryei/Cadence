@@ -19,7 +19,7 @@
 /// for ordinary dictation. The result is therefore a fixed point of the rules,
 /// which is what lets a transcript be formatted twice without drifting.
 ///
-/// The engine never adds meaning: it removes what the speaker withdrew, and
+/// The formatter never adds meaning: it removes what the speaker withdrew, and
 /// writes in figures and marks what they said. Where a rule cannot be sure, it
 /// leaves the text alone. Nothing here talks to the network, reads a file or
 /// uses a framework, so it behaves the same on Linux and on a Mac.
@@ -44,6 +44,19 @@ public enum TranscriptFormatter {
             text = next
         }
         return text
+    }
+
+    /// Undoes the line breaks of the speech engine. Call it once, on the engine's
+    /// own text, before anything else.
+    ///
+    /// Whisper works through a recording in segments of a few seconds and writes
+    /// each one on a line of its own. Those breaks say nothing about what the
+    /// person meant, wherever they fall. Only a spoken "new line" or "new
+    /// paragraph" makes a break, and `format` writes those afterwards.
+    public static func joinSegments(_ transcript: String) -> String {
+        var fragments = Fragment.split(transcript)
+        LineBreaks.removeAll(from: &fragments)
+        return Fragment.join(fragments)
     }
 
     /// One run of every rule.

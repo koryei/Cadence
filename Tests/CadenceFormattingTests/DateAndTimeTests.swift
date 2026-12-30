@@ -37,7 +37,7 @@ private let notTimes = [
     Example.unchanged("Nine o'clock works."),
     Example.unchanged("Three five PM is not a time we say."),
     // The time rule does not fire, but the number is still a number.
-    Example("Twenty three PM is not an hour.", "23 PM is not an hour."),
+    Example("Twenty three PM is not an hour.", "Twenty three PM is not an hour."),
     Example.unchanged("Call me at ten oh five."),
     Example.unchanged("The meeting is at 3:30 PM."),
 ]

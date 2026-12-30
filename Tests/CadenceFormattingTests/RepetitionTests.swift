@@ -15,6 +15,10 @@ private let stutters = [
 /// Repetition that carries meaning is not a stutter. A whole sentence said
 /// twice, a word repeated for emphasis, and a repeated number all keep both.
 private let deliberateRepeats = [
+    Example.unchanged("Call 5 5 5 1 2 3 4."),
+    Example.unchanged("New York, New York is great."),
+    Example.unchanged("It went over and over and over."),
+    Example.unchanged("I know, I know."),
     Example.unchanged("It works. It works."),
     Example.unchanged("No, no, thank you."),
     Example.unchanged("It was very very good."),

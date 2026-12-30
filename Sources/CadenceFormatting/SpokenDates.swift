@@ -23,6 +23,17 @@ enum SpokenDates {
                 index += 1
                 continue
             }
+            // "May third parties use this?" is not about the third of May.
+            let isAlsoAVerb = ["may", "march"].contains(fragments[index].key)
+            let opensSentence = index == 0 || fragments[index - 1].endsSentence
+            let dayEnd = dayStart + day.length
+            if isAlsoAVerb, opensSentence, dayEnd < fragments.count,
+                fragments[dayEnd - 1].mark.isEmpty,
+                !FormatterVocabulary.followsADate.contains(fragments[dayEnd].key)
+            {
+                index = dayEnd
+                continue
+            }
             // "March the fifth" loses its "the" along with the word "fifth".
             SpokenNumbers.replace(
                 (index + 1)..<(dayStart + day.length), with: [String(day.value)], in: &fragments)

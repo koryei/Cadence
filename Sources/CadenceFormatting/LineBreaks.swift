@@ -9,6 +9,18 @@
 /// deliberate break, and keeping a break costs nothing while removing the wrong
 /// one would join two paragraphs.
 enum LineBreaks {
+    /// Every break becomes a space. See `TranscriptFormatter.joinSegments`.
+    static func removeAll(from fragments: inout [Fragment]) {
+        for index in fragments.indices.dropFirst()
+        where fragments[index].spacing == .line || fragments[index].spacing == .paragraph {
+            fragments[index].spacing = .space
+            // After any mark that could end a sentence, the capital may be right.
+            if !fragments[index - 1].mark.contains(where: { ".?!:…".contains($0) }) {
+                lowerSpuriousCapital(at: index, in: &fragments)
+            }
+        }
+    }
+
     static func repair(_ fragments: inout [Fragment]) {
         for index in fragments.indices.dropFirst() where fragments[index].spacing == .line {
             guard !keepsBreak(after: fragments[index - 1], before: fragments[index]) else {
