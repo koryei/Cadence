@@ -28,6 +28,20 @@ sips -s format png "$app/Contents/Resources/Cadence.icns" --out "$screenshots/ic
 echo "With the setup window open:"
 footprint "$pid" | grep -i 'phys_footprint:'
 
+# Opens the other windows from the menu bar icon, as a person would.
+for name in Settings History; do
+    osascript >/dev/null <<TEXT || { echo "Not photographed: $name"; continue; }
+        tell application "System Events" to tell process "Cadence"
+            click menu bar item 1 of menu bar 2
+            click menu item "$name…" of menu 1 of menu bar item 1 of menu bar 2
+        end tell
+TEXT
+    sleep 2
+    screencapture -x "$screenshots/app-$name.png" || true
+    osascript -e 'tell application "System Events" to tell process "Cadence" to click button 1 of window 1' >/dev/null || true
+    sleep 1
+done
+
 # Without the window only the menu bar icon is left, which is how Cadence spends
 # nearly all of its time. See goal 4 in GOALS.md.
 if osascript -e 'tell application "System Events" to tell process "Cadence" to click button 1 of window 1' >/dev/null; then
