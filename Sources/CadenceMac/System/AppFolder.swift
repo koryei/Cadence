@@ -8,6 +8,8 @@ public struct AppFolder: Sendable {
 
     public let url: URL
     public var history: URL { url.appendingPathComponent("History") }
+    /// Where an update is unpacked. Empty except for a few seconds.
+    public var update: URL { url.appendingPathComponent("Update") }
     public var model: URL { url.appendingPathComponent("Models/ggml-base.en.bin") }
 
     public init(url: URL = .applicationSupportDirectory.appendingPathComponent("Cadence")) throws {
@@ -21,9 +23,22 @@ public struct AppFolder: Sendable {
         let lock = url.appendingPathComponent("in-use").path
         let descriptor = open(lock, O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
         guard descriptor >= 0, flock(descriptor, LOCK_EX | LOCK_NB) == 0 else {
+            if descriptor >= 0 { close(descriptor) }
             throw Failure.alreadyInUse
         }
         // Left open on purpose: macOS releases the lock when Cadence exits, even
         // after a crash.
+    }
+
+    /// The same, for a new version that starts while the old one is still closing.
+    public func claim(waitingUpTo limit: Duration) async throws {
+        let deadline = ContinuousClock.now + limit
+        while true {
+            do {
+                return try claim()
+            } catch Failure.alreadyInUse where ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(200))
+            }
+        }
     }
 }

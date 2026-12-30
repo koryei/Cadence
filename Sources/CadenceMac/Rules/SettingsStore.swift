@@ -9,6 +9,7 @@ public struct Settings: Codable, Sendable, Equatable {
     /// The user has been through the welcome page.
     public var hasStartedSetup = false
     public var hasFinishedSetup = false
+    public var updatesAutomatically = true
 
     public init() {}
 
@@ -19,6 +20,8 @@ public struct Settings: Codable, Sendable, Equatable {
         hotkey = (try? values.decode(HotkeyChoice.self, forKey: .hotkey)) ?? .rightOption
         hasStartedSetup = (try? values.decode(Bool.self, forKey: .hasStartedSetup)) ?? false
         hasFinishedSetup = (try? values.decode(Bool.self, forKey: .hasFinishedSetup)) ?? false
+        updatesAutomatically =
+            (try? values.decode(Bool.self, forKey: .updatesAutomatically)) ?? true
     }
 }
 

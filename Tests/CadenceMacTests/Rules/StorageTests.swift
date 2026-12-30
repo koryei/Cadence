@@ -92,7 +92,14 @@ struct StorageTests {
         let store = SettingsStore(directory: folder.url)
         #expect(store.current.hotkey == .rightOption)
         #expect(store.current.hasFinishedSetup)
-        try store.update { $0.hotkey = .globe }
-        #expect(SettingsStore(directory: folder.url).current.hotkey == .globe)
+        // Settings from before a choice existed get its default.
+        #expect(store.current.updatesAutomatically)
+        try store.update {
+            $0.hotkey = .globe
+            $0.updatesAutomatically = false
+        }
+        let reopened = SettingsStore(directory: folder.url).current
+        #expect(reopened.hotkey == .globe)
+        #expect(!reopened.updatesAutomatically)
     }
 }

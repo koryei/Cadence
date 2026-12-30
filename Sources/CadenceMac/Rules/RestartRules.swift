@@ -1,0 +1,35 @@
+/// Decides when Cadence may replace itself and restart without anyone noticing.
+public enum RestartRules {
+    public struct Activity: Sendable, Equatable {
+        /// From the first key press until the text has been inserted.
+        public var isDictating: Bool
+        /// Includes transcribing an old recording again from History.
+        public var isTranscribing: Bool
+        public var hasOpenWindow: Bool
+        /// Seconds since anyone last used the keyboard, mouse or trackpad.
+        public var secondsLeftAlone: Double
+
+        public init(
+            isDictating: Bool, isTranscribing: Bool, hasOpenWindow: Bool, secondsLeftAlone: Double
+        ) {
+            self.isDictating = isDictating
+            self.isTranscribing = isTranscribing
+            self.hasOpenWindow = hasOpenWindow
+            self.secondsLeftAlone = secondsLeftAlone
+        }
+
+        public var isBusy: Bool { isDictating || isTranscribing || hasOpenWindow }
+    }
+
+    static let quietTime = 300.0
+
+    /// Seconds until it is worth looking again, or nil if now is a good moment.
+    ///
+    /// Asking this rarely matters more than finding the first possible moment: each
+    /// look wakes the Mac a little, and an update can wait.
+    public static func wait(for activity: Activity) -> Double? {
+        if activity.isBusy { return quietTime }
+        let missing = quietTime - activity.secondsLeftAlone
+        return missing > 0 ? max(missing, 30) : nil
+    }
+}
