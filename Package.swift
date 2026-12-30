@@ -8,6 +8,9 @@ let package = Package(
     products: [
         .library(name: "CadenceCleanup", targets: ["CadenceCleanup"]),
         .library(name: "CadenceCore", targets: ["CadenceCore"]),
+        // Names and brands, fixed after transcription by sound and by context.
+        // Nothing depends on it yet: the app does not call it. See its README.
+        .library(name: "CadenceRespell", targets: ["CadenceRespell"]),
         .library(name: "CadenceMac", targets: ["CadenceMac"]),
     ],
     targets: [
@@ -15,6 +18,12 @@ let package = Package(
         .testTarget(name: "CadenceCleanupTests", dependencies: ["CadenceCleanup"]),
         .target(name: "CadenceCore"),
         .testTarget(name: "CadenceCoreTests", dependencies: ["CadenceCore"]),
+        // The list of names is a data file, so that it can be read and checked
+        // without reading Swift. It is loaded once, through Foundation alone,
+        // so the same code runs on Linux and on a Mac. The README sits with the
+        // code it explains, so SwiftPM is told it is documentation.
+        .target(name: "CadenceRespell", exclude: ["README.md"], resources: [.copy("Resources")]),
+        .testTarget(name: "CadenceRespellTests", dependencies: ["CadenceRespell"]),
     ]
 )
 
