@@ -10,7 +10,7 @@
 # mistaken for English words: nothing says "tailscale" by accident. Filled in
 # means the name sounds like everyday words, so it is written only when the
 # sentence, the app in front, or the words taken from the screen point at it.
-# "mark", "will", "grace" and "swift" are the cases that matter most.
+# "swift", "react" and "cursor" are the cases that matter most.
 #
 # Column 2 is only for a form whose sound the phonetic key does not already
 # find, or whose letters are more than one away from the spelling. "clawed
@@ -21,7 +21,11 @@
 # The names come from the tools, products, people and places that a general
 # English speech model mishears or lowercases. Add one by adding a line.
 #
-# Deliberately absent: "Claude" and "Gemini" as themselves are too ordinary to
+# Deliberately absent: "Will", "Mark" and "Grace". They are everyday words, the
+# model already writes a capital when it hears a name, and the words around them
+# prove nothing: "the meeting will start" is not about Will.
+#
+# Also absent: "Claude" and "Gemini" as themselves are too ordinary to
 # be written on sound alone, so "Claude" is only here inside "Claude Code";
 # "git", "go", "bun", "edge" and "arc" are everyday words whose sound is a
 # two-letter key, which cannot be trusted to mean one thing.
@@ -35,36 +39,36 @@ GitLab
 Kubernetes	cooper netties,cooper nettys,kubernetties	
 Docker		build,compose,container,containers,daemon,engine,image,images,pull,run
 Postgres	post gress,postgress	
-MySQL	my sequel	
+MySQL	my sequel	database,db,postgres,query,queries,schema,server,sql,table,tables
 SQLite	sequel lite,sequel light	
 Redis		cache,database,keys,queue,server,session
 Kafka		broker,consumers,events,messages,queue,stream,streams,topic,topics
 Grafana		
 Prometheus		
-Terraform		
+Terraform		apply,aws,cloud,infrastructure,module,modules,plan,provider
 Ansible		
 Jenkins		build,builds,job,jobs,pipeline,pipelines,server
-Nginx	engine x	
+Nginx	engine x	config,docker,linux,load,proxy,reverse,server,servers
 Vercel		
 Cloudflare		
 Supabase		
-Firebase		
+Firebase		app,auth,backend,database,google,project
 Tailscale	tale scale	
 Figma		
-Copilot		
+Copilot		code,completion,completions,editor,github,microsoft,suggestion,suggestions
 ChatGPT		
 Anthropic		
 OpenAI		anthropic,api,chat,endpoint,gpt,key,model,response
 Whisper		audio,engine,model,openai,speech,transcription
 Claude Code	clawed code,clod code	agent,api,ask,asked,cli,coding,commit,editor,fix,git,github,model,prompt,refactor,repo,review,script,terminal,test,tests,write,writes,wrote
-Mistral		
+Mistral		ai,llm,model,models,weights
 Ollama		
 LangChain		
 TensorFlow		
 PyTorch	pie torch	
-Hugging Face		
+Hugging Face		dataset,datasets,hub,model,models,transformers,weights
 Stable Diffusion		ai,generated,image,images,model,prompt
-Midjourney		
+Midjourney		ai,generate,generated,image,images,prompt
 Gemini	jemini	api,flash,google,model,pro
 SwiftUI		
 UIKit	you i kit	
@@ -74,13 +78,13 @@ VS Code
 TypeScript		
 JavaScript		
 Node	node js	javascript,js,npm,package,runtime,script,server
-Tailwind		
+Tailwind		class,classes,config,css,styles,theme
 Webpack		
-Next.js		
+Next.js		app,framework,frontend,js,page,pages,react,router,vercel
 Svelte		app,compiler,component,components,framework,js,kit
 Angular		app,cli,component,components,framework,frontend,js
 Homebrew		brew,install,mac,package,terminal,update
-TestFlight		
+TestFlight		apple,beta,ios,testers,xcode
 WordPress		
 Postman		api,collection,endpoint,request,requests,response
 GraphQL	graph cue l	
@@ -90,9 +94,9 @@ macOS
 Ubuntu		
 Debian		
 Linux		
-Raycast		
+Raycast		command,extension,extensions,launcher,mac,shortcut
 Shopify		
-Salesforce		
+Salesforce		admin,crm,dashboard,integration,record,records
 
 # --------------------------------------------------------------------------
 # Names that are also ordinary English words
@@ -105,7 +109,7 @@ Python		code,function,package,pip,programming,script
 React		component,components,hook,hooks,jsx,prop,render,state
 Slack		channel,channels,message,team,thread,workspace
 Notion		database,doc,docs,notes,page,pages,workspace
-Linear		issue,issues,project,sprint,team,ticket,tickets
+Linear		sprint,team,ticket,tickets
 Stripe		billing,card,checkout,invoice,payment,payments
 Cursor		agent,autocomplete,completion,copilot,editor,ide
 Chrome		browser,devtools,extension,tab,tabs
@@ -113,18 +117,15 @@ Zoom		call,join,link,meeting,meetings,video
 Whop		affiliate,community,marketplace,payout,store,stores
 Vite		
 Vue		component,components,framework,js,template
-Llama		
+Llama		meta,model,models,ollama,weights
 Deno		
 npm		
 
 # --------------------------------------------------------------------------
 # Given names
 # --------------------------------------------------------------------------
-Mark		ask,asked,called,congrats,dear,dr,email,emailed,hello,hey,hi,introduce,introduced,meet,meeting,message,messaged,met,mr,mrs,ms,thank,thanks,told
-Will		ask,asked,called,congrats,dear,dr,email,emailed,hello,hey,hi,introduce,introduced,meet,meeting,message,messaged,met,mr,mrs,ms,thank,thanks,told
-Grace		ask,asked,called,congrats,dear,dr,email,emailed,hello,hey,hi,introduce,introduced,meet,meeting,message,messaged,met,mr,mrs,ms,thank,thanks,told
-Sam		ask,asked,called,congrats,dear,dr,email,emailed,hello,hey,hi,introduce,introduced,meet,meeting,message,messaged,met,mr,mrs,ms,thank,thanks,told
-Anna		ask,asked,called,congrats,dear,dr,email,emailed,hello,hey,hi,introduce,introduced,meet,meeting,message,messaged,met,mr,mrs,ms,thank,thanks,told
+Sam		
+Anna		
 
 # --------------------------------------------------------------------------
 # Places

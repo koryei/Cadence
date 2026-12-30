@@ -22,8 +22,8 @@ nothing and where a wrong guess can be caught before it lands.
 
 ### 1. A bundled name list
 
-[`Resources/proper-nouns.txt`](Resources/proper-nouns.txt) holds **93 entries**:
-53 whose sound cannot be mistaken for English, and 40 that are also ordinary
+[`Resources/proper-nouns.txt`](Resources/proper-nouns.txt) holds **90 entries**:
+41 whose sound cannot be mistaken for English, and 49 that are also ordinary
 English words and so need the sentence to point at them. With the accepted
 mishearings that is 112 spellings, all read into one index when the app starts.
 
@@ -34,14 +34,14 @@ notes. Adding a name is one line; nothing in Swift changes.
 ```
 Kubernetes	cooper netties,cooper nettys,kubernetties
 Tailscale	tale scale,tail scale
-Mark		ask,asked,called,dear,dr,email,...
+Cursor		agent,autocomplete,completion,...
 ```
 
 **Where the names came from.** The list was written for this change, from the
 tools, products, people and places a general English speech model mishears or
 lowercases. Nothing was copied from a dataset, so there is no third-party
 licence to carry and no attribution to give. It is a judgement, and it should be
-reviewed as one: the 40 that need context are the arguable half, and each is one
+reviewed as one: the 49 that need context are the arguable half, and each is one
 line to remove.
 
 **Deliberately absent.** "Claude" on its own, because it sounds exactly like
@@ -103,8 +103,9 @@ own reason, and its test asserts the reason, not just that nothing changed:
 | Letters are close | Sounding alike finds a candidate; the letters decide | `Words that merely share consonants are not a name` |
 | Plain space only | A comma or a full stop is a real break | `Two words are only joined across a plain space or a hyphen` |
 | Already right | Text that already says the name is left exactly as it is | `Text that already says the name is left exactly as it is` |
-| Context, when the name sounds like English | "mark", "will", "grace" and "swift" are words | `A name that is also an ordinary word is not written without context` |
-| Nothing follows but a verb's object | "hi, mark the boxes" is not a greeting to Mark | `A name that is also an ordinary word is not written without context` |
+| Context, when the name sounds like English | "swift", "react" and "cursor" are words | `A name that is also an ordinary word is not written without context` |
+| Not used as a thing or an action | "move the cursor in the editor", "react when" | `A context word does not make a verb into a name` |
+| Nothing follows but a verb's object | "in the meeting, zoom the video" | `A name that is also an ordinary word is not written without context` |
 
 **Case is never evidence, in either direction.** The first word of a sentence is
 always capitalised, so a capital there says nothing; a capital in the middle says
@@ -157,9 +158,9 @@ number here is claimed for a Mac.
   more than two letters from the name, is left alone: `figma` and `phycma` are
   found by sound, but that stop of precision is what keeps "opened" from
   becoming Ubuntu.
-- **A name that is not in the list.** 93 entries is a start, not an answer. The
+- **A name that is not in the list.** 90 entries is a start, not an answer. The
   list is one line per name to extend.
-- **A name the list knows but the sentence does not support.** The 40 entries
+- **A name the list knows but the sentence does not support.** The 49 entries
   that need context will not be written without it. A person who says only
   "clawed code" gets "clawed code" back.
 - **Anything but the spelling.** It never adds, removes or reorders a name, and
@@ -169,51 +170,18 @@ number here is claimed for a Mac.
 
 ## Where it goes
 
-One line in the dictation loop, after the fixed cleanup rules and before the
-text is saved or inserted:
+`TextPipeline` in `CadenceMac` calls it, after the personal dictionary and before
+snippets. A spelling the person chose is passed in as `keeping` and is never changed,
+and a snippet's text is never touched.
 
-```swift
-let tidied = TranscriptCleaner.clean(transcript, dictionary: dictionary, snippets: snippets)
-let finished = respeller.respell(tidied, in: context)   // not wired in yet
-```
+The name list is compiled into the program, so there is no file that a packaged app
+could be missing.
 
-After cleanup and not inside it, because `CadenceCleanup` must keep doing
-exactly what it does today, and because a name must not be able to change a
-snippet's text or the person's own chosen spelling. Before saving to history and
-before insertion, so the history and the cursor always agree.
+## Reading the screen
 
-The lexicon is built once, when the app starts, and kept:
-
-```swift
-let lexicon = try Lexicon.bundled()
-let respeller = Respeller(lexicon: lexicon)
-```
-
-A missing or broken data file throws rather than loading nothing, the same way
-the benchmark treats its spelling variants: a name list that quietly lost half
-its lines would make every result different from the one before it, and no
-reader would be able to tell.
-
-## The seam for reading the screen
-
-Nothing fills this in yet. The shape is ready for it, and the interface is the
-whole of it: `Respeller.Context`.
-
-```swift
-public struct Context: Sendable, Equatable {
-    /// Words visible in the window in front, as plain terms.
-    public var harvested: Set<String>
-    /// The app in front, such as "Terminal" or "Xcode".
-    public var appName: String?
-}
-```
-
-**What will arrive, and from where.** One plain `Set<String>` of terms taken from
-the focused window, held for the length of one dictation: the text of the window
-that has focus when the key is pressed, split into words. Plus the name of the
-app that had focus, and, separately, the names in the person's contacts if they
-allow it. No structure, no scores, no identifiers: a set of words and two
-strings, so the module that collects them can change without this one noticing.
+`NameMatcher` in `CadenceMac` fills in `Respeller.Context` with the names that
+`ScreenReader` found at the key press. The names of installed apps are left out: having
+Slack does not make every "slack" a name.
 
 **What it does with them.** A harvested term that matches a name in the list, or
 one of its accepted spellings, is evidence that the name is meant, exactly as a
@@ -221,9 +189,9 @@ context word in the sentence is. Nothing else changes: the phonetic match, the
 length, the letters and the rest of the guard still have to allow it, so a
 harvested word can only help a name that already sounded right.
 
-**What is deliberately not here.** Reading the screen, asking for Accessibility
-permission, deciding which windows count, or keeping anything between
-dictations. All of that is a different module, and it is not built.
+**What is deliberately not here.** A name that is on the screen but not in the list is
+not learned from it. With "ScreenReader" in a window title, "screen reader" would become
+"ScreenReader" in every sentence.
 
 ## Tests
 
@@ -255,3 +223,9 @@ sentences in `RespellerTests` are the modern half.
 Three false positives found on that corpus are why three rules exist: "waste in"
 became Austin, "settle" became Seattle, and "opened" became Ubuntu. Places now
 need context, and the letter-distance rule came out of the third.
+
+On 2026-12-30 every word of a list of 370,000 English words was also tried on its own.
+That found "engines" becoming Nginx and "nests" becoming Next.js, which now need context.
+"Will", "Mark" and "Grace" were removed, because "the meeting will start" became "the
+meeting Will start". What is left are names, their own lowercase forms and obscure words
+such as "versal".

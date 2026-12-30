@@ -14,6 +14,10 @@ struct ContextGuard {
         /// The span has a different number of letters from the name, so the
         /// model heard something else.
         case wrongLength
+        /// The person chose this spelling themselves.
+        case personalSpelling
+        /// The word is used as an ordinary one: "the cursor", "to react".
+        case ordinaryUse
         /// The words are written in capitals, as in a heading or an old book.
         case allCapitals
         /// Nothing but "the", "of", "in" and the like.
@@ -96,6 +100,9 @@ struct ContextGuard {
         // always capitalised, an old book or a heading is all capitals, and the
         // model already capitalises any name it recognised. So "Mark the boxes"
         // stays a verb, and so does "MARK THE BOXES".
+        if units.contains(where: { context.kept.contains($0.letters) }) {
+            return .personalSpelling
+        }
         if units.allSatisfy(\.isAllCaps) { return .allCapitals }
         if length > 1, units.allSatisfy({ FunctionWords.all.contains($0.letters) }) {
             return .onlyFunctionWords
@@ -128,8 +135,26 @@ struct ContextGuard {
             {
                 return .followedByAVerb
             }
+            let isOnlyAboutCapitals =
+                letters == entry.spelling.filter { $0.isLetter || $0.isNumber }.lowercased()
+            if isOnlyAboutCapitals, isUsedAsAWord(entry, at: start, length: length) {
+                return .ordinaryUse
+            }
         }
         return nil
+    }
+
+    /// "Move the cursor in the editor" has the right words around it, and still
+    /// means no product. The words directly beside the name tell more: something
+    /// that takes "the" or "to" is a thing or an action, unless the next word
+    /// belongs to the product, as in "the Slack channel". And a brand is not
+    /// followed by "in" or "to", as in "zoom in" and "react to".
+    private func isUsedAsAWord(_ entry: LexiconEntry, at start: Int, length: Int) -> Bool {
+        let next = nextWord(after: start + length)
+        if let next, entry.contextWords.contains(next) { return false }
+        if let next, FunctionWords.afterAWord.contains(next) { return true }
+        guard start > 0, !text.endsSentence(start - 1) else { return false }
+        return FunctionWords.beforeAWord.contains(text.units[start - 1].letters)
     }
 
     /// Whether the sentence, the app or the words taken from the screen show

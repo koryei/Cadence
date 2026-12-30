@@ -111,15 +111,10 @@ public struct Lexicon: Sendable {
     public init(text: String) throws {
         try self.init(entries: Lexicon.entries(in: text))
     }
-    /// The list that ships with the app, read from the data file once.
+
+    /// The list that ships with the app. Reads it anew each time, so keep it.
     public static func bundled() throws -> Lexicon {
-        guard
-            let path = Bundle.module.url(forResource: "proper-nouns", withExtension: "txt"),
-            let text = try? String(contentsOf: path, encoding: .utf8)
-        else {
-            throw LexiconError.noEntries
-        }
-        return try Lexicon(text: text)
+        try Lexicon(text: String(decoding: PackageResources.proper_nouns_txt, as: UTF8.self))
     }
 
     /// The spellings that sound like the letters given.

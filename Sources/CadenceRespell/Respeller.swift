@@ -13,27 +13,15 @@
 /// // "Claude Code wrote this"
 /// ```
 ///
-/// Nothing calls this yet. The seam is one line in the dictation loop, after
-/// the fixed cleanup rules and before the text is saved or inserted:
-///
-/// ```swift
-/// let tidied = TranscriptCleaner.clean(transcript, dictionary: dictionary, snippets: snippets)
-/// let finished = respeller.respell(tidied, in: context)   // not wired in yet
-/// ```
-///
-/// It goes after `TranscriptCleaner.clean` and not inside it, for two reasons:
-/// cleanup must keep doing exactly what it does today, and a name must not be
-/// able to change a snippet's text or the person's own chosen spelling. It goes
-/// before saving to history and before insertion, so that the history and the
-/// cursor always agree.
+/// The app calls it from `VocabularyStore`, after the personal dictionary and
+/// before snippets, so that the person's own spelling wins and a snippet's text
+/// is never touched.
 ///
 /// The module is pure Swift: no AppKit, no network, no Mac-only API, so the
 /// same behaviour is tested on Linux and on a Mac.
 public struct Respeller: Sendable {
     /// What the app knows about the person's screen, when it knows anything.
     ///
-    /// Nothing fills this in yet; see the module README for how the words are
-    /// meant to arrive.
     public struct Context: Sendable, Equatable {
         /// Words visible in the window in front, taken as plain terms. A name
         /// from this set needs no help from the sentence to be written.
@@ -42,9 +30,17 @@ public struct Respeller: Sendable {
         /// The app in front, such as "Terminal" or "Xcode".
         public var appName: String?
 
-        public init(harvested: Set<String> = [], appName: String? = nil) {
+        /// The words of the person's own spellings, in lowercase letters only.
+        /// Text that already uses one is never respelled.
+        var kept: Set<String>
+
+        /// - Parameter keeping: spellings the person chose, which outrank ours.
+        public init(
+            harvested: Set<String> = [], appName: String? = nil, keeping: [String] = []
+        ) {
             self.harvested = harvested
             self.appName = appName
+            kept = Set(keeping.flatMap { SpokenText.split($0).units.map(\.letters) })
         }
 
         public static let empty = Context()

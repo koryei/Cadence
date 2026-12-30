@@ -25,9 +25,12 @@ func readsTheShippedList() {
     #expect(bundled.entries.count == dataLines.count)
 }
 
-@Test("The four ordinary words in the request are marked as needing context")
+@Test("Everyday words need context, and the most common ones are left out")
 func marksOrdinaryWordsAsNeedingContext() {
-    for word in ["Mark", "Will", "Grace", "Swift"] {
+    for word in ["Will", "Mark", "Grace"] {
+        #expect(!bundled.entries.contains { $0.spelling == word }, "\(word) is in the list")
+    }
+    for word in ["Swift", "React", "Cursor", "Slack"] {
         let entry = bundled.entries.first { $0.spelling == word }
         #expect(entry != nil, "\(word) is missing")
         #expect(entry?.needsContext == true, "\(word) does not need context")
@@ -61,7 +64,7 @@ func keepsTheListWellFormed() throws {
 @Test("A name that sounds like English needs context")
 func keepsOrdinaryWordsSafe() {
     // The names the guard exists for, each of which is an everyday word.
-    let ordinary = ["mark", "will", "grace", "swift", "slack", "linear", "cursor"]
+    let ordinary = ["swift", "slack", "linear", "cursor", "llama", "copilot"]
     for word in ordinary where bundled.entries.contains(where: { $0.spelling.lowercased() == word }) {
         let entry = bundled.entries.first { $0.spelling.lowercased() == word }!
         #expect(entry.needsContext, "\(entry.spelling)")

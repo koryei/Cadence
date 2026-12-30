@@ -17,6 +17,19 @@ enum FunctionWords {
         "as", "down", "up", "out", "over",
     ]
 
+    /// Words that follow an ordinary verb, as in "zoom in" and "react to".
+    static let afterAWord: Set<String> = [
+        "in", "into", "on", "to", "at", "when", "if", "as", "down", "up", "out", "over",
+    ]
+
+    /// Words that come before a noun or a verb, and seldom right before a brand.
+    static let beforeAWord: Set<String> = [
+        "a", "an", "the", "this", "that", "these", "those", "some", "any", "no", "my",
+        "your", "his", "her", "its", "our", "their", "to", "not", "i", "you", "we",
+        "they", "can", "could", "will", "would", "should", "must", "may", "might", "do",
+        "does", "did", "don't", "dont", "please", "of", "more", "very",
+    ]
+
     static let all: Set<String> = [
         "a", "an", "the", "and", "or", "but", "nor", "so", "if", "then", "than", "that",
         "this", "these", "those", "there", "here", "of", "to", "in", "on", "at", "by",

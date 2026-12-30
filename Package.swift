@@ -8,13 +8,10 @@ let package = Package(
     products: [
         .library(name: "CadenceCleanup", targets: ["CadenceCleanup"]),
         // Turns what was said into what a writer would have typed: figures,
-        // money, dates, times, corrections and spoken commands. Nothing depends
-        // on it yet: the app does not call it. See the seam in
-        // Sources/CadenceMac/Rules/VocabularyStore.swift.
+        // money, dates, times, corrections and spoken commands.
         .library(name: "CadenceFormatting", targets: ["CadenceFormatting"]),
         .library(name: "CadenceCore", targets: ["CadenceCore"]),
         // Names and brands, fixed after transcription by sound and by context.
-        // Nothing depends on it yet: the app does not call it. See its README.
         .library(name: "CadenceRespell", targets: ["CadenceRespell"]),
         .library(name: "CadenceMac", targets: ["CadenceMac"]),
     ],
@@ -26,10 +23,13 @@ let package = Package(
         .target(name: "CadenceCore"),
         .testTarget(name: "CadenceCoreTests", dependencies: ["CadenceCore"]),
         // The list of names is a data file, so that it can be read and checked
-        // without reading Swift. It is loaded once, through Foundation alone,
-        // so the same code runs on Linux and on a Mac. The README sits with the
-        // code it explains, so SwiftPM is told it is documentation.
-        .target(name: "CadenceRespell", exclude: ["README.md"], resources: [.copy("Resources")]),
+        // without reading Swift. It becomes part of the program itself, because a
+        // separate resource bundle would have to be copied into Cadence.app, and
+        // the app would crash without it. The README sits with the code it
+        // explains, so SwiftPM is told it is documentation.
+        .target(
+            name: "CadenceRespell", exclude: ["README.md"],
+            resources: [.embedInCode("Resources/proper-nouns.txt")]),
         .testTarget(name: "CadenceRespellTests", dependencies: ["CadenceRespell"]),
     ]
 )
@@ -53,7 +53,8 @@ let package = Package(
 
 package.targets += [
     .target(
-        name: "CadenceMac", dependencies: ["CadenceCleanup", "CadenceCore"],
+        name: "CadenceMac",
+        dependencies: ["CadenceCleanup", "CadenceCore", "CadenceFormatting", "CadenceRespell"],
         exclude: macOnly.sources),
     .testTarget(name: "CadenceMacTests", dependencies: ["CadenceMac"], exclude: macOnly.tests),
 ]
