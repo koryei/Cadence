@@ -52,7 +52,7 @@ function keepClear(page) {
       [-1e4, box("footer p").top - page.top - 4, 1e4, 1e4],
     ];
   }
-  return ["header", "h1", ".actions", "footer p"].map((selector) => {
+  return [".logo", "h1", ".actions", "footer p"].map((selector) => {
     const text = box(selector);
     return [text.left - 8, text.top - page.top - 4, text.right + 8, text.bottom - page.top + 4];
   });
@@ -70,7 +70,8 @@ function measure() {
     y: box.top + box.height / 2 - page.top,
     pillWidth: box.width,
     font,
-    swing: Math.min(110, page.width * 0.09, find(".stream").clientHeight * 0.42),
+    swing: Math.min(110, page.width * 0.09,
+      (page.bottom - find(".hero").getBoundingClientRect().bottom) * 0.3),
     calm: keepClear(page),
   };
   ribbon.width = Math.round(view.width * density);
@@ -210,8 +211,8 @@ addEventListener("pointermove", (event) => {
 
 let flow = 80; // A moment with colour on both sides, also used for the still.
 let ribbonTime = 7;
-let isPaused = calmMotion.matches;
-/// From 0, at rest, to 1, at full speed. Things start and stop gradually, as if heavy.
+let isStill = calmMotion.matches;
+/// From 0, at rest, to 1, at full speed. Things get going gradually, as if heavy.
 let momentum = 0;
 let frame = 0;
 let lastTime = 0;
@@ -220,8 +221,7 @@ function draw(now) {
   frame = 0;
   const elapsed = Math.min(0.05, Math.max(0, (now - lastTime) / 1000));
   lastTime = now;
-  momentum += ((isPaused ? 0 : 1) - momentum) * (1 - Math.exp(-elapsed / (isPaused ? 0.45 : 1.1)));
-  if (isPaused && (momentum < 0.01 || calmMotion.matches)) momentum = 0;
+  momentum = isStill ? 0 : momentum + (1 - momentum) * (1 - Math.exp(-elapsed / 1.1));
   if (momentum > 0) {
     const follow = 1 - Math.exp(-1.7 * elapsed);
     pointer.x += ((pointer.targetX ?? view.x) - pointer.x) * follow;
@@ -240,25 +240,15 @@ function draw(now) {
   });
   drawRibbon(ribbonTime);
   drawBars(ribbonTime);
-  if (!isPaused || momentum > 0) wake();
+  if (!isStill) wake();
 }
 function wake() {
   if (!frame) frame = requestAnimationFrame(draw);
 }
 
-const motionButton = find("#motion");
-function setPaused(value) {
-  isPaused = value;
-  motionButton.setAttribute("aria-label", value ? "Play motion" : "Pause motion");
-  motionButton.classList.toggle("is-paused", value);
-  document.body.classList.toggle("is-still", value);
-  wake();
-}
-motionButton.hidden = calmMotion.matches;
-motionButton.addEventListener("click", () => setPaused(!isPaused));
 calmMotion.addEventListener("change", () => {
-  motionButton.hidden = calmMotion.matches;
-  setPaused(calmMotion.matches);
+  isStill = calmMotion.matches;
+  wake();
 });
 
 // Letters are measured, so this has to wait for the typeface.
@@ -286,26 +276,3 @@ for (const button of document.querySelectorAll(".button")) {
     });
   }
 }
-
-// ------------------------------------------------------------------- Copying
-
-const copy = find("#copy");
-const command = find("#command");
-const copied = find("#copied");
-let reset = 0;
-copy.hidden = !navigator.clipboard;
-copy.addEventListener("click", async () => {
-  try {
-    await navigator.clipboard.writeText(command.textContent);
-    copy.classList.add("is-done");
-    copied.textContent = "Copied. Paste it into Terminal.";
-  } catch {
-    getSelection().selectAllChildren(command);
-    copied.textContent = "Selected. Press Command C to copy.";
-  }
-  clearTimeout(reset);
-  reset = setTimeout(() => {
-    copy.classList.remove("is-done");
-    copied.textContent = "";
-  }, 2500);
-});

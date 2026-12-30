@@ -1,0 +1,83 @@
+/* The download page. Shared parts come from ../style.css. */
+
+header a { display: block; }
+.guide { grid-template-rows: minmax(76px, 1fr) auto auto auto minmax(56px, 1fr); }
+.intro { grid-row: 2; }
+.intro h1 { font-size: clamp(1.75rem, min(4.4vw, 7svh), 4rem); letter-spacing: -0.035em; text-wrap: balance; }
+.intro p { margin-top: 10px; color: var(--text-quiet); }
+.intro a { color: var(--cream); text-decoration-color: var(--line); text-underline-offset: 0.25em; }
+
+#scene {
+  grid-row: 3;
+  width: min(100%, 700px, 80svh);
+  margin-block: clamp(4px, 1.6svh, 20px);
+  font-family: var(--font-sans);
+  fill: var(--cream);
+}
+#scene text { text-anchor: middle; font-size: 13px; }
+#scene .name { font-size: 15px; font-weight: 500; }
+#scene .title { font-weight: 600; }
+#scene .strong { font-size: 16px; font-weight: 600; }
+#scene .big { font-size: 26px; font-weight: 500; letter-spacing: -0.03em; }
+#scene .line { fill: #BDB2A6; }
+#scene .press { fill: #07080F; font-weight: 600; }
+#scene .chosen { fill: #07080F; font-size: 12px; font-weight: 600; }
+#scene .button-text { font-weight: 500; }
+#scene .heading { text-anchor: start; font-size: 17px; font-weight: 600; }
+#scene .small { font-size: 14px; }
+#scene .start { text-anchor: start; font-size: 12.5px; }
+.window { fill: #18181F; stroke: rgb(255 240 220 / 0.3); }
+.quiet { fill: #2A2930; }
+.lights { fill: #57534F; }
+.rows { fill: #35343B; }
+
+.steps {
+  grid-row: 4;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  width: 100%;
+  max-width: 960px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.steps button {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  width: 100%;
+  height: 100%;
+  padding: 14px 18px 18px;
+  border: 1px solid transparent;
+  border-radius: 16px;
+  background: var(--ink);
+  text-align: start;
+  transition: border-color 500ms var(--ease-weight), background-color 500ms var(--ease-weight);
+}
+.steps b { display: block; font-weight: 600; }
+.steps span { display: block; margin-top: 2px; color: var(--text-quiet); font-size: 0.875rem; line-height: 1.4; }
+.steps [aria-current] { border-color: var(--line); background: #18181F; }
+@media (hover: hover) { .steps button:hover { border-color: var(--line); } }
+/* How far this step has played. */
+.steps i { position: absolute; inset: auto 0 0; height: 3px; background: var(--orange); transform: scaleX(0); transform-origin: left; }
+
+details { display: grid; justify-items: center; font-size: 0.875rem; }
+summary { padding: 6px 10px; color: var(--text-quiet); cursor: pointer; }
+.command { display: flex; align-items: center; gap: 12px; padding: 5px 5px 5px 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--ink); }
+.command code { font: 500 0.8125rem/1.5 var(--font-mono); overflow-wrap: anywhere; text-align: start; }
+#copy { min-width: 76px; min-height: 36px; border: 0; border-radius: 10px; background: var(--cream); color: var(--ink); font-weight: 600; }
+/* Room for the command when it opens, so that it never covers the steps. */
+footer:has([open]) { position: relative; grid-row: 2; }
+
+@media (max-width: 700px) {
+  .steps { grid-template-columns: 1fr; gap: 6px; }
+  .steps button { padding: 10px 16px 13px; }
+  .guide { grid-template-rows: 84px auto auto auto 60px; }
+}
+@media (max-height: 700px) and (min-width: 701px) {
+  .steps span { font-size: 0.8125rem; }
+  .steps button { padding: 10px 14px 13px; }
+}

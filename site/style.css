@@ -6,8 +6,6 @@ h1, p, dl, dd { margin: 0; }
 body {
   margin: 0;
   min-height: 100svh;
-  display: flex;
-  flex-direction: column;
   overflow-x: clip;
   background: var(--background);
   color: var(--text);
@@ -22,16 +20,14 @@ button { color: inherit; font: inherit; cursor: pointer; }
 [hidden] { display: none !important; }
 .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
-header { align-self: center; margin-top: clamp(14px, 3.4svh, 36px); }
 .logo { display: block; height: 30px; }
 
-main {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: clamp(14px, 3.6svh, 44px) 20px 0;
-}
+/* The headline and buttons sit in the exact middle of the window. The logo has the space
+   above to itself, and the ribbon shares the space below with the last line. */
+body { display: grid; grid-template-rows: minmax(0, 1fr) auto; }
+header { position: absolute; inset: 0 0 auto; display: grid; justify-items: center; margin: 0; padding-top: clamp(18px, 4.4svh, 44px); }
+main { display: grid; grid-template-rows: minmax(84px, 1fr) auto minmax(150px, 1fr); justify-items: center; padding-inline: 20px; }
+.hero { grid-row: 2; display: grid; justify-items: center; }
 
 /* Three rows, each shorter than the one above. The size follows the window, so that
    the rows never break and the shape stays the same everywhere. */
@@ -136,55 +132,8 @@ h1 i { margin-inline: 0.05em 0.07em; font-style: normal; }
 }
 .platform svg { flex: none; width: 17px; height: 17px; translate: 0 -1px; }
 
-.command {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-top: clamp(8px, 1.6svh, 16px);
-  padding: 3px 3px 3px 14px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: var(--ink);
-}
-.command > svg { flex: none; width: 18px; height: 18px; color: var(--orange); }
-.command code { font: 500 0.8125rem/1.5 var(--font-mono); text-align: start; }
-#copy, #motion {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  padding: 0;
-  border: 0;
-  border-radius: 10px;
-  background: none;
-  transition: scale 400ms var(--ease-weight), background-color 500ms var(--ease-weight);
-}
-#copy svg, #motion svg {
-  grid-area: 1 / 1;
-  width: 20px;
-  height: 20px;
-  transition: opacity 500ms var(--ease-weight), scale 500ms var(--ease-weight),
-    filter 500ms var(--ease-weight);
-}
-#copy:active, #motion:active { scale: 0.94; }
-@media (hover: hover) { #copy:hover, #motion:hover { background: rgb(255 240 220 / 0.14); } }
-.icon-done, #copy.is-done .icon-copy, .icon-play, .is-paused .icon-pause {
-  opacity: 0;
-  scale: 0.25;
-  filter: blur(4px);
-}
-#copy.is-done .icon-done, .is-paused .icon-play { opacity: 1; scale: 1; filter: none; }
-
 /* The ribbon is drawn behind this, and meets the pill in its middle. */
-.stream {
-  flex: 1;
-  display: grid;
-  place-items: center;
-  width: 100%;
-  min-height: clamp(150px, 30svh, 380px);
-}
+.stream { grid-row: 3; align-self: center; display: grid; place-items: center; width: 100%; padding-bottom: 12px; }
 .pill {
   display: flex;
   align-items: center;
@@ -198,41 +147,25 @@ h1 i { margin-inline: 0.05em 0.07em; font-style: normal; }
 }
 .pill i { width: 4px; height: 38px; border-radius: 2px; background: var(--cream); transform: scaleY(0.12); }
 
-footer {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: clamp(8px, 1.6svh, 16px) 64px clamp(8px, 1.4svh, 16px);
-}
-footer p { max-width: 84em; color: var(--text-quiet); font-size: 0.75rem; text-wrap: pretty; }
-footer a { text-decoration-color: var(--line); text-underline-offset: 0.2em; }
-/* On its own black disc, because the liquid moves underneath. */
-#motion { position: absolute; right: 16px; bottom: 12px; border: 1px solid var(--line); border-radius: 50%; background: var(--ink); }
+footer { position: absolute; inset: auto 0 0; padding: 0 20px clamp(12px, 2.4svh, 24px); }
+footer p { color: var(--text-quiet); font-size: 0.8125rem; }
 
 /* Short windows, such as a small laptop with toolbars open. */
 @media (max-height: 700px) and (min-width: 701px) {
   .button { min-height: 44px; border-radius: 13px; }
   .pill { width: 160px; height: 58px; }
   .pill i { height: 30px; }
-  .stream { min-height: 130px; }
-  .platform, .command { margin-top: 7px; }
-}
-@media (max-width: 1100px) and (min-width: 701px) {
-  footer p { max-width: 60em; }
+  .platform { margin-top: 8px; }
 }
 @media (max-width: 700px) {
   h1 { font-size: 9.5vw; }
   .buttons { flex-direction: column; align-self: stretch; }
   .actions { width: 100%; max-width: 340px; }
   .button, .wet { justify-content: center; }
-  /* A Terminal command is no use on a phone, and the install guide has it too. */
-  .command { display: none; }
   .pill { width: 140px; height: 58px; }
   .pill i { width: 3px; height: 30px; }
   .pill { gap: 3px; }
-  footer { flex-direction: column; padding-inline: 20px; }
-  #motion { position: static; margin-top: 12px; }
-}
+  }
 
 /* Arrival: the headline first, then what to do. */
 @media (prefers-reduced-motion: no-preference) {
@@ -248,8 +181,8 @@ footer a { text-decoration-color: var(--line); text-underline-offset: 0.2em; }
   .actions { animation: arrive 1500ms 900ms var(--ease-settle) backwards; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .button, .button svg, #copy, #copy svg { transition: none; }
-  .button:active, #copy:active, .button:hover svg { scale: none; }
+  .button, .button svg { transition: none; }
+  .button:active, .button:hover svg { scale: none; }
   /* Straight to the result. */
   .fill i:nth-child(-n + 3) { display: none; }
   .fill i, .wet { transition: none !important; }
