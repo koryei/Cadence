@@ -1,0 +1,118 @@
+import Foundation
+
+/// Follows how loud the recording is, in slices of 20 ms.
+///
+/// It answers two different questions, with two different attitudes to doubt:
+///
+/// - "Has the person paused?" is a good guess. A wrong answer wastes a little work.
+/// - "Has there been only silence since this point?" must never be wrongly
+///   "yes", because the answer decides whether later audio is ignored. It says
+///   yes only when every slice is about as quiet as the quietest moment heard.
+///
+/// Levels are in decibels relative to the loudest possible sound: 0 is the
+/// maximum, normal speech is around -25 and a quiet room is around -60.
+public struct SilenceTracker: Sendable {
+    private static let sliceLength = AudioFormat.sampleRate / 50
+
+    /// Speech is at least this much louder than the background.
+    private static let speechMargin: Float = 9
+    /// The background estimate drops at once but rises slowly (2 dB a second),
+    /// so a long sentence is not mistaken for a noisy room.
+    private static let backgroundRise: Float = 0.04
+    private static let backgroundRange: ClosedRange<Float> = -70 ... -40
+
+    /// "Certain" silence stays this close to the quietest moment heard.
+    private static let certainMargin: Float = 5
+    /// Anything louder than this is never certain silence, even in a loud room.
+    private static let loudestCertainSilence: Float = -45
+    /// Quieter than this is inaudible: a few steps of a 16-bit sample.
+    private static let inaudible: Float = -80
+
+    public private(set) var sampleCount = 0
+    /// Where the most recent speech ended, or nil if there has been none.
+    public private(set) var lastSpeechEnd: Int?
+
+    /// One level for each complete slice: 200 bytes for a second of audio.
+    private var levels: [Float] = []
+    private var current = Slice()
+    private var background = backgroundRange.upperBound
+    private var quietest = Float.infinity
+
+    public init() {}
+
+    public mutating func append(_ samples: [Int16]) {
+        for sample in samples {
+            current.add(sample)
+            if current.count == Self.sliceLength { finishSlice() }
+        }
+        sampleCount += samples.count
+    }
+
+    /// True once there has been speech followed by at least this much quiet.
+    public func hasPause(ofSamples length: Int) -> Bool {
+        guard let lastSpeechEnd else { return false }
+        return sampleCount - lastSpeechEnd >= length
+    }
+
+    /// True only if everything from `sample` onwards is certainly silence.
+    public func isOnlySilence(since sample: Int) -> Bool {
+        guard sample < sampleCount else { return true }
+        let limit = min(
+            max(quietest + Self.certainMargin, Self.inaudible), Self.loudestCertainSilence)
+        // Start with the slice that contains the sample, and include the
+        // unfinished slice at the end: a word may have just begun there.
+        let firstSlice = max(0, sample) / Self.sliceLength
+        return levels.dropFirst(firstSlice).allSatisfy { $0 <= limit } && current.level <= limit
+    }
+
+    /// The latest loudness from 0 to 1, for the waveform.
+    public var inputLevel: Float {
+        guard let latest = levels.last else { return 0 }
+        return min(max((latest + 60) / 50, 0), 1)
+    }
+
+    private mutating func finishSlice() {
+        let level = current.level
+        current = Slice()
+        levels.append(level)
+
+        // Perfect digital silence is a microphone that is still starting or is
+        // muted. It says nothing about how loud the room is.
+        guard level > -.infinity else { return }
+        quietest = min(quietest, level)
+        background = min(level, background + Self.backgroundRise)
+            .clamped(to: Self.backgroundRange)
+        if level > background + Self.speechMargin {
+            lastSpeechEnd = levels.count * Self.sliceLength
+        }
+    }
+
+    /// Running totals for one slice.
+    private struct Slice: Sendable {
+        var count = 0
+        private var sum = 0
+        private var sumOfSquares = 0
+
+        mutating func add(_ sample: Int16) {
+            let value = Int(sample)
+            count += 1
+            sum += value
+            sumOfSquares += value * value
+        }
+
+        /// Loudness, ignoring any constant offset added by the microphone.
+        var level: Float {
+            guard count > 0 else { return -.infinity }
+            let mean = Double(sum) / Double(count)
+            let power = Double(sumOfSquares) / Double(count) - mean * mean
+            guard power > 0 else { return -.infinity }
+            return Float(10 * log10(power / (32_768 * 32_768)))
+        }
+    }
+}
+
+extension Comparable {
+    fileprivate func clamped(to range: ClosedRange<Self>) -> Self {
+        min(max(self, range.lowerBound), range.upperBound)
+    }
+}

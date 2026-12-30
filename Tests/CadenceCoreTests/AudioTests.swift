@@ -1,0 +1,125 @@
+import Foundation
+import Testing
+
+@testable import CadenceCore
+
+struct RecordingFileTests {
+    let folder: TemporaryFolder
+    let url: URL
+
+    init() throws {
+        folder = try TemporaryFolder()
+        url = folder.url.appendingPathComponent("a.wav")
+    }
+
+    @Test func recordingCutOffByACrashIsRecoveredWithEverySample() throws {
+        let samples = speech(0.5)
+        let file = try RecordingFile(creating: url)
+        try file.append(samples)
+        // The crash: no finish(), and half a sample written at the end.
+        let raw = try FileHandle(forWritingTo: url)
+        try raw.seekToEnd()
+        try raw.write(contentsOf: Data([7]))
+        try raw.close()
+
+        #expect(try RecordingFile.repair(url) == samples.count)
+        #expect(try statedSampleCount(url) == samples.count)
+        let audio = try Data(contentsOf: url).dropFirst(44)
+        #expect(Data(audio) == samples.withUnsafeBytes { Data($0) })
+    }
+
+    @Test func snapshotIsCompleteAndRecordingCarriesOn() throws {
+        let copy = folder.url.appendingPathComponent("a.draft")
+        let file = try RecordingFile(creating: url)
+        try file.append(speech(0.5))
+        #expect(try file.writeSnapshot(to: copy) == 8_000)
+        try file.append(speech(0.25))
+        try file.finish()
+
+        #expect(try statedSampleCount(copy) == 8_000)
+        #expect(try statedSampleCount(url) == 12_000)
+        #expect(try permissions(copy) == 0o600)
+    }
+
+    /// Every field an independent WAV reader checks, byte for byte.
+    @Test func headerIsSixteenKilohertzMonoSixteenBit() throws {
+        let file = try RecordingFile(creating: url)
+        try file.append([1, -2])
+        try file.finish()
+        let expected: [UInt8] =
+            Array("RIFF".utf8) + [40, 0, 0, 0] + Array("WAVEfmt ".utf8) + [16, 0, 0, 0, 1, 0, 1, 0]
+            + [0x80, 0x3E, 0, 0, 0, 0x7D, 0, 0, 2, 0, 16, 0] + Array("data".utf8) + [4, 0, 0, 0]
+            + [1, 0, 0xFE, 0xFF]
+        #expect(try Array(Data(contentsOf: url)) == expected)
+    }
+}
+
+struct SilenceTrackerTests {
+    private func tracker(_ sounds: [Int16]...) -> SilenceTracker {
+        var tracker = SilenceTracker()
+        sounds.forEach { tracker.append($0) }
+        return tracker
+    }
+
+    @Test func steadyRoomNoiseAfterSpeechIsCertainSilence() {
+        let tracker = tracker(speech(1), room(1))
+        #expect(tracker.isOnlySilence(since: 16_000))
+        #expect(!tracker.isOnlySilence(since: 15_000))
+    }
+
+    @Test func quietLastWordIsNeverCertainSilence() {
+        #expect(!tracker(speech(1), room(0.5), quietWord(), room(0.5)).isOnlySilence(since: 16_000))
+    }
+
+    /// The word has only just begun: less than one 20 ms slice of it exists.
+    @Test func wordStartingInTheLastMomentIsNoticed() {
+        #expect(!tracker(speech(1), room(0.5), speech(0.01)).isOnlySilence(since: 16_000))
+    }
+
+    /// With no quiet moment to compare against, soft speech must not become the
+    /// definition of silence.
+    @Test func softSpeechFromTheFirstMomentIsNotSilence() {
+        #expect(!tracker(noise(1, level: -42)).isOnlySilence(since: 0))
+        #expect(!tracker(noise(0.5, level: -50), room(1)).isOnlySilence(since: 0))
+    }
+
+    @Test func mutedMicrophoneIsSilence() {
+        #expect(tracker([Int16](repeating: 0, count: 16_000)).isOnlySilence(since: 0))
+    }
+
+    @Test(arguments: [-65.0, -55, -48])
+    func pauseIsFoundInQuietAndNoisyRooms(background: Double) {
+        var tracker = tracker(noise(1, level: background), speech(1), noise(0.2, level: background))
+        #expect(!tracker.hasPause(ofSamples: 4_800))
+        tracker.append(noise(0.2, level: background))
+        #expect(tracker.hasPause(ofSamples: 4_800))
+    }
+
+    @Test func roomNoiseAloneIsNotAPauseAfterSpeech() {
+        #expect(!tracker(room(3)).hasPause(ofSamples: 4_800))
+    }
+}
+
+struct DraftPolicyTests {
+    private let policy = DraftPolicy()
+    private var paused: SilenceTracker {
+        var tracker = SilenceTracker()
+        tracker.append(speech(1) + room(0.5))
+        return tracker
+    }
+
+    @Test func draftsOncePerPauseAndOneAtATime() {
+        #expect(policy.shouldDraft(paused, draftedSamples: 0, draftInFlight: false))
+        #expect(!policy.shouldDraft(paused, draftedSamples: 0, draftInFlight: true))
+        #expect(!policy.shouldDraft(paused, draftedSamples: 20_000, draftInFlight: false))
+    }
+
+    @Test func doubtfulDraftsAreNotUsed() {
+        func canUse(_ draft: Transcript) -> Bool {
+            policy.canUse(draft, coveringSamples: 20_000, of: paused)
+        }
+        #expect(canUse(Transcript(text: "Hello.")))
+        #expect(!canUse(Transcript(text: "Hello.", hitLimit: true)))
+        #expect(!canUse(Transcript(text: " ")))
+    }
+}
