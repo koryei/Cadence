@@ -34,7 +34,9 @@ final class Services {
         let clock = SystemClock()
 
         inserter = CursorInserter(
-            corrections: CorrectionWatcher { correction in
+            corrections: CorrectionWatcher(
+                isKnownName: { matcher?.knows($0) ?? false }
+            ) { correction in
                 // Nothing is lost if this fails: the word can be corrected again.
                 try? vocabulary.learn(correction)
             })

@@ -26,14 +26,15 @@ enum CorrectionRules {
     private static let longestWord = 30
 
     static func corrections(
-        from inserted: String, to edited: String, kind: (String) -> WordKind
+        from inserted: String, to edited: String,
+        isKnownName: (String) -> Bool = { _ in false }, kind: (String) -> WordKind
     ) -> [Correction] {
         let changes = Changes(from: inserted, to: edited)
         // More than that is rewriting, not correcting.
         guard changes.replaced.count <= mostChanges else { return [] }
         return changes.replaced.compactMap { old, new in
             guard old.count <= mostWordsHeard, new.count == 1 else { return nil }
-            return correction(from: old, to: new[0], kind: kind)
+            return correction(from: old, to: new[0], isKnownName: isKnownName, kind: kind)
         }
     }
 
@@ -44,7 +45,8 @@ enum CorrectionRules {
     }
 
     private static func correction(
-        from old: [String], to written: String, kind: (String) -> WordKind
+        from old: [String], to written: String, isKnownName: (String) -> Bool,
+        kind: (String) -> WordKind
     ) -> Correction? {
         let heardLetters = letters(old.joined())
         let writtenLetters = letters(written)
@@ -57,7 +59,8 @@ enum CorrectionRules {
             // A different name altogether is a change of mind, not a mishearing.
             2 * distance(heardLetters, writtenLetters)
                 <= max(heardLetters.count, writtenLetters.count),
-            kind(written) != .everyday
+            // Many names are in the dictionary as words: to whop is to beat.
+            kind(written) != .everyday || isKnownName(written)
         else { return nil }
 
         var needsRepeat = false

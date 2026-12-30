@@ -100,6 +100,34 @@ struct DesktopTests {
         #expect(learned.map(\.written) == ["Koryei"])
     }
 
+    /// The whole way: heard wrongly, corrected in another app, right next time.
+    @Test func correctingWAPToWhopFixesTheNextDictation() async throws {
+        let folder = try ScratchFolder()
+        try folder.write("Thanks. ", to: "note.txt")
+        let app = try open("com.apple.TextEdit", [folder.file("note.txt").path])
+        defer { app.forceTerminate() }
+        note("WAP is \(Spelling.kind(of: "WAP")), Whop is \(Spelling.kind(of: "Whop"))")
+
+        let matcher = try NameMatcher()
+        let store = VocabularyStore(directory: folder.url, matcher: matcher)
+        let watcher = CorrectionWatcher(isKnownName: matcher.knows) { try? store.learn($0) }
+        let spoken = "I sell it on WAP now. "
+        #expect(
+            await insert(spoken, with: CursorInserter(corrections: watcher)) == .inserted)
+        pause(1)
+        let field = try #require(focusedElement(of: app))
+        var word = CFRange(location: 13, length: 3)
+        let range = try #require(AXValueCreate(.cfRange, &word))
+        AXUIElementSetAttributeValue(field, "AXSelectedTextRange" as CFString, range)
+        AXUIElementSetAttributeValue(field, "AXSelectedText" as CFString, "Whop" as CFString)
+        #expect(text(of: app) == "I sell it on Whop now. Thanks. ")
+        for _ in 1...25 where store.dictionary.entries.isEmpty {
+            try await Task.sleep(for: .milliseconds(300))
+        }
+        let nextLaunch = VocabularyStore(directory: folder.url, matcher: matcher)
+        #expect(nextLaunch.clean("Open WAP for me.") == "Open Whop for me.")
+    }
+
     @Test func microphoneDeliversEverythingAndCanBeUsedAgain() async throws {
         guard let device = InputDevice.current else {
             note("this Mac has no microphone")

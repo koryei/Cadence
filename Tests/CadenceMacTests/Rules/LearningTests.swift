@@ -48,6 +48,20 @@ struct CorrectionTests {
         #expect(learned(inserted, edited).isEmpty)
     }
 
+    /// "Whop" is also an English word.
+    @Test func aKnownBrandIsLearnedEvenIfItIsAWord() throws {
+        let matcher = try NameMatcher()
+        func learned(_ inserted: String, _ edited: String) -> [Correction] {
+            CorrectionRules.corrections(from: inserted, to: edited, isKnownName: matcher.knows) {
+                ["whop", "shop"].contains($0.lowercased()) ? .everyday : .unknown
+            }
+        }
+        let wap = Correction(heard: "WAP", written: "Whop", needsRepeat: false)
+        #expect(learned("I sell it on WAP now.", "I sell it on Whop now.") == [wap])
+        #expect(learned("I sell it on WAP now.", "I sell it on whop now.").isEmpty)
+        #expect(learned("Go to the shop now.", "Go to the Whop now.").isEmpty)
+    }
+
     @Test func halfTypedWordsAndSentMessagesDoNotCount() {
         var watch = CorrectionWatch(inserted: "Ask Koriey about it.")
         for text in ["Ask Kor about it.", "Ask Korye about it."] {
@@ -80,6 +94,14 @@ struct LearningTests {
         #expect(store.dictionary.entries.map(\.isLearned) == [true])
         try store.learn(correction("Whop", "wop"))
         #expect(store.dictionary.entries.isEmpty)
+    }
+
+    @Test func aLearnedBrandReachesTheNextDictation() throws {
+        let folder = try ScratchFolder()
+        let store = VocabularyStore(directory: folder.url, matcher: try NameMatcher())
+        try store.learn(correction("WAP", "Whop"))
+        #expect(store.clean("My WAP store is live, and wap's fees are low.")
+            == "My Whop store is live, and Whop's fees are low.")
     }
 
     @Test func aBetterSpellingReplacesTheLearnedOne() throws {

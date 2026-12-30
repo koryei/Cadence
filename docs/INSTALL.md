@@ -65,7 +65,7 @@ account. Recordings that could not be turned into text stay until you delete the
 Everything is in `~/Library/Application Support/Cadence`.
 
 If you correct a name within a few seconds of dictating it, Cadence remembers your
-spelling. To do that it looks again at the text it just inserted, for up to 15 seconds,
+spelling. To do that it looks again at the text it just inserted, for 4 to 6 seconds,
 and keeps only the corrected word. It never reads password fields. What it learned is
 listed under Dictionary in Settings, where you can change or remove it. It stays on your
 Mac.

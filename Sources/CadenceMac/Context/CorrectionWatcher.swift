@@ -12,25 +12,32 @@ public final class CorrectionWatcher: Sendable {
     private static let pause = Duration.milliseconds(500)
     /// A pasted text needs a moment to arrive.
     private static let looksUntilArrival = 3
-    /// 10 seconds, or up to 15 if someone is still typing by then.
-    private static let usualLooks = 20
-    private static let mostLooks = 30
+    /// 4 seconds. An edit that is under way by then gets up to 2 more to finish,
+    /// so that a word which is only half typed is never learned.
+    private static let usualLooks = 8
+    private static let mostLooks = 12
 
+    private let isKnownName: @Sendable (String) -> Bool
     private let learn: @MainActor @Sendable (Correction) -> Void
     private let current = Mutex<Task<Void, Never>?>(nil)
 
-    public init(learn: @escaping @MainActor @Sendable (Correction) -> Void) {
+    /// - Parameter isKnownName: whether a spelling is a name Cadence knows.
+    public init(
+        isKnownName: @escaping @Sendable (String) -> Bool = { _ in false },
+        learn: @escaping @MainActor @Sendable (Correction) -> Void
+    ) {
+        self.isKnownName = isKnownName
         self.learn = learn
     }
 
     /// Replaces the watch over the previous text.
     func watch(_ inserted: InsertedText) {
-        let next = Task.detached(priority: .utility) { [learn] in
+        let next = Task.detached(priority: .utility) { [isKnownName, learn] in
             guard let edited = await Self.follow(inserted), edited != inserted.text else { return }
             await MainActor.run {
-                let corrections = CorrectionRules.corrections(from: inserted.text, to: edited) {
-                    Spelling.kind(of: $0)
-                }
+                let corrections = CorrectionRules.corrections(
+                    from: inserted.text, to: edited, isKnownName: isKnownName
+                ) { Spelling.kind(of: $0) }
                 for correction in corrections { learn(correction) }
             }
         }
