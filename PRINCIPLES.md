@@ -54,6 +54,10 @@ inside the app that needs a terminal.
 The Polished mode switch is an approved exception, because it trades speed for
 quality in a way only the user can judge.
 
+The "Update automatically" switch is a second approved exception. It is on by
+default. People who chose Cadence for its privacy can use it to stop every network
+call after setup.
+
 ## 7. A finished core beats wide coverage
 
 **Rule:** When covering more cases conflicts with finishing the main dictation
@@ -68,3 +72,6 @@ the main loop is solid.
 - 2026-12-29: Initial set, approved by the project owner.
 - 2026-12-29: Recorded Polished mode as an exception to principles 4 and 6. The
   owner approved it because full AI cleanup is unlikely to fit within 500 ms.
+- 2026-12-30: Recorded the "Update automatically" switch as a second exception to
+  principle 6. The owner approved it so that people can switch off all network use
+  after setup.
