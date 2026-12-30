@@ -255,6 +255,28 @@ The sequence is gated, not scheduled:
 6. Polished mode.
 7. Languages and other platforms, only after the rest is proven.
 
+### The model question, reopened on data
+
+The accuracy work merged on 2026-12-30 closed every decoder-side idea: a personal
+dictionary used as an initial prompt, wider beams, and retries on unsure windows all
+made the held-out set worse or changed nothing. The reason is in the data: 330 of 358
+errors are confident mishearings of ordinary words, and a repetition loop scores a
+higher confidence than the correct sentence. Formatting cannot repair a word that was
+heard wrongly, so Zero Edit Rate is capped by the model until the model changes.
+
+The decision is reopened on measurements rather than opinion, and only once the speed
+and memory wins have landed (trimmed encoder, queued decoder, one model buffer):
+
+1. Build the engine with `small.en` and measure it with `bench/perf.sh full` on the
+   owner's M5: burst median and p95, peak memory, and held-out word error rate.
+2. Repeat with quantised weights, if `whisper.blood` can load them, and record whether
+   accuracy survives.
+3. Choose 2.0's default from those tables against the stated limits, 80 ms bursts and
+   200 MB peak.
+
+Until then `base.en` stays the default. Every measurement here needs the owner's Mac
+and a green pull request, as CLAUDE.md requires.
+
 ### What the owner decided (2026-12-30)
 
 - **Languages:** English only for 2.0. Multilingual waits until after it ships, to
