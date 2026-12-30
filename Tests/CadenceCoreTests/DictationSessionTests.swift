@@ -1,0 +1,416 @@
+import Foundation
+import Synchronization
+import Testing
+
+@testable import CadenceCore
+
+/// A session with stand-ins around it, and real files on disk.
+private final class Rig: Sendable {
+    let folder: TemporaryFolder
+    let clock = ManualClock()
+    let microphone: FakeMicrophone
+    let inserter: FakeInserter
+    let history: HistoryStore
+    let session: DictationSession
+    let started = Locked<[FakeEngine]>([])
+    private let requests: AsyncStream<FakeEngine.Request>
+
+    init(
+        microphone: FakeMicrophone = FakeMicrophone(), inserter: FakeInserter = FakeInserter(),
+        folder: TemporaryFolder? = nil,
+        startEngine: (@Sendable () throws -> any SpeechEngine)? = nil,
+        cleanUp: @escaping @Sendable (String) -> String = { $0 }
+    ) throws {
+        self.folder = try folder ?? TemporaryFolder()
+        self.microphone = microphone
+        self.inserter = inserter
+        history = try HistoryStore(directory: self.folder.url, clock: clock)
+        let (requests, sender) = AsyncStream.makeStream(of: FakeEngine.Request.self)
+        self.requests = requests
+        session = DictationSession(
+            .init(
+                microphone: microphone, inserter: inserter, history: history, clock: clock,
+                startEngine: startEngine ?? { [started] in
+                    let engine = FakeEngine(requests: sender)
+                    started.value.withLock { $0.append(engine) }
+                    return engine
+                },
+                cleanUp: cleanUp))
+    }
+
+    /// Presses the key and waits until the microphone is on.
+    func press() async {
+        session.press()
+        await state { if case .listening = $0 { true } else { false } }
+    }
+
+    func nextRequest() async -> FakeEngine.Request {
+        for await request in requests { return request }
+        fatalError("The session went away")
+    }
+
+    @discardableResult
+    func result() async -> DictationState { await state(\.isFinal) }
+
+    @discardableResult
+    func state(_ matches: (DictationState) -> Bool) async -> DictationState {
+        for await state in session.states where matches(state) { return state }
+        fatalError("The session went away")
+    }
+
+    var inserted: [String] { inserter.inserted.withLock { $0 } }
+}
+
+/// A lock that can be captured by a closure.
+private final class Locked<Value: Sendable>: Sendable {
+    let value: Mutex<Value>
+    init(_ value: Value) { self.value = Mutex(value) }
+}
+
+@Suite(.timeLimit(.minutes(1)))
+struct DictationSessionTests {
+    private func onlyEntry(_ store: HistoryStore) async throws -> HistoryEntry {
+        let entries = await store.entries()
+        try #require(entries.count == 1)
+        return entries[0]
+    }
+
+    // MARK: - The normal path and drafts
+
+    @Test func wholeRecordingIsTidiedStoredAndInserted() async throws {
+        let rig = try Rig(cleanUp: { $0.replacingOccurrences(of: "um ", with: "") })
+        // The last syllable is still in the microphone when the key goes up.
+        rig.microphone.tail.withLock { $0 = speech(0.1) }
+        await rig.press()
+        rig.microphone.hear(speech(1))
+        rig.session.release()
+        let request = await rig.nextRequest()
+        #expect(request.sampleCount == 17_600)
+        rig.clock.advance(by: .milliseconds(200))
+        request.reply(" um hello")
+
+        #expect(await rig.result() == .inserted)
+        #expect(rig.inserted == ["hello"])
+        let entry = try await onlyEntry(rig.history)
+        #expect(entry.outcome == .inserted)
+        #expect(entry.originalText == "um hello")
+        #expect(entry.timings.releaseToInserted == 0.2)
+        #expect(rig.folder.files("wav").isEmpty)
+        #expect(request.engine.isStopped)
+    }
+
+    @Test func draftIsUsedWhenOnlySilenceFollows() async throws {
+        let rig = try Rig()
+        await rig.press()
+        rig.microphone.hear(speech(1) + room(0.5))
+        let draft = await rig.nextRequest()
+        rig.microphone.hear(room(0.5))
+        rig.session.release()
+        // Still in flight at release: it is waited for, not repeated.
+        await rig.state { $0 == .processing }
+        draft.reply("hello")
+        #expect(await rig.result() == .inserted)
+        #expect(rig.inserted == ["hello"])
+        #expect(try await onlyEntry(rig.history).timings.usedDraft)
+        #expect(rig.folder.files("draft").isEmpty)
+    }
+
+    /// The case PLAN.md worries about most, whether the draft is finished or
+    /// still running when the person speaks again.
+    @Test(arguments: [true, false], [quietWord(), speech(0.3)])
+    func wordsAfterADraftAreNeverLost(draftFinishesFirst: Bool, lastWord: [Int16]) async throws {
+        let rig = try Rig()
+        await rig.press()
+        rig.microphone.hear(speech(1) + room(0.5))
+        let draft = await rig.nextRequest()
+        if draftFinishesFirst { draft.reply("send it") }
+        rig.microphone.hear(lastWord + room(0.1))
+        rig.session.release()
+        if !draftFinishesFirst { draft.reply("send it") }
+
+        let whole = await rig.nextRequest()
+        #expect(whole.sampleCount == 24_000 + 4_800 + 1_600)
+        whole.reply("send it please")
+        await rig.result()
+        #expect(rig.inserted == ["send it please"])
+    }
+
+    // MARK: - Failures
+
+    @Test func engineDeathIsRetriedWithAFreshEngine() async throws {
+        let rig = try Rig()
+        await rig.press()
+        rig.microphone.hear(speech(1))
+        rig.session.release()
+        let first = await rig.nextRequest()
+        first.fail(.exited)
+        let second = await rig.nextRequest()
+        #expect(second.engine !== first.engine)
+        #expect(first.engine.isStopped)
+        second.reply("hello")
+        #expect(await rig.result() == .inserted)
+    }
+
+    @Test func failedDraftDoesNotAffectTheResult() async throws {
+        let rig = try Rig()
+        await rig.press()
+        rig.microphone.hear(speech(1) + room(0.5))
+        await rig.nextRequest().fail(.exited)
+        rig.session.release()
+        let whole = await rig.nextRequest()
+        #expect(whole.sampleCount == 24_000)
+        whole.reply("hello")
+        await rig.result()
+        #expect(rig.inserted == ["hello"])
+    }
+
+    @Test func recordingSurvivesTwoEngineFailuresAndCanBeRetried() async throws {
+        let rig = try Rig()
+        await rig.press()
+        rig.microphone.hear(speech(1))
+        rig.session.release()
+        await rig.nextRequest().fail(.exited)
+        await rig.nextRequest().fail(.timedOut)
+        #expect(await rig.result() == .failed(.notTranscribed))
+        let entry = try await onlyEntry(rig.history)
+        #expect(entry.outcome == .notTranscribed)
+
+        let retried = Task { try await rig.session.retry(entry.id) }
+        let request = await rig.nextRequest()
+        #expect(request.sampleCount == 16_000)
+        request.reply("hello")
+        #expect(try await retried.value.text == "hello")
+        #expect(try await onlyEntry(rig.history).outcome == .saved)
+        #expect(rig.inserted.isEmpty)
+        #expect(rig.folder.files("wav").isEmpty)
+        #expect(request.engine.isStopped)
+    }
+
+    @Test func missingEngineKeepsTheRecording() async throws {
+        let rig = try Rig(startEngine: { throw TestFailure() })
+        await rig.press()
+        rig.microphone.hear(speech(1))
+        rig.session.release()
+        #expect(await rig.result() == .failed(.notTranscribed))
+        #expect(rig.folder.files("wav").count == 1)
+    }
+
+    @Test func failedInsertionLeavesTheTextInHistory() async throws {
+        let rig = try Rig(inserter: FakeInserter(.notInserted(.noTextField)))
+        await rig.press()
+        rig.microphone.hear(speech(1))
+        rig.session.release()
+        await rig.nextRequest().reply("hello")
+        #expect(await rig.result() == .savedToHistoryOnly(.insertionFailed(.noTextField)))
+        let entry = try await onlyEntry(rig.history)
+        #expect(entry.outcome == .saved)
+        #expect(entry.text == "hello")
+    }
+
+    @Test func unpluggedMicrophoneStillDeliversWhatWasSaid() async throws {
+        let rig = try Rig()
+        await rig.press()
+        rig.microphone.hear(speech(1))
+        rig.microphone.fail()  // the key is still held
+        let request = await rig.nextRequest()
+        #expect(request.sampleCount == 16_000)
+        request.reply("hello")
+        #expect(await rig.result() == .inserted)
+        #expect(try await onlyEntry(rig.history).detail != nil)
+    }
+
+    @Test func brokenMicrophoneIsReportedAndLeavesNothingBehind() async throws {
+        let rig = try Rig(microphone: FakeMicrophone(isBroken: true))
+        rig.session.press()
+        #expect(await rig.result() == .failed(.microphoneUnavailable))
+        #expect(rig.folder.files("wav").isEmpty)
+    }
+
+    /// If history cannot be written, the cursor and the recording are the only
+    /// places left for the words. Both must be used.
+    @Test func unwritableHistoryStillInsertsAndKeepsTheRecording() async throws {
+        let rig = try Rig()
+        await rig.press()
+        rig.microphone.hear(speech(1))
+        rig.session.release()
+        let request = await rig.nextRequest()
+        // A folder where the entry should go makes saving fail, even for root.
+        let recording = try #require(rig.folder.files("wav").first)
+        let blocker = recording.deletingPathExtension().appendingPathExtension("json")
+        try FileManager.default.createDirectory(
+            at: blocker.appendingPathComponent("x"), withIntermediateDirectories: true)
+        request.reply("hello")
+        #expect(await rig.result() == .inserted)
+        #expect(rig.inserted == ["hello"])
+        #expect(rig.folder.files("wav").count == 1)
+    }
+
+    @Test func cleanupThatRemovesEverythingIsNotTrusted() async throws {
+        let rig = try Rig(cleanUp: { _ in "" })
+        await rig.press()
+        rig.microphone.hear(speech(1))
+        rig.session.release()
+        await rig.nextRequest().reply("um")
+        await rig.result()
+        #expect(rig.inserted == ["um"])
+    }
+
+    @Test func transcriptThatMayBeCutOffKeepsItsRecording() async throws {
+        let rig = try Rig()
+        await rig.press()
+        rig.microphone.hear(speech(1))
+        rig.session.release()
+        await rig.nextRequest().reply("hello", hitLimit: true)
+        #expect(await rig.result() == .inserted)
+        #expect(try await onlyEntry(rig.history).mayBeIncomplete)
+        #expect(rig.folder.files("wav").count == 1)
+    }
+
+    // MARK: - Ending early
+
+    @Test func silenceIsDiscardedWithoutAskingTheEngine() async throws {
+        let rig = try Rig()
+        await rig.press()
+        rig.microphone.hear(room(1))
+        rig.session.release()
+        #expect(await rig.result() == .failed(.noSpeech))
+        #expect(await rig.history.entries().isEmpty)
+        #expect(rig.folder.files("wav").isEmpty)
+    }
+
+    @Test func soundWithoutWordsIsKept() async throws {
+        let rig = try Rig()
+        await rig.press()
+        rig.microphone.hear(speech(1))
+        rig.session.release()
+        await rig.nextRequest().reply("  ")
+        #expect(await rig.result() == .savedToHistoryOnly(.noWords))
+        #expect(rig.folder.files("wav").count == 1)
+    }
+
+    @Test func veryShortPressInsertsNothingButKeepsASound() async throws {
+        let rig = try Rig()
+        await rig.press()
+        rig.microphone.hear(speech(0.2))
+        rig.session.release()
+        #expect(await rig.result() == .savedToHistoryOnly(.tooShort))
+        #expect(rig.inserted.isEmpty)
+        #expect(rig.folder.files("wav").count == 1)
+    }
+
+    @Test(arguments: [true, false])
+    func cancelledDictationIsKeptAndNotInserted(whileProcessing: Bool) async throws {
+        let rig = try Rig()
+        await rig.press()
+        rig.microphone.hear(speech(1))
+        if whileProcessing {
+            rig.session.release()
+            _ = await rig.nextRequest()
+        }
+        rig.session.cancel()
+        #expect(await rig.result() == .savedToHistoryOnly(.cancelled))
+        #expect(rig.inserted.isEmpty)
+        #expect(try await onlyEntry(rig.history).outcome == .cancelled)
+        #expect(rig.folder.files("wav").count == 1)
+        #expect(rig.started.value.withLock { $0.allSatisfy(\.isStopped) })
+    }
+
+    @Test func pressWhileProcessingIsIgnoredAndTheNextOneWorks() async throws {
+        let rig = try Rig()
+        await rig.press()
+        rig.microphone.hear(speech(1))
+        rig.session.release()
+        let request = await rig.nextRequest()
+        rig.session.press()
+        rig.session.release()
+        request.reply("first")
+        #expect(await rig.result() == .inserted)
+
+        await rig.press()
+        rig.microphone.hear(speech(1))
+        rig.session.release()
+        await rig.nextRequest().reply("second")
+        await rig.result()
+        #expect(rig.inserted == ["first", "second"])
+    }
+
+    @Test(arguments: [true, false])
+    func quittingKeepsTheRecordingAndStopsTheEngine(whileProcessing: Bool) async throws {
+        let rig = try Rig()
+        await rig.press()
+        rig.microphone.hear(speech(1))
+        if whileProcessing {
+            rig.session.release()
+            _ = await rig.nextRequest()
+        }
+        await rig.session.quit()
+        // Checked as the next launch would see it.
+        let disk = try rig.folder.copy()
+        let next = try HistoryStore(directory: disk.url, clock: rig.clock)
+        let entry = try await onlyEntry(next)
+        #expect(entry.outcome == .notTranscribed)
+        #expect(entry.duration == 1)
+        #expect(rig.inserted.isEmpty)
+        #expect(rig.started.value.withLock { $0.allSatisfy(\.isStopped) })
+    }
+
+    // MARK: - Crashes
+
+    /// Copies the folder at each stage, as if Cadence had been killed there, and
+    /// opens the copy as the next launch would.
+    @Test func wordsSurviveACrashAtEveryStage() async throws {
+        let folder = try TemporaryFolder()
+        let duringInsertion = Locked<TemporaryFolder?>(nil)
+        let rig = try Rig(
+            inserter: FakeInserter(beforeInserting: {
+                let copy = try? folder.copy()
+                duringInsertion.value.withLock { $0 = copy }
+            }), folder: folder)
+
+        await rig.press()
+        // Exactly the pause a draft needs, so all of it is on disk by then.
+        rig.microphone.hear(speech(1) + room(0.3))
+        let draft = await rig.nextRequest()
+        let duringDraft = try folder.copy()
+        rig.microphone.hear(speech(0.5))
+        rig.session.release()
+        draft.reply("hello")
+        let whole = await rig.nextRequest()
+        let duringTranscription = try folder.copy()
+        whole.reply("hello again")
+        await rig.result()
+
+        for (crash, duration) in [(duringDraft, 1.3), (duringTranscription, 1.8)] {
+            let store = try HistoryStore(directory: crash.url, clock: rig.clock)
+            let entry = try await onlyEntry(store)
+            #expect(entry.outcome == .notTranscribed)
+            #expect(entry.duration == duration)
+            let recording = try #require(await store.recording(entry.id))
+            #expect(try statedSampleCount(recording) == Int((duration * 16_000).rounded()))
+            #expect(crash.files("draft").isEmpty)
+        }
+
+        let crash = try #require(duringInsertion.value.withLock { $0 })
+        let store = try HistoryStore(directory: crash.url, clock: rig.clock)
+        let entry = try await onlyEntry(store)
+        #expect(entry.text == "hello again")
+        #expect(entry.outcome == .saved)
+        #expect(crash.files("wav").isEmpty)
+    }
+
+    /// Everything real except the microphone, cursor and speech model.
+    @Test func worksWithARealEngineProcess() async throws {
+        let clock = SystemClock()
+        let rig = try Rig(startEngine: {
+            try EngineProcess(
+                executable: FakeEngineScript.url, model: URL(fileURLWithPath: "/normal"),
+                clock: clock)
+        })
+        await rig.press()
+        rig.microphone.hear(speech(1))
+        rig.session.release()
+        #expect(await rig.result() == .inserted)
+        // The fake engine answers with the path it was given.
+        #expect(rig.inserted.first?.hasSuffix(".wav") == true)
+    }
+}
