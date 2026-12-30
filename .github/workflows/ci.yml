@@ -53,6 +53,8 @@ jobs:
       # prove that the benchmark itself works, with a pretend engine.
       - run: swift build --package-path bench -c release
       - run: swift test --package-path bench
+      # Checks the window comparison against a stand-in engine, so it needs no Mac, model or GPU.
+      - run: python3 engine/diagnostics/test_measure.py
       - run: python3 bench/scripts/test_prepare_perf_clips.py
       - run: python3 bench/scripts/smoke_test.py bench/.build/release
         timeout-minutes: 4

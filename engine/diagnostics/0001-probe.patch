@@ -1,8 +1,8 @@
 diff --git a/src/decoder.blood b/src/decoder.blood
-index d014c36..1d38d9d 100644
+index 4806614..a243c1b 100644
 --- a/src/decoder.blood
 +++ b/src/decoder.blood
-@@ -61,38 +61,38 @@ pub fn Decoder.open(g: Gpu, m: Model, l: Lanes, en: Encoder) -> Decoder needs {
+@@ -62,38 +62,38 @@ pub fn Decoder.open(g: Gpu, m: Model, l: Lanes, en: Encoder) -> Decoder needs {
      let rd = rows * d * 4
      let full: Vec<u8> = []
      for _r in 0u32..MAX_ROWS { full.push_u32_le(CROSS_CAP) }
@@ -62,7 +62,7 @@ index d014c36..1d38d9d 100644
          mm: DecMatmulPipes.open(g, l)?,
          attn: DecAttnPipes.open(g, l)?,
          ops: OpsPipes.open(g, l)?,
-@@ -106,9 +106,9 @@ pub fn Decoder.grow(mut dc: Decoder, g: Gpu, en: Encoder) needs { GpuSys } fails
+@@ -107,9 +107,9 @@ pub fn Decoder.grow(mut dc: Decoder, g: Gpu, en: Encoder) needs { GpuSys } fails
      dc.vc = en.vc
      if en.n_slots <= dc.n_slots { return }
      let bytes = en.n_slots.to_u64() * dc.self_stride.to_u64() * 2
@@ -74,7 +74,7 @@ index d014c36..1d38d9d 100644
      dc.ks.free()
      dc.vs.free()
      dc.ks = ks
-@@ -145,7 +145,10 @@ pub fn Decoder.step(dc: Decoder, g: Gpu, m: Model, rows: [Row], want_no_speech:
+@@ -152,7 +152,10 @@ pub fn Decoder.step(dc: Decoder, g: Gpu, m: Model, rows: [Row], want_no_speech:
      let w = m.weights
      let d = dc.cfg.d
      let hh = dc.cfg.n_head
@@ -85,7 +85,7 @@ index d014c36..1d38d9d 100644
      dc.ops.enc_embed(e, z(dc.tok), z(dc.pos), w, m.embed, m.dec_pos, z(dc.a), z(dc.b), b)?
      e.barrier()?
      dc.ops.enc_add_ln(e, z(dc.a), z(dc.b), w, m.dec[0].self_attn.ln, z(dc.h), z(dc.y), b, d, b)?
-@@ -155,6 +158,7 @@ pub fn Decoder.step(dc: Decoder, g: Gpu, m: Model, rows: [Row], want_no_speech:
+@@ -162,6 +165,7 @@ pub fn Decoder.step(dc: Decoder, g: Gpu, m: Model, rows: [Row], want_no_speech:
      let n_layers = m.dec.len()
      for l in 0u64..n_layers {
          let blk = m.dec[l]
@@ -93,7 +93,7 @@ index d014c36..1d38d9d 100644
          let s = blk.self_attn
          let .Some(c) = blk.cross else { fail GpuError { message: "decoder layer $l has no cross attention" } }
          let ks = At { buf: dc.ks, off: l * self_layer }
-@@ -190,11 +194,15 @@ pub fn Decoder.step(dc: Decoder, g: Gpu, m: Model, rows: [Row], want_no_speech:
+@@ -197,11 +201,15 @@ pub fn Decoder.step(dc: Decoder, g: Gpu, m: Model, rows: [Row], want_no_speech:
          dc.ops.enc_add_ln(e, z(dc.h), z(dc.o), w, next, z(dc.h), z(dc.y), b, d, b)?
          e.barrier()?
      }
@@ -109,7 +109,7 @@ index d014c36..1d38d9d 100644
      let raw: Vec<u8> = Vec.filled(n * 16, 0u8)
      dc.out.read(0, mut raw)?
      let picks: Vec<Pick> = []
-@@ -205,6 +213,7 @@ pub fn Decoder.step(dc: Decoder, g: Gpu, m: Model, rows: [Row], want_no_speech:
+@@ -212,6 +220,7 @@ pub fn Decoder.step(dc: Decoder, g: Gpu, m: Model, rows: [Row], want_no_speech:
              no_speech: std.f32.from_bits(std.bytes.load_u32_le(raw, 16 * i + 8)),
          })
      }
@@ -117,7 +117,7 @@ index d014c36..1d38d9d 100644
      picks
  }
  
-@@ -259,6 +268,7 @@ pub fn Decoder.greedy(dc: Decoder, g: Gpu, m: Model, slots: [u32], mut step_ns:
+@@ -267,6 +276,7 @@ pub fn Decoder.greedy(dc: Decoder, g: Gpu, m: Model, slots: [u32], cross: [u32],
              }
          }
          step += 1
@@ -126,10 +126,10 @@ index d014c36..1d38d9d 100644
      let out: Vec<Decoded> = []
      for i in 0u64..n {
 diff --git a/src/encoder.blood b/src/encoder.blood
-index 8eddd2f..82eb43f 100644
+index 6063ed5..68ea4d6 100644
 --- a/src/encoder.blood
 +++ b/src/encoder.blood
-@@ -48,30 +48,30 @@ pub fn Encoder.open(g: Gpu, m: Model, l: Lanes, n_slots: u32) -> Encoder needs {
+@@ -67,30 +67,30 @@ pub fn Encoder.open(g: Gpu, m: Model, l: Lanes, n_slots: u32) -> Encoder needs {
      let td = ctx * d * 4
      let slot_ids: Vec<u8> = []
      for i in 0u32..MAX_ROWS { slot_ids.push_u32_le(i) }
@@ -178,7 +178,7 @@ index 8eddd2f..82eb43f 100644
          mm: EncMatmulPipes.open(g, l)?,
          att: EncAttnPipes.open(g, l)?,
          ops: OpsPipes.open(g, l)?,
-@@ -83,9 +83,9 @@ pub fn Encoder.open(g: Gpu, m: Model, l: Lanes, n_slots: u32) -> Encoder needs {
+@@ -102,9 +102,9 @@ pub fn Encoder.open(g: Gpu, m: Model, l: Lanes, n_slots: u32) -> Encoder needs {
  pub fn Encoder.grow(mut en: Encoder, g: Gpu, n_slots: u32) needs { GpuSys } fails { GpuError } {
      if n_slots <= en.n_slots { return }
      let bytes = n_slots.to_u64() * en.slot_stride.to_u64() * 2
@@ -190,47 +190,47 @@ index 8eddd2f..82eb43f 100644
      en.kc.free()
      en.vc.free()
      en.kc = kc
-@@ -106,6 +106,7 @@ pub fn Encoder.enc_window(en: Encoder, e: Enc, mel: Mel, first: u32, n: u32) nee
- pub fn Encoder.enc_body(en: Encoder, e: Enc, m: Model) needs { GpuSys } fails { GpuError } {
+@@ -128,6 +128,7 @@ pub fn Encoder.enc_window(en: Encoder, e: Enc, mel: Mel, first: u32, n: u32, n_m
+ pub fn Encoder.enc_body(en: Encoder, e: Enc, m: Model, n_mel: u32, n_pos: u32) needs { GpuSys } fails { GpuError } {
      let w = m.weights
      let d = en.cfg.d
 +    e.stage("conv", 0)
-     en.mm.enc(e, w, m.conv1, at0(en.x1), at0(en.h1), WIN, true)?
+     en.mm.enc(e, w, m.conv1, at0(en.x1), at0(en.h1), n_mel, true)?
      e.barrier()?
-     en.ops.enc_unfold2(e, at0(en.h1), at0(en.x2), WIN, CTX, d, 2)?
-@@ -118,6 +119,7 @@ pub fn Encoder.enc_body(en: Encoder, e: Enc, m: Model) needs { GpuSys } fails {
+     en.ops.enc_unfold2(e, at0(en.h1), at0(en.x2), n_mel, n_pos, d, 2)?
+@@ -140,6 +141,7 @@ pub fn Encoder.enc_body(en: Encoder, e: Enc, m: Model, n_mel: u32, n_pos: u32) n
      for i in 0u64..n_layers {
          let b = m.enc[i]
          let s = b.self_attn
 +        e.stage("block", i.to_u32())
-         en.mm.enc(e, w, s.q, at0(en.y), at0(en.q), CTX, false)?
-         en.mm.enc(e, w, s.k, at0(en.y), at0(en.k), CTX, false)?
-         en.mm.enc(e, w, s.v, at0(en.y), at0(en.v), CTX, false)?
-@@ -143,6 +145,7 @@ pub fn Encoder.enc_cross(en: Encoder, e: Enc, m: Model, slot: u32) needs { GpuSy
+         en.mm.enc(e, w, s.q, at0(en.y), at0(en.q), n_pos, false)?
+         en.mm.enc(e, w, s.k, at0(en.y), at0(en.k), n_pos, false)?
+         en.mm.enc(e, w, s.v, at0(en.y), at0(en.v), n_pos, false)?
+@@ -166,6 +168,7 @@ pub fn Encoder.enc_cross(en: Encoder, e: Enc, m: Model, slot: u32, n_pos: u32) n
      if slot >= en.n_slots { fail GpuError { message: "slot $slot of ${en.n_slots}" } }
      let w = m.weights
      let td = CTX.to_u64() * en.cfg.d.to_u64() * 4
 +    e.stage("cross matmul", 0)
      for l in 0u64..m.dec.len() {
          let .Some(c) = m.dec[l].cross else { fail GpuError { message: "decoder layer $l has no cross attention" } }
-         en.mm.enc(e, w, c.k, at0(en.y), At { buf: en.ck, off: l * td }, CTX, false)?
-@@ -150,6 +153,7 @@ pub fn Encoder.enc_cross(en: Encoder, e: Enc, m: Model, slot: u32) needs { GpuSy
+         en.mm.enc(e, w, c.k, at0(en.y), At { buf: en.ck, off: l * td }, n_pos, false)?
+@@ -173,6 +176,7 @@ pub fn Encoder.enc_cross(en: Encoder, e: Enc, m: Model, slot: u32, n_pos: u32) n
      }
      e.barrier()?
      let layer = en.cfg.n_head.to_u64() * CTX.to_u64() * 64 * 2
 +    e.stage("cross store", 0)
      for l in 0u64..m.dec.len() {
          let sl = At { buf: en.slots, off: 4 * slot.to_u64() }
-         en.ops.enc_kv_store(e, At { buf: en.ck, off: l * td }, At { buf: en.kc, off: l * layer }, sl, at0(en.zero), CTX, CTX, en.cfg.n_head, CTX, en.slot_stride)?
-@@ -160,9 +164,14 @@ pub fn Encoder.enc_cross(en: Encoder, e: Enc, m: Model, slot: u32) needs { GpuSy
- /// One whole window: mel frames `first` to `first + n` into slot `slot`.
- pub fn Encoder.run(en: Encoder, g: Gpu, m: Model, mel: Mel, first: u32, n: u32, slot: u32) -> GpuSpan needs { GpuSys } fails { GpuError } {
+         en.ops.enc_kv_store(e, At { buf: en.ck, off: l * td }, At { buf: en.kc, off: l * layer }, sl, at0(en.zero), n_pos, CTX, en.cfg.n_head, CTX, en.slot_stride)?
+@@ -184,9 +188,14 @@ pub fn Encoder.enc_cross(en: Encoder, e: Enc, m: Model, slot: u32, n_pos: u32) n
+ /// `n_pos` is `positions(n, margin)`; with the whole window it is `CTX` and nothing changes.
+ pub fn Encoder.run(en: Encoder, g: Gpu, m: Model, mel: Mel, first: u32, n: u32, slot: u32, n_pos: u32) -> GpuSpan needs { GpuSys } fails { GpuError } {
      let e = g.begin()?
 +    e.label("encoder", slot)
 +    e.stage("mel window", 0)
-     en.enc_window(e, mel, first, n)?
-     en.enc_body(e, m)?
-     en.enc_cross(e, m, slot)?
+     en.enc_window(e, mel, first, n, mel_frames(n_pos))?
+     en.enc_body(e, m, mel_frames(n_pos), n_pos)?
+     en.enc_cross(e, m, slot, n_pos)?
      e.submit()?
 -    e.wait()?
 +    probe_step("encoder.encode")
@@ -271,15 +271,15 @@ index b5cbcda..7b5573f 100644
  
  /// `v[2 * lane + k]` is `row * 8 + col` of the k-th element that `lane` holds.
 diff --git a/src/lanes.blood b/src/lanes.blood
-index bfa0d9e..8c23f5d 100644
+index c6ec0ef..b986b0b 100644
 --- a/src/lanes.blood
 +++ b/src/lanes.blood
-@@ -133,9 +133,11 @@ pub fn run_lanes(g: Gpu, m: Model, mel: Mel, en: Encoder, dc: Decoder, cuts: [u3
+@@ -187,9 +187,11 @@ pub fn run_lanes(g: Gpu, m: Model, mel: Mel, en: Encoder, dc: Decoder, cuts: [u3
          for j in 0u64..live.len() {
              let i = live[j]
              let r = res[j]
 +            probe_window(lanes[i].id, lanes[i].seek, spans[j], r.tokens.len().to_u32(), r.hit_limit)
-             windows.push(Window { lane: lanes[i].id, first_frame: lanes[i].seek, n_frames: spans[j], tokens: r.tokens.clone(), avg_logprob: r.avg_logprob, no_speech: r.no_speech, hit_limit: r.hit_limit })
+             windows.push(Window { lane: lanes[i].id, first_frame: lanes[i].seek, n_frames: spans[j], positions: positions[j], retried: retried[j], tokens: r.tokens.clone(), avg_logprob: r.avg_logprob, no_speech: r.no_speech, hit_limit: r.hit_limit })
              apply_window(mut lanes[i], spans[j], r.tokens, r.avg_logprob, r.no_speech)
          }
 +        probe_stage("round")
@@ -287,7 +287,7 @@ index bfa0d9e..8c23f5d 100644
      Transcript { windows: windows, lanes: lanes, times: times }
  }
 diff --git a/src/main.blood b/src/main.blood
-index ac17d0c..d1eb6cd 100644
+index cc906ee..cce2014 100644
 --- a/src/main.blood
 +++ b/src/main.blood
 @@ -47,13 +47,18 @@ priv fn transcribe(args: [str]) needs { GpuSys, std.sys.Stdio } fails { GpuError
@@ -306,10 +306,10 @@ index ac17d0c..d1eb6cd 100644
 +    probe_stage("encoder.open")
      let dc = Decoder.open(g, m, l, en)?
 +    probe_stage("decoder.open")
-     let tr = run_lanes(g, m, mel, en, dc, cuts)?
+     // `transcribe` has no window option, so it keeps the whole window.
+     let tr = run_lanes(g, m, mel, en, dc, cuts, WIN)?
      let t3 = std.perf.now_ns()
-     let rt = RunTimes { load_ns: t1 - t0, mel_ns: t2 - t1, encode_ns: tr.times.encode_ns, decode_ns: tr.times.decode_ns, total_ns: t3 - t0 }
-@@ -67,6 +72,8 @@ priv fn transcribe(args: [str]) needs { GpuSys, std.sys.Stdio } fails { GpuError
+@@ -68,6 +73,8 @@ priv fn transcribe(args: [str]) needs { GpuSys, std.sys.Stdio } fails { GpuError
          "json" => out_bytes(json_out(tr, rt))?
          _ => out_bytes(text_out(m.vocab, tr))?
      }
@@ -318,7 +318,7 @@ index ac17d0c..d1eb6cd 100644
      if stats { std.sys.Stdio.eprintln(stats_text(tr, rt)) }
  }
  
-@@ -94,6 +101,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } {
+@@ -95,6 +102,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } {
      let command = if args.len() > 0 { args[0].clone() } else { "help" }
      provide { GpuSys } {
          try {
@@ -1078,10 +1078,10 @@ index 0000000..0a868ae
 +    step_began = wb_probe_now(); // writing the report belongs to no step
 +}
 diff --git a/src/session.blood b/src/session.blood
-index 99bd578..ea963a3 100644
+index d76a6c9..7a4de1f 100644
 --- a/src/session.blood
 +++ b/src/session.blood
-@@ -67,11 +67,15 @@ priv fn Session.open(path: str) -> Session needs { GpuSys } fails { GpuError } {
+@@ -97,11 +97,15 @@ priv fn Session.open(path: str, margin: u32) -> Session needs { GpuSys } fails {
      let g = Gpu.open()?
      let l = Lanes.probe(g)?
      let m = open_model(g, path)?
@@ -1098,7 +1098,7 @@ index 99bd578..ea963a3 100644
      defer pcm.free()
      let quiet = Mel.run_with(g, m, Wav { buf: pcm, data_off: 0, n_samples: WARM_SAMPLES }, mel)?
      defer quiet.buf.free()
-@@ -88,16 +92,21 @@ priv fn Session.run(mut s: Session, req: Request) -> str needs { GpuSys } fails
+@@ -119,16 +123,21 @@ priv fn Session.run(mut s: Session, req: Request) -> str needs { GpuSys } fails
      let w = Wav.open(s.g, req.path)?
      defer w.buf.free()
      let t1 = std.perf.now_ns()
@@ -1111,7 +1111,7 @@ index 99bd578..ea963a3 100644
      s.en.grow(s.g, (cuts.len() - 1).to_u32())?
      s.dc.grow(s.g, s.en)?
 +    probe_stage("caches")
-     let tr = run_lanes(s.g, s.m, mel, s.en, s.dc, cuts)?
+     let tr = run_lanes(s.g, s.m, mel, s.en, s.dc, cuts, s.margin)?
      let t3 = std.perf.now_ns()
      let rt = RunTimes { load_ns: t1 - t0, mel_ns: t2 - t1, encode_ns: tr.times.encode_ns, decode_ns: tr.times.decode_ns, total_ns: t3 - t0 }
 -    result_line(req.id, text_out(s.m.vocab, tr), tr.windows, rt)
@@ -1121,9 +1121,9 @@ index 99bd578..ea963a3 100644
  }
  
  /// The answer to one input line. Every failure becomes an error line.
-@@ -110,6 +119,9 @@ priv fn Session.answer(mut s: Session, line: str) -> str needs { GpuSys } {
- pub fn session(path: str) needs { GpuSys, std.sys.Stdio } fails { GpuError } {
-     let s = Session.open(path)?
+@@ -141,6 +150,9 @@ priv fn Session.answer(mut s: Session, line: str) -> str needs { GpuSys } {
+ pub fn session(path: str, margin: u32) needs { GpuSys, std.sys.Stdio } fails { GpuError } {
+     let s = Session.open(path, margin)?
      out("{\"event\":\"ready\"}\n")?
 +    probe_stage("ready")
 +    probe_report("startup", 0)
@@ -1131,7 +1131,7 @@ index 99bd578..ea963a3 100644
      let lines = std.io.StdinLineReader.new(std.io.Options.default())
      while true {
          let next = try { lines.next_line_bytes()? } catch {
-@@ -117,6 +129,10 @@ pub fn session(path: str) needs { GpuSys, std.sys.Stdio } fails { GpuError } {
+@@ -148,6 +160,10 @@ pub fn session(path: str, margin: u32) needs { GpuSys, std.sys.Stdio } fails { G
              std.io.TooLong { max } => fail GpuError { message: "input line longer than $max bytes" }
          }
          let .Some(line) = next else { return }

@@ -48,6 +48,32 @@ of those thirty seconds are silence, and the encoder runs over all of them becau
 window is a fixed 30 seconds. Only the mel step already follows the audio: it computes the
 frames that hold sound and nothing else.
 
+**`patches/0008-trim-window.patch`** lets a session encode less, and guards the two things
+that can go wrong when a window is short.
+
+```sh
+whisper_blood session MODEL --trim-ms 500
+```
+
+`--trim-ms N` keeps the audio the recording holds plus N milliseconds of silence. Without the
+option the margin is the whole window, so nothing changes for anyone who does not ask for it.
+With 500 ms, the 1.5-second burst above gives the encoder 2 seconds of audio instead of 30, or
+100 positions instead of 1500.
+
+- **The window always covers the audio.** The position count comes from the last 10 ms frame
+  the recording holds, so a window can never be shorter than what was said. `--trim-ms 0` is
+  the most aggressive setting, and even it covers the final sample.
+- **Each window is trimmed on its own**, so the last section of a long recording is trimmed
+  when it holds less audio, while full sections keep all 30 seconds. The `transcribe` command
+  has no such option and always uses the whole window.
+- **A doubtful answer is redone over the whole window.** When a trimmed window runs to the
+  224-token limit, or its answer says speech went on after the audio the window was given, the
+  same window is encoded again over all 30 seconds and decoded again. `retries` in the result
+  counts how often that happened. The fallback can cost time; it cannot lose words.
+- **Text can still change**, because a shorter window changes what the model sees. The
+  comparison in [diagnostics/README.md](diagnostics/README.md#a-shorter-window) is what
+  decides whether that happened. The option stays off until it reports every clip unchanged.
+
 The existing commands give the same output as before, apart from the help text, which
 now lists `session`. The engine still has no ability to use the network.
 
@@ -86,6 +112,10 @@ python3 engine/test_session.py build/engine/whisper_blood MODEL.bin FIRST.wav SE
 [diagnostics/README.md](diagnostics/README.md) explains how to build a separate copy of the
 engine that reports where its time and memory go. It also holds a map of the engine's code
 and a comparison with the original Whisper.
+
+Its [shorter window](diagnostics/README.md#a-shorter-window) section covers `--compare`, which
+runs every clip through the whole window and a trimmed one, prints what each cost, and fails if
+one clip came back with different text.
 
 ## Results on a real Mac
 

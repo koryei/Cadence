@@ -121,10 +121,48 @@ apart than 2%, the Mac was too busy to tell. Add rounds.
 
 The probe's own lists count towards the footprint, by well under 1 MB for a short clip.
 
+## A shorter window
+
+Whisper always works on 30 seconds, so a four-word burst pays for the silence after it. The
+encoder runs over 1,500 positions whether the person spoke for 1.5 seconds or 25, while the
+mel step already computes only the frames that hold sound. `session --trim-ms N` lets the
+encoder run over the positions the audio needs plus N milliseconds of silence; see the
+[engine README](../README.md#what-we-changed). It is off unless asked for.
+
+This shows what a margin of 500 ms does to every clip, and whether the text survived:
+
+```sh
+python3 engine/diagnostics/measure.py build/engine/whisper_blood MODEL.bin CLIPS \
+  --compare --trim-ms 500 --rounds 3
+```
+
+It runs the same engine twice, once as it ships and once with `--trim-ms`, taking turns so that
+heat and other programs cannot favour one side. The table gives, per clip length: how many
+clips kept their text, milliseconds before and after, `encode_ms` before and after, and the
+seconds of audio each engine encoded. Then it prints every clip whose text changed, with both
+versions, and exits with 1 if there was one.
+
+**Exit code 1 is the point.** A shorter window changes what the model sees, so its answer is
+not guaranteed to be the same, and a changed answer can be a repeat or a sentence nobody said.
+The one result a shorter window cannot ship with is a single changed clip, so this command
+turns that into a failing run rather than a table to read carefully.
+
+Send long clips as well as bursts, and include the 20-second clips: the most likely damage is
+to the end of a recording, where the window stops. `--rounds 3` is enough to see a difference
+between the two sides; the comparison is about text, not milliseconds.
+
+`test_measure.py` in this folder checks the comparison itself against a stand-in engine, so the
+harness can be trusted before a Mac is free:
+
+```sh
+python3 engine/diagnostics/test_measure.py
+```
+
 ## Code map
 
 Line numbers refer to the source with our shipped patch applied. Get it with
-`engine/build.sh --check`, then look in `vendor/whisper.blood-patched/src`.
+`engine/build.sh --check`, then look in `vendor/whisper.blood-patched/src`. Adding a patch moves
+them, so when a number and a name disagree, the name is right.
 
 ### From process start to the answer
 
@@ -139,22 +177,22 @@ Line numbers refer to the source with our shipped patch applied. Get it with
 | Check | Every tensor's name, type and shape is checked | `model.blood:257` |
 | Weights | All tensors are copied by the CPU into one new buffer | `model.blood:304` |
 | DFT table | 402 x 416 sines and cosines are computed by the CPU | `model.blood:221`, `:316` |
-| Mel pipelines | 7 pipelines | `session.blood:70`, `mel.blood:15` |
-| Encoder | 18 buffers and 12 pipelines | `session.blood:71`, `encoder.blood:42` |
+| Mel pipelines | 7 pipelines | `session.blood:100`, `mel.blood:15` |
+| Encoder | 18 buffers and 12 pipelines | `session.blood:101`, `encoder.blood:61` |
 | Decoder | 21 buffers and 13 pipelines | `session.blood:72`, `decoder.blood:56` |
-| Warm-up | One second of silence through mel, encoder and one decoder step | `session.blood:74` |
-| Ready | `{"event":"ready"}` | `session.blood:112` |
-| Request | Wait for a line, then read the ID and path | `session.blood:115`, `:22` |
+| Warm-up | One second of silence through mel, encoder and one decoder step | `session.blood:109` |
+| Ready | `{"event":"ready"}` | `session.blood:143` |
+| Request | Wait for a line, then read the ID and path | `session.blood:146`, `:40` |
 | Audio file | The WAV file is mapped and its header read. Samples are not copied | `wav.blood:17` |
 | Mel | Five new buffers and one command buffer. The CPU then finds the loudest value and reads the energies | `mel.blood:24` |
-| Plan | One section, unless the audio lasts at least 60 seconds | `lanes.blood:22` |
-| Caches | They grow if there are more sections than ever before in this session | `session.blood:95` |
-| Encoder | One command buffer per window: mel window, two convolutions, all blocks, cross-attention cache | `encoder.blood:161` |
-| Prompt | One token, "start of transcript" | `decoder.blood:237` |
-| Decoder | One command buffer and one wait per token. The GPU also chooses the token | `decoder.blood:121`, `ops.metal:120` |
-| Next window | The timestamps decide where the next window begins, if there is one | `lanes.blood:58` |
-| Text | Tokens become bytes, then JSON | `output.blood:42`, `session.blood:49` |
-| Answer | The line is written. The mel buffer and audio file are freed | `session.blood:120`, `:92`, `:89` |
+| Plan | One section, unless the audio lasts at least 60 seconds | `lanes.blood:24` |
+| Caches | They grow if there are more sections than ever before in this session | `session.blood:126` |
+| Encoder | One command buffer per window: mel window, two convolutions, all blocks, cross-attention cache. Runs on the positions the audio needs, 1,500 unless `--trim-ms` | `encoder.blood:185` |
+| Prompt | One token, "start of transcript" | `decoder.blood:245` |
+| Decoder | One command buffer and one wait per token. The GPU also chooses the token | `decoder.blood:122`, `ops.metal:120` |
+| Next window | The timestamps decide where the next window begins, if there is one | `lanes.blood:100` |
+| Text | Tokens become bytes, then JSON | `output.blood:42`, `session.blood:71` |
+| Answer | The line is written. The mel buffer and audio file are freed | `session.blood:131`, `:123`, `:120` |
 
 In total, 33 pipelines are made. 11 of them repeat an earlier one with the same settings:
 the five encoder matrix pipelines (mel and encoder) and the six small ones (encoder and
@@ -175,7 +213,12 @@ timestamps included.
 - Only the mel step depends on the clip length (`mel.blood:28`). The window is always
   filled up to 3,000 frames with zeros (`audio.metal:70`), and the encoder always works
   on 3,000 and then 1,500 rows (`encoder.blood:5`, `:6`).
-- Cross-attention always reads all 1,500 positions (`decoder.blood:63`, `:179`).
+- With `session --trim-ms` the numbers above shrink: `window_positions` and `mel_frames`
+  (`encoder.blood:14`, `:22`) give the positions and rows the audio needs, and the encoder
+  runs on those. A 1.5-second clip with a 500 ms margin uses 100 positions and 201 rows.
+  The request table reports the audio encoded, so the two modes can be compared directly.
+- Cross-attention reads the positions the encoder filled for that window, 1,500 unless the
+  window was trimmed (`Decoder.step`, `decoder.blood:122`; the length arrives in `Row.cross`).
 - The extra decoder step produces the end token. There is none if the window stops at 224
   tokens (`token_rules.blood:11`, `decoder.blood:255`).
 - A clip under 30 seconds can still need a second window. That happens when
@@ -239,7 +282,7 @@ With several sections, both caches grow to that many slots, at most 8, and never
 | Spectrum | 400 samples every 160, Hann window, a full DFT in 32-bit floats | `model.blood:221`, `mel.blood:47` |
 | Mel | The 80 filters come from the model file. Logarithm of at least 1e-10 | `audio.metal:38` |
 | Loudness | Values more than 8 below the loudest one in the *whole file* are raised, then (x + 4) / 4 | `mel.blood:57`, `audio.metal:80`, `enc_ops.blood:54` |
-| Window | 30 seconds. After the audio come zeros in the finished scale | `audio.metal:74` |
+| Window | 30 seconds. After the audio come zeros in the finished scale. `session --trim-ms` shortens it, off by default (see above) | `audio.metal:74`, `encoder.blood:14` |
 | Sections | From 60 seconds on, cut near even splits at the quietest 200 ms within 5 seconds | `lanes.blood:22` |
 | Prompt | Only the start token. No earlier text, no hint | `decoder.blood:237` |
 | Blocked tokens | A fixed list of 91 | `token_rules.blood:15` |
@@ -319,6 +362,11 @@ These are suspicions, not findings. Each names what would settle it.
    `gpu runs` of `encoder` across the tables. Equal times confirm it.
 7. *Which part of the encoder is slowest?* See the shares of `conv`, `block` and
    `cross` in the detailed mode.
+7b. *How much of the encoder is the silence, and what does a shorter window change?* Run
+   `measure.py --compare` with margins of 0, 500 and 1,000 ms over bursts and long clips. The
+   `encode_ms` columns give the saving; the identity count gives the price. A margin of 0 is
+   the most the design allows, and the most likely to damage the end of a clip.
+
 8. *Are the 35 MB (`base.en`) of `ck` and `cv` a real part of the peak?* They only hold
    values on their way to `kc` and `vc`. See their size against the peak footprint.
 

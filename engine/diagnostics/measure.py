@@ -35,9 +35,10 @@ def seconds(path):
 
 
 class Engine:
-    """One session. `mode` None runs an engine without the probe, such as the shipped one."""
+    """One session. `mode` None runs an engine without the probe, such as the shipped one.
+    `arguments` go after the model, such as `--trim-ms 500`."""
 
-    def __init__(self, program, model, mode, folder):
+    def __init__(self, program, model, mode, folder, arguments=()):
         self.reports = None
         environment = {k: v for k, v in os.environ.items() if not k.startswith("WB_PROBE")}
         if mode:
@@ -47,7 +48,7 @@ class Engine:
             os.close(handle)
             environment["WB_PROBE_OUT"] = path
             self.reports = open(path, encoding="utf-8")
-        self.process = subprocess.Popen([program, "session", model], env=environment,
+        self.process = subprocess.Popen([program, "session", model, *arguments], env=environment,
                                         stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         self.number = 0
         self.expect("ready")
@@ -324,6 +325,62 @@ def overhead(options, clips, folder):
     table(["Engine", "middle %", "lower quarter %", "upper quarter %", "answers with other text"], rows)
 
 
+def compare(options, clips, folder):
+    """Runs every clip through the whole window and through a trimmed one, and checks the text.
+
+    Nothing here needs the probe: both are ordinary sessions, the second started with
+    `--trim-ms`. The table says how much audio each engine encoded and how long each took, and the
+    script exits with 1 if one clip came back with different text. That is the result a shorter
+    window cannot have, because a changed answer can be a sentence nobody said.
+    """
+    engines = {"whole": Engine(options.engine, options.model, None, folder),
+               "trim": Engine(options.engine, options.model, None, folder, ["--trim-ms", str(options.trim_ms)])}
+    rows, differing, turn = defaultdict(list), [], 0
+    for _ in range(options.rounds):
+        for clip, duration in clips:
+            # Taking turns keeps heat and other programs off one side.
+            names = ["whole", "trim"] if turn % 2 == 0 else ["trim", "whole"]
+            turn += 1
+            got = {}
+            for name in names:
+                time.sleep(options.pause)
+                answer, elapsed, _ = engines[name].ask(clip)
+                got[name] = (answer, elapsed)
+            before, after = got["whole"], got["trim"]
+            same = before[0]["text"] == after[0]["text"]
+            if not same:
+                differing.append((clip.name, duration, before[0]["text"], after[0]["text"]))
+            rows[min(options.lengths, key=lambda n: abs(n - duration))].append({
+                "same": same,
+                "before_ms": before[1], "after_ms": after[1],
+                "before_encode": before[0].get("encode_ms", 0.0), "after_encode": after[0].get("encode_ms", 0.0),
+                "before_audio": before[0].get("encoded_ms", 0) / 1000, "after_audio": after[0].get("encoded_ms", 0) / 1000,
+            })
+    for engine in engines.values():
+        engine.close()
+    total = sum(len(v) for v in rows.values())
+    same = sum(1 for v in rows.values() for row in v if row["same"])
+    print(f"# A window of the audio, against the whole 30 seconds\n")
+    print(f"Engine: {options.engine}, model {Path(options.model).name}, {total} clips, "
+          f"{options.trim_ms} ms of silence kept after the audio, low power mode not checked here.\n")
+    table(["Clips of", "Clips", "Same text", "Before ms", "After ms", "Saved ms", "Before encode ms", "After encode ms",
+           "Before encoded s", "After encoded s"],
+          [[f"{length:g} s", len(v), sum(1 for row in v if row["same"]),
+            median([row["before_ms"] for row in v]), median([row["after_ms"] for row in v]),
+            median([row["before_ms"] - row["after_ms"] for row in v]),
+            median([row["before_encode"] for row in v]), median([row["after_encode"] for row in v]),
+            median([row["before_audio"] for row in v]), median([row["after_audio"] for row in v])]
+           for length, v in sorted(rows.items())])
+    print(f"Text came back identical for {same} of {total} clips.\n")
+    for name, duration, before_text, after_text in differing[:20]:
+        print(f"- {name} ({duration:.2f} s)\n  whole:  {before_text}\n  trimmed: {after_text}")
+    if differing:
+        print(f"**{len(differing)} of {total} clips changed text.** A shorter window cannot ship while this "
+              f"is not 0: the changed answer may be a repeat or a sentence nobody said.\n")
+        sys.exit(1)
+    print("Every clip kept its text, which is what a shorter window needs before it can ship.\n")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("engine", type=lambda p: str(Path(p).resolve()))
@@ -338,6 +395,8 @@ def main():
     parser.add_argument("--raw", type=Path, help="where to keep the raw reports (default build/diagnostics/)")
     parser.add_argument("--overhead", action="store_true", help="only compare the time with the probe off, coarse and detailed")
     parser.add_argument("--shipped", type=lambda p: str(Path(p).resolve()), help="with --overhead: also compare this engine")
+    parser.add_argument("--compare", action="store_true", help="compare the whole window against a trimmed one, and check the text")
+    parser.add_argument("--trim-ms", type=int, default=500, help="with --compare: the silence the trimmed window keeps after the audio (default 500)")
     options = parser.parse_args()
     if options.rounds < 1 or options.starts < 1:
         parser.error("--rounds and --starts must be at least 1")
@@ -346,11 +405,18 @@ def main():
         parser.error(f"there are no WAV files in {options.clips}")
     if options.overhead and options.rounds * len(clips) < 2:
         parser.error("--overhead needs at least two comparisons: add clips or rounds")
+    if options.compare and options.overhead:
+        parser.error("--compare and --overhead do different jobs: run them separately")
+    if not 0 <= options.trim_ms < 30000:
+        parser.error("--trim-ms must be from 0 up to 29999")
     if not options.raw:
         root = Path(__file__).resolve().parents[2]
         options.raw = root / "build/diagnostics" / f"{time.strftime('%Y%m%d-%H%M%S')}-{options.mode}.jsonl"
     with tempfile.TemporaryDirectory() as folder:
-        (overhead if options.overhead else measure)(options, clips, folder)
+        if options.compare:
+            compare(options, clips, folder)
+        else:
+            (overhead if options.overhead else measure)(options, clips, folder)
 
 
 if __name__ == "__main__":
