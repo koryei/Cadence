@@ -108,34 +108,21 @@ struct DesktopTests {
         try press(escape, isDown: false, flags: nil)
         try press(61, isDown: true, flags: 0x8_0040)
         monitor.watchesTyping = true
-        let tap = try listenDirectly()
-        defer { CFMachPortInvalidate(tap) }
         handleEvents(for: 0.3)
         let letter: CGKeyCode = 0
-        for key in [letter, escape] {
-            try press(key, isDown: true, flags: nil)
-            try press(key, isDown: false, flags: nil)
-        }
+        try press(letter, isDown: true, flags: nil)
+        try press(letter, isDown: false, flags: nil)
+        // macOS keeps Option-Esc to itself, so this is not among the events.
+        #expect(!monitor.isEscapeDown)
+        try press(escape, isDown: true, flags: nil)
+        #expect(monitor.isEscapeDown)
+        try press(escape, isDown: false, flags: nil)
         try press(61, isDown: false, flags: 0)
         try press(escape, isDown: true, flags: nil)
         try press(escape, isDown: false, flags: nil)
-        note("a direct listener saw keys \(directlySeenKeys)")
-        #expect(events == [.down, .otherKey, .escape, .up, .escape])
-    }
-
-    /// For comparison: another way to listen, without NSEvent.
-    private func listenDirectly() throws -> CFMachPort {
-        let created = CGEvent.tapCreate(
-            tap: .cgSessionEventTap, place: .headInsertEventTap, options: .listenOnly,
-            eventsOfInterest: 1 << CGEventType.keyDown.rawValue,
-            callback: { _, _, event, _ in
-                directlySeenKeys.append(event.getIntegerValueField(.keyboardEventKeycode))
-                return Unmanaged.passUnretained(event)
-            }, userInfo: nil)
-        let tap = try #require(created)
-        CFRunLoopAddSource(
-            CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(nil, tap, 0), .commonModes)
-        return tap
+        // Leaves out Option-Esc, so that a macOS that reports it passes as well.
+        #expect(events.filter { $0 != .escape } == [.down, .otherKey, .up])
+        #expect(events.last == .escape)
     }
 
     // MARK: - Helpers
@@ -182,6 +169,24 @@ struct DesktopTests {
         _ bundle: String, _ files: [String], options: [String] = []
     ) throws -> NSRunningApplication {
         try #require(AXIsProcessTrusted(), "These tests need Accessibility access")
+        note("opening \(bundle)")
+        try launch(bundle, files, options)
+        for attempt in 1...80 {
+            pause(0.25)
+            if let front = NSWorkspace.shared.frontmostApplication, front.bundleIdentifier == bundle {
+                pause(1.5)
+                note("\(bundle) is in front")
+                return front
+            }
+            // On a fresh Mac, an app's slow first start can end behind another app.
+            if attempt % 24 == 0, options.isEmpty { try launch(bundle, files, options) }
+        }
+        let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "nothing"
+        throw Unavailable(reason: "\(bundle) did not come to the front; \(front) is there")
+    }
+
+    /// Does not wait: if macOS asks a question, nobody would answer it.
+    private func launch(_ bundle: String, _ files: [String], _ options: [String]) throws {
         let process = Process()
         if options.isEmpty {
             process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
@@ -195,20 +200,7 @@ struct DesktopTests {
             process.arguments = options + files
             process.standardError = FileHandle.nullDevice
         }
-        note("opening \(bundle)")
-        // Not waiting for it: if macOS asks a question, nobody would answer.
         try process.run()
-        // The first start of an app on a fresh Mac is slow.
-        for _ in 0..<80 {
-            pause(0.25)
-            if let front = NSWorkspace.shared.frontmostApplication, front.bundleIdentifier == bundle {
-                pause(1.5)
-                note("\(bundle) is in front")
-                return front
-            }
-        }
-        let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "nothing"
-        throw Unavailable(reason: "\(bundle) did not come to the front; \(front) is there")
     }
 
     private struct Unavailable: Error { let reason: String }
@@ -261,6 +253,3 @@ struct DesktopTests {
         return value
     }
 }
-
-/// Written by the listener on the main thread only.
-private nonisolated(unsafe) var directlySeenKeys: [Int64] = []

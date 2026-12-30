@@ -55,6 +55,13 @@ public final class HotkeyMonitor {
         CGEventSource.keyState(.combinedSessionState, key: choice.key.rawValue)
     }
 
+    /// Whether Esc is down right now. macOS keeps Option-Esc for a shortcut of its
+    /// own and tells no other app about it, so while Option is held to talk, asking
+    /// the keyboard is the only way to notice Esc.
+    public var isEscapeDown: Bool {
+        CGEventSource.keyState(.combinedSessionState, key: Self.escapeKey)
+    }
+
     /// One monitor for other apps and one for Cadence's own windows.
     private func monitor(
         _ type: NSEvent.EventTypeMask,
