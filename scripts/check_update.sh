@@ -50,6 +50,12 @@ ours="$(make_signer ours)"
 theirs="$(make_signer theirs)"
 [[ "$ours" != "$theirs" ]] || fail "the two certificates are the same"
 security set-key-partition-list -S apple-tool:,apple: -s -k test "$keychain" >/dev/null
+# codesign only finds certificates in keychains on this list. Deleting the keychain at
+# the end also takes it off the list.
+known=()
+while IFS= read -r line; do known+=("$(xargs <<<"$line")"); done < <(security list-keychains -d user)
+security list-keychains -d user -s "$keychain" "${known[@]}"
+security find-identity "$keychain"
 
 # --- Variants of the app --------------------------------------------------------
 
