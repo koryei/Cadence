@@ -1,0 +1,243 @@
+// The moving parts of the landing page: the liquid, and the ribbon of speech that runs
+// through Cadence's pill. The speech is a sample. The microphone is never used.
+
+import { createLiquid } from "./liquid.js";
+
+const find = (selector) => document.querySelector(selector);
+const calmMotion = matchMedia("(prefers-reduced-motion: reduce)");
+
+// What someone says, and what Cadence makes of it. It drops hesitations and leaves
+// every other word alone, so both sides say the same thing.
+const spoken =
+  "um so the launch is uh moving to friday can you tell sam that i’ll er send the new " +
+  "screenshots tonight and um if the build passes let’s ship it before lunch oh and uh " +
+  "book the big room for the demo      ";
+const written =
+  "So the launch is moving to Friday. Can you tell Sam that I’ll send the new " +
+  "screenshots tonight? And if the build passes, let’s ship it before lunch. Oh, and " +
+  "book the big room for the demo.      ";
+const loopSeconds = 26;
+
+// ------------------------------------------------------------------ The ribbon
+
+const ribbon = find("#ribbon");
+const pen = ribbon.getContext("2d");
+const pill = find(".pill");
+const bars = Array.from({ length: 19 }, () => pill.appendChild(document.createElement("i")));
+const style = getComputedStyle(document.documentElement);
+const cream = style.getPropertyValue("--cream").trim();
+const ink = style.getPropertyValue("--ink").trim();
+
+let view = { width: 0, height: 0, x: 0, y: 0, pillWidth: 0, font: 24, swing: 0, calm: [] };
+let speech = { spoken: null, written: null };
+
+/// The position of every letter along the ribbon, and the length of the whole text.
+function setLetters(text) {
+  const letters = [...text].map((letter, index) => ({
+    letter,
+    at: pen.measureText(text.slice(0, index)).width,
+    width: pen.measureText(letter).width,
+  }));
+  return { letters, length: pen.measureText(text).width };
+}
+
+function measure() {
+  const page = document.body.getBoundingClientRect();
+  const box = pill.getBoundingClientRect();
+  const density = Math.min(devicePixelRatio || 1, 2);
+  const font = page.width < 700 ? 18 : Math.min(28, page.width / 62);
+  view = {
+    width: page.width,
+    height: page.height,
+    x: box.left + box.width / 2,
+    y: box.top + box.height / 2 - page.top,
+    pillWidth: box.width,
+    font,
+    swing: Math.min(110, page.width * 0.09, find(".stream").clientHeight * 0.42),
+    calm: ["header", "h1", ".actions", ".numbers", "footer p"].map((selector) => {
+      const text = find(selector).getBoundingClientRect();
+      return [text.left - 8, text.top - page.top - 4, text.right + 8, text.bottom - page.top + 4];
+    }),
+  };
+  ribbon.width = Math.round(view.width * density);
+  ribbon.height = Math.round(view.height * density);
+  pen.setTransform(density, 0, 0, density, 0, 0);
+  pen.font = `500 ${font}px "Host Grotesk", system-ui, sans-serif`;
+  pen.textBaseline = "middle";
+  speech = { spoken: setLetters(spoken), written: setLetters(written) };
+}
+
+/// The height of the ribbon at `x`. It is flat at the pill and swings out to the sides.
+function heightAt(x, time) {
+  const away = (x - view.x) / Math.max(view.width, 700);
+  const swing = (1 - Math.exp(-9 * away * away)) * view.swing;
+  return view.y + swing * Math.sin(away * 9.5 + time * 0.55)
+    + swing * 0.35 * Math.sin(away * 17 - time * 0.8);
+}
+
+function drawBand(from, to, time, color, alpha) {
+  pen.beginPath();
+  for (let x = from; x <= to + 8; x += 8) pen.lineTo(x, heightAt(x, time));
+  pen.globalAlpha = alpha;
+  pen.strokeStyle = color;
+  pen.lineWidth = view.font * 1.75;
+  pen.stroke();
+}
+
+/// Lays the letters along the ribbon. `shift` is how far the text has travelled.
+function drawLetters({ letters, length }, from, to, shift, time, color, loose) {
+  pen.fillStyle = color;
+  const first = Math.floor((from - view.x + shift) / length) * length - shift + view.x;
+  for (let start = first; start < to; start += length) {
+    letters.forEach(({ letter, at, width }, index) => {
+      const x = start + at + width / 2;
+      if (x < from - width || x > to + width || letter === " ") return;
+      const slope = (heightAt(x + 4, time) - heightAt(x - 4, time)) / 8;
+      // Unedited speech is a little unsteady; finished text is not.
+      const wobble = loose ? Math.sin(index * 2.4 + time * 2.2) : 0;
+      pen.globalAlpha = 1;
+      pen.save();
+      pen.translate(x, heightAt(x, time) + wobble * view.font * 0.12);
+      pen.rotate(Math.atan(slope) + wobble * 0.09);
+      pen.fillText(letter, -width / 2, view.font * 0.04);
+      pen.restore();
+    });
+  }
+}
+
+function drawRibbon(time) {
+  pen.clearRect(0, 0, view.width, view.height);
+  // The text runs to the left, so that sentences arrive with their first word first.
+  const part = time / loopSeconds;
+  const { spoken: before, written: after } = speech;
+  drawBand(view.x, view.width, time, ink, 0.82);
+  drawLetters(before, view.x, view.width, part * before.length, time, cream, true);
+  drawBand(-8, view.x, time, cream, 1);
+  drawLetters(after, 0, view.x, part * after.length, time, ink, false);
+}
+
+// ------------------------------------------------------------------- The voice
+
+// Rises and falls like syllables, with a short breath now and then.
+function loudness(time) {
+  const syllable = Math.abs(Math.sin(time * 5.1)) ** 1.5;
+  const phrase = 0.78 + 0.22 * Math.sin(time * 1.3);
+  return (0.25 + 0.75 * syllable) * phrase;
+}
+
+function drawBars(time) {
+  bars.forEach((bar, index) => {
+    // New sound enters on the right, as in the app, and moves left with the text.
+    const heard = loudness(time - (bars.length - index) * 0.055);
+    const uneven = 0.6 + 0.4 * Math.abs(Math.sin(index * 7.3));
+    bar.style.transform = `scaleY(${0.12 + 0.88 * heard * uneven})`;
+  });
+}
+
+// ------------------------------------------------------------------ The liquid
+
+const liquidCanvas = find("#liquid");
+const liquid = createLiquid(liquidCanvas);
+const pointer = { x: 0, y: 0, stir: 0 };
+addEventListener("pointermove", (event) => {
+  const moved = Math.hypot(event.movementX, event.movementY);
+  pointer.stir = Math.min(1, pointer.stir + moved / 500);
+  pointer.targetX = event.clientX;
+  pointer.targetY = event.clientY + scrollY;
+}, { passive: true });
+
+let flow = 58; // A moment with colour on both sides, also used for the still.
+let ribbonTime = 7;
+let isPaused = calmMotion.matches;
+let frame = 0;
+let lastTime = 0;
+
+function draw(now) {
+  frame = 0;
+  const elapsed = Math.min(0.05, Math.max(0, (now - lastTime) / 1000));
+  lastTime = now;
+  if (!isPaused) {
+    const follow = 1 - Math.exp(-5 * elapsed);
+    pointer.x += ((pointer.targetX ?? view.x) - pointer.x) * follow;
+    pointer.y += ((pointer.targetY ?? view.y) - pointer.y) * follow;
+    pointer.stir *= Math.exp(-1.6 * elapsed);
+    flow += elapsed * (0.8 + pointer.stir);
+    ribbonTime += elapsed;
+  }
+  liquid?.draw({
+    time: flow,
+    voice: pointer.stir * 0.8,
+    source: [pointer.x, pointer.y],
+    calm: view.calm,
+    // The picture is soft, so fewer pixels look the same and save power.
+    scale: 0.6,
+  });
+  drawRibbon(ribbonTime);
+  drawBars(ribbonTime);
+  if (!isPaused) wake();
+}
+function wake() {
+  if (!frame) frame = requestAnimationFrame(draw);
+}
+
+const motionButton = find("#motion");
+function setPaused(value) {
+  isPaused = value;
+  motionButton.setAttribute("aria-label", value ? "Play motion" : "Pause motion");
+  motionButton.classList.toggle("is-paused", value);
+  document.body.classList.toggle("is-still", value);
+  wake();
+}
+motionButton.hidden = calmMotion.matches;
+motionButton.addEventListener("click", () => setPaused(!isPaused));
+calmMotion.addEventListener("change", () => {
+  motionButton.hidden = calmMotion.matches;
+  setPaused(calmMotion.matches);
+});
+
+// Letters are measured, so this has to wait for the typeface.
+document.fonts.load('500 24px "Host Grotesk"').finally(() => {
+  pointer.x = innerWidth / 2;
+  new ResizeObserver(() => {
+    measure();
+    wake();
+  }).observe(document.body);
+});
+
+// ------------------------------------------------------------------ The number
+
+// Counts down to the real figure once, from the half second we set as the limit.
+const speed = find("#speed");
+if (!calmMotion.matches) {
+  const [from, to, length] = [500, Number(speed.textContent), 1100];
+  const begin = performance.now() + 500;
+  speed.textContent = from;
+  requestAnimationFrame(function count(now) {
+    const part = Math.min(1, Math.max(0, (now - begin) / length));
+    speed.textContent = Math.round(to + (from - to) * (1 - part) ** 4);
+    if (part < 1) requestAnimationFrame(count);
+  });
+}
+
+// ------------------------------------------------------------------- Copying
+
+const copy = find("#copy");
+const command = find("#command");
+const copied = find("#copied");
+let reset = 0;
+copy.hidden = !navigator.clipboard;
+copy.addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText(command.textContent);
+    copy.classList.add("is-done");
+    copied.textContent = "Copied. Paste it into Terminal.";
+  } catch {
+    getSelection().selectAllChildren(command);
+    copied.textContent = "Selected. Press Command C to copy.";
+  }
+  clearTimeout(reset);
+  reset = setTimeout(() => {
+    copy.classList.remove("is-done");
+    copied.textContent = "";
+  }, 2500);
+});

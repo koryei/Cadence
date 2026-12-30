@@ -8,8 +8,8 @@ uniform vec2 size;      // of the canvas, in pixels
 uniform vec2 source;    // where the voice comes from, in the same pixels
 uniform float time;     // seconds of flow
 uniform float voice;    // 0 when silent, 1 when loud
-uniform float layout;   // 0: wide page, 1: narrow page, 2: poster
-uniform float edge;     // wide page: where the text ends, as a share of the width
+uniform float poster;   // 1 for the tall brand sheet, 0 for the page
+uniform vec4 calm[5];   // boxes around text (left, top, right, bottom), kept black
 
 const vec3 ink = vec3(7., 8., 15.) / 255.;
 const vec3 blue = vec3(31., 75., 255.) / 255.;
@@ -33,9 +33,8 @@ vec3 metal(float t) {
 
 void main() {
   vec2 at = vec2(gl_FragCoord.x, size.y - gl_FragCoord.y);
-  // The wide page shows the liquid on its right half, at a scale set by the height.
-  float unit = layout < .5 ? size.y * .46 : size.x * .62;
-  vec2 p = (at - vec2(layout < .5 ? size.x * .46 : 0., 0.)) / unit;
+  float unit = poster > .5 ? size.x * .62 : max(size.y * .62, size.x * .36);
+  vec2 p = at / unit;
 
   float away = distance(at, source) / unit;
   float ripple = voice * exp(-away * 1.1);
@@ -52,9 +51,21 @@ void main() {
 
   float light = smoothstep(-1.15, .1, sin(q.x * .9 - q.y * .6 + 2.2) + ripple * .8);
   vec2 s = at / size;
-  if (layout < .5) light *= smoothstep(edge + .02, edge + .19, s.x + .03 * sin(s.y * 6. + time * .2)) * smoothstep(.94, .70, s.y);
-  else if (layout < 1.5) light *= smoothstep(.27, .37, s.y) * smoothstep(.565, .46, s.y);
-  else light *= smoothstep(.06, .26, s.y) * smoothstep(1., .72, s.y);
+  if (poster > .5) {
+    light *= smoothstep(.06, .26, s.y) * smoothstep(1., .72, s.y);
+  } else {
+    // Fades to black around the text, however the page is laid out.
+    // Adding up the boxes this way melts them into one round shape, which is never
+    // closer to the text than the nearest box.
+    float reach = min(size.y * .17, size.x * .12);
+    float near = 0.;
+    for (int i = 0; i < 5; i++) {
+      vec2 outside = max(max(calm[i].xy - at, at - calm[i].zw), 0.);
+      near += exp(-length(outside) / reach * 2.5);
+    }
+    float gap = -log(max(near, 1e-6)) / 2.5;
+    light = (.55 + .45 * light) * smoothstep(0., 1., gap + .1 * (sin(at.y / unit * 7. + time * .4) - 1.));
+  }
   c = mix(ink, c, light);
 
   // A little noise, so dark slopes do not show bands.
@@ -88,11 +99,11 @@ export function createLiquid(canvas) {
   gl.vertexAttribPointer(gl.getAttribLocation(program, "p"), 2, gl.FLOAT, false, 0, 0);
   const input = (name) => gl.getUniformLocation(program, name);
   const inputs = Object.fromEntries(
-    ["size", "source", "time", "voice", "layout", "edge"].map((name) => [name, input(name)]));
+    ["size", "source", "time", "voice", "poster", "calm"].map((name) => [name, input(name)]));
 
   return {
     /// `scale` is canvas pixels per CSS pixel. The picture is soft, so 1 is plenty.
-    draw({ time, voice = 0, source = [0, 0], layout = 0, edge = 0.5, scale = 1 }) {
+    draw({ time, voice = 0, source = [0, 0], poster = 0, calm = [], scale = 1 }) {
       const width = Math.round(canvas.clientWidth * scale);
       const height = Math.round(canvas.clientHeight * scale);
       if (canvas.width !== width || canvas.height !== height) {
@@ -104,8 +115,10 @@ export function createLiquid(canvas) {
       gl.uniform2f(inputs.source, source[0] * scale, source[1] * scale);
       gl.uniform1f(inputs.time, time);
       gl.uniform1f(inputs.voice, voice);
-      gl.uniform1f(inputs.layout, layout);
-      gl.uniform1f(inputs.edge, edge);
+      gl.uniform1f(inputs.poster, poster);
+      // Unused boxes sit far outside the picture.
+      const boxes = [0, 1, 2, 3, 4].flatMap((i) => calm[i] ?? [-1e5, -1e5, -1e5, -1e5]);
+      gl.uniform4fv(inputs.calm, boxes.map((value) => value * scale));
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     },
   };
