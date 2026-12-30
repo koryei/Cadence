@@ -126,13 +126,13 @@ index 6dd94a9..f6f3845 100644
      let out: Vec<Decoded> = []
      for i in 0u64..n {
 diff --git a/src/encoder.blood b/src/encoder.blood
-index cd6b005..bb32859 100644
+index 00343e2..a3f1ea2 100644
 --- a/src/encoder.blood
 +++ b/src/encoder.blood
-@@ -66,16 +66,16 @@ pub fn Encoder.open(g: Gpu, m: Model, l: Lanes, n_slots: u32) -> Encoder needs {
-     let x1_bytes = WIN.to_u64() * 256 * 4
-     // Six columns, or more for a model so narrow that x1 and h1 need the room.
-     let work_bytes = if x1_bytes + 2 * td > 6 * td { x1_bytes + 2 * td } else { 6 * td }
+@@ -68,16 +68,16 @@ pub fn Encoder.open(g: Gpu, m: Model, l: Lanes, n_slots: u32) -> Encoder needs {
+     // Six columns, or more for a model so narrow that x1 and h1 or the mel step need the room.
+     let work_bytes: u64 = MEL_SCRATCH
+     for need in [6 * td, x1_bytes + 2 * td] { if need > work_bytes { work_bytes = need } }
 -    let work = g.buffer(work_bytes)?
 +    let work = g.buffer(work_bytes)?.label("encoder work")
      let slot_ids: Vec<u8> = []
@@ -150,7 +150,7 @@ index cd6b005..bb32859 100644
          slot_stride: slot_stride.to_u32(),
          work: work,
          x1: At { buf: work, off: 0 },
-@@ -92,7 +92,7 @@ pub fn Encoder.open(g: Gpu, m: Model, l: Lanes, n_slots: u32) -> Encoder needs {
+@@ -94,7 +94,7 @@ pub fn Encoder.open(g: Gpu, m: Model, l: Lanes, n_slots: u32) -> Encoder needs {
          ck: At { buf: work, off: 2 * td },
          cv: At { buf: work, off: (2 + CROSS_GROUP) * td },
          slots: slots,
@@ -159,7 +159,7 @@ index cd6b005..bb32859 100644
          mm: EncMatmulPipes.open(g, l)?,
          att: EncAttnPipes.open(g, l)?,
          ops: OpsPipes.open(g, l)?,
-@@ -105,9 +105,9 @@ pub fn Encoder.open(g: Gpu, m: Model, l: Lanes, n_slots: u32) -> Encoder needs {
+@@ -107,9 +107,9 @@ pub fn Encoder.open(g: Gpu, m: Model, l: Lanes, n_slots: u32) -> Encoder needs {
  pub fn Encoder.fit(mut en: Encoder, g: Gpu, n_slots: u32) needs { GpuSys } fails { GpuError } {
      if n_slots == en.n_slots { return }
      let bytes = n_slots.to_u64() * en.slot_stride.to_u64() * 2
@@ -171,7 +171,7 @@ index cd6b005..bb32859 100644
      en.kc.free()
      en.vc.free()
      en.kc = kc
-@@ -128,6 +128,7 @@ pub fn Encoder.enc_window(en: Encoder, e: Enc, mel: Mel, first: u32, n: u32) nee
+@@ -130,6 +130,7 @@ pub fn Encoder.enc_window(en: Encoder, e: Enc, mel: Mel, first: u32, n: u32) nee
  pub fn Encoder.enc_conv(en: Encoder, e: Enc, m: Model) needs { GpuSys } fails { GpuError } {
      let w = m.weights
      let d = en.cfg.d
@@ -179,7 +179,7 @@ index cd6b005..bb32859 100644
      en.mm.enc(e, w, m.conv1, en.x1, en.h1, WIN, true)?
      e.barrier()?
      en.ops.enc_unfold2(e, en.h1, en.x2, WIN, CTX, d, 2)?
-@@ -146,6 +147,7 @@ pub fn Encoder.enc_blocks(en: Encoder, e: Enc, m: Model) needs { GpuSys } fails
+@@ -148,6 +149,7 @@ pub fn Encoder.enc_blocks(en: Encoder, e: Enc, m: Model) needs { GpuSys } fails
      for i in 0u64..n_layers {
          let b = m.enc[i]
          let s = b.self_attn
@@ -187,7 +187,7 @@ index cd6b005..bb32859 100644
          en.mm.enc(e, w, s.q, en.y, en.q, CTX, false)?
          en.mm.enc(e, w, s.k, en.y, en.k, CTX, false)?
          en.mm.enc(e, w, s.v, en.y, en.v, CTX, false)?
-@@ -179,12 +181,14 @@ pub fn Encoder.enc_cross(en: Encoder, e: Enc, m: Model, slot: u32) needs { GpuSy
+@@ -181,12 +183,14 @@ pub fn Encoder.enc_cross(en: Encoder, e: Enc, m: Model, slot: u32) needs { GpuSy
          let end = if first + CROSS_GROUP < n_layers { first + CROSS_GROUP } else { n_layers }
          // The group before this one must be stored before its K and V are overwritten.
          if first > 0 { e.barrier()? }
@@ -202,7 +202,7 @@ index cd6b005..bb32859 100644
          for l in first..end {
              en.ops.enc_kv_store(e, en.ck.plus((l - first) * td), At { buf: en.kc, off: l * layer }, sl, at0(en.zero), CTX, CTX, en.cfg.n_head, CTX, en.slot_stride)?
              en.ops.enc_kv_store(e, en.cv.plus((l - first) * td), At { buf: en.vc, off: l * layer }, sl, at0(en.zero), CTX, CTX, en.cfg.n_head, CTX, en.slot_stride)?
-@@ -196,10 +200,15 @@ pub fn Encoder.enc_cross(en: Encoder, e: Enc, m: Model, slot: u32) needs { GpuSy
+@@ -198,10 +202,15 @@ pub fn Encoder.enc_cross(en: Encoder, e: Enc, m: Model, slot: u32) needs { GpuSy
  /// One whole window: mel frames `first` to `first + n` into slot `slot`.
  pub fn Encoder.run(en: Encoder, g: Gpu, m: Model, mel: Mel, first: u32, n: u32, slot: u32) -> GpuSpan needs { GpuSys } fails { GpuError } {
      let e = g.begin()?
@@ -308,10 +308,10 @@ index ac17d0c..d1eb6cd 100644
                  "selfcheck" => selfcheck()?
                  "info" => {
 diff --git a/src/mel.blood b/src/mel.blood
-index f85b34b..047ea04 100644
+index 37e5f7f..083776d 100644
 --- a/src/mel.blood
 +++ b/src/mel.blood
-@@ -26,32 +26,39 @@ pub fn Mel.run_with(g: Gpu, m: Model, w: Wav, p: MelPipes) -> Mel needs { GpuSys
+@@ -33,29 +33,36 @@ pub fn Mel.run_with(g: Gpu, m: Model, w: Wav, p: MelPipes, scratch: Buf) -> Mel
      // Frames n and n + 1 can still overlap the last samples; OpenAI's maximum includes them.
      // Frame t overlaps the audio while 160 t - 200 <= n_samples - 1.
      let n_ext = if w.n_samples == 0 { 1u32 } else { ((w.n_samples.to_u64() + 199) / 160 + 1).to_u32() }
@@ -324,13 +324,8 @@ index f85b34b..047ea04 100644
 -    let fmax = g.buffer(n_ext.to_u64() * 4)?
 +    let fmax = g.buffer(n_ext.to_u64() * 4)?.label("mel fmax")
      defer fmax.free()
-     let rows = if n_ext < MEL_GROUP { n_ext } else { MEL_GROUP }
--    let x = g.buffer(rows.to_u64() * 416 * 4)?
-+    let x = g.buffer(rows.to_u64() * 416 * 4)?.label("mel x")
-     defer x.free()
--    let spec = g.buffer(rows.to_u64() * 402 * 4)?
-+    let spec = g.buffer(rows.to_u64() * 402 * 4)?.label("mel spec")
-     defer spec.free()
+     let x = At { buf: scratch, off: 0 }
+     let spec = At { buf: scratch, off: MEL_GROUP.to_u64() * X_ROW }
      let pcm = At { buf: w.buf, off: w.data_off }
 +    probe_step("mel.buffers")
      let e = g.begin()?
@@ -339,13 +334,13 @@ index f85b34b..047ea04 100644
      while first < n_ext {
          let k = if n_ext - first < MEL_GROUP { n_ext - first } else { MEL_GROUP }
 +        e.stage("mel unfold", first)
-         p.audio.enc_unfold(e, pcm, At { buf: x, off: 0 }, At { buf: energy, off: 0 }, first, k, w.n_samples)?
+         p.audio.enc_unfold(e, pcm, x, At { buf: energy, off: 0 }, first, k, w.n_samples)?
          e.barrier()?
 +        e.stage("mel dft", first)
-         p.mm.enc_f32(e, m.weights, m.dft, At { buf: x, off: 0 }, At { buf: spec, off: 0 }, k)?
+         p.mm.enc_f32(e, m.weights, m.dft, x, spec, k)?
          e.barrier()?
 +        e.stage("mel log", first)
-         p.audio.enc_mel_log(e, At { buf: spec, off: 0 }, At { buf: m.weights, off: m.filters }, At { buf: logmel, off: 0 }, At { buf: fmax, off: 0 }, first, k)?
+         p.audio.enc_mel_log(e, spec, At { buf: m.weights, off: m.filters }, At { buf: logmel, off: 0 }, At { buf: fmax, off: 0 }, first, k)?
          e.barrier()?
          first += k
      }
@@ -356,7 +351,7 @@ index f85b34b..047ea04 100644
      let fb: Vec<u8> = Vec.filled(n_ext.to_u64() * 4, 0u8)
      fmax.read(0, mut fb)?
      let gmax = std.f32.from_bits(std.bytes.load_u32_le(fb, 0))
-@@ -63,5 +70,6 @@ pub fn Mel.run_with(g: Gpu, m: Model, w: Wav, p: MelPipes) -> Mel needs { GpuSys
+@@ -67,5 +74,6 @@ pub fn Mel.run_with(g: Gpu, m: Model, w: Wav, p: MelPipes, scratch: Buf) -> Mel
      if n > 0 { energy.read(0, mut eb)? }
      let en: Vec<u64> = []
      for i in 0u64..n.to_u64() { en.push(std.bytes.load_u32_le(eb, 8 * i).to_u64() | (std.bytes.load_u32_le(eb, 8 * i + 4).to_u64() << 32)) }
@@ -1062,7 +1057,7 @@ index 0000000..0a868ae
 +    step_began = wb_probe_now(); // writing the report belongs to no step
 +}
 diff --git a/src/session.blood b/src/session.blood
-index 916181e..4a56f66 100644
+index ecfc2e1..81859b7 100644
 --- a/src/session.blood
 +++ b/src/session.blood
 @@ -67,11 +67,15 @@ priv fn Session.open(path: str) -> Session needs { GpuSys } fails { GpuError } {
@@ -1080,14 +1075,14 @@ index 916181e..4a56f66 100644
 -    let pcm = g.buffer(WARM_SAMPLES.to_u64() * 2)?
 +    let pcm = g.buffer(WARM_SAMPLES.to_u64() * 2)?.label("warm-up silence")
      defer pcm.free()
-     let quiet = Mel.run_with(g, m, Wav { buf: pcm, data_off: 0, n_samples: WARM_SAMPLES }, mel)?
+     let quiet = Mel.run_with(g, m, Wav { buf: pcm, data_off: 0, n_samples: WARM_SAMPLES }, mel, en.work)?
      defer quiet.buf.free()
 @@ -88,16 +92,21 @@ priv fn Session.run(mut s: Session, req: Request) -> str needs { GpuSys } fails
      let w = Wav.open(s.g, req.path)?
      defer w.buf.free()
      let t1 = std.perf.now_ns()
 +    probe_stage("audio file")
-     let mel = Mel.run_with(s.g, s.m, w, s.mel)?
+     let mel = Mel.run_with(s.g, s.m, w, s.mel, s.en.work)?
      defer mel.buf.free()
      let t2 = std.perf.now_ns()
      let cuts = plan_cuts(mel.energy, SESSION_LANES)

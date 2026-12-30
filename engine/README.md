@@ -46,6 +46,9 @@ buffer of 17.6 MB with `base.en`. They used to have 14 buffers of 87.9 MB togeth
 most are never needed at the same time. A table in `encoder.blood` shows what is where. The GPU
 does the same jobs, with 4 more points per window where it finishes earlier jobs first.
 
+**`patches/0005-share-mel-memory.patch`** lets the step before the encoder use that same buffer.
+It used to make two new ones for every request, 9.4 MB together from 30 seconds of sound on.
+
 The existing commands give the same output as before, apart from the help text, which
 now lists `session`. The engine still has no ability to use the network.
 
