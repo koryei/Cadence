@@ -1,0 +1,182 @@
+import AppKit
+import CadenceCore
+import Carbon.HIToolbox
+import Synchronization
+
+/// Puts text at the cursor of whichever app is in front.
+///
+/// `InsertionRules` decides what to do; this carries it out. Work happens on one
+/// queue, because messages to other apps wait for their answers.
+///
+/// `@unchecked Sendable`: `swap` and `deafApps` are used only on `queue`.
+public final class CursorInserter: TextInserter, @unchecked Sendable {
+    /// After this long the text stays in history, whatever the other app does.
+    private static let timeLimit = 2.0
+    /// An app that needs this long just to describe its text field would also be
+    /// late to paste, when the clipboard already holds something else again.
+    private static let longestDescription = Duration.seconds(1)
+    /// Apps read the clipboard some time after Command-V.
+    private static let clipboardLoan = 1.0
+
+    private let queue = DispatchQueue(label: "Cadence insertion", qos: .userInteractive)
+    private let pasteboard: any PasteboardAccess = SystemPasteboard()
+    private var swap = PasteboardSwap()
+    /// Apps that claimed to insert text but did not, so that only the first
+    /// dictation into them pays for finding out.
+    private var deafApps: Set<pid_t> = []
+
+    public init() {}
+
+    public func insert(_ text: String) async -> InsertionResult {
+        switch await Target.find(for: text) {
+        case .ownWindow(let result): return result
+        case .none: return .notInserted(.noTextField)
+        case .app(let app, let pasteKey):
+            guard AXIsProcessTrusted() else { return .notInserted(.permissionMissing) }
+            return await insert(text, into: app, pasteKey: pasteKey)
+        }
+    }
+
+    /// Call before quitting, so that the user gets their clipboard back.
+    public func returnClipboard() async {
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            queue.async { [self] in
+                let wait = swap.isActive ? Self.clipboardLoan : 0
+                queue.asyncAfter(deadline: .now() + wait) { done.resume() }
+            }
+        }
+    }
+
+    // MARK: - Steps
+
+    private func insert(
+        _ text: String, into app: pid_t, pasteKey: CGKeyCode
+    ) async -> InsertionResult {
+        let attempt = InsertionAttempt()
+        return await withCheckedContinuation { continuation in
+            let answer = SingleAnswer(continuation)
+            queue.async { [self] in
+                answer.give(perform(text, app: app, pasteKey: pasteKey, attempt: attempt))
+            }
+            DispatchQueue.global().asyncAfter(deadline: .now() + Self.timeLimit) {
+                if attempt.giveUp() { answer.give(.notInserted(.rejectedByApp)) }
+            }
+        }
+    }
+
+    private func perform(
+        _ text: String, app: pid_t, pasteKey: CGKeyCode, attempt: InsertionAttempt
+    ) -> InsertionResult {
+        let started = ContinuousClock.now
+        var element: FocusedElement?
+        switch FocusedElement.find(in: app) {
+        case .found(let found): element = found
+        case .unknown: break
+        case .notResponding: return .notInserted(.rejectedByApp)
+        }
+        let field = element?.describe()
+        guard ContinuousClock.now - started < Self.longestDescription else {
+            return .notInserted(.rejectedByApp)
+        }
+
+        switch InsertionRules.firstStep(
+            for: field, isSecureInputOn: IsSecureEventInputEnabled(),
+            appIgnoresAccessibility: deafApps.contains(app))
+        {
+        case .stop(let reason):
+            return .notInserted(reason)
+        case .setSelectedText:
+            guard let element, let field, attempt.commit() else {
+                return .notInserted(.rejectedByApp)
+            }
+            let reply = element.setSelectedText(text)
+            // Usually visible at once. A busy app gets more time.
+            let changed = waitForChange(
+                in: element, from: field.content, upTo: .milliseconds(reply == .none ? 500 : 120))
+            switch InsertionRules.afterSetting(reply, contentChanged: changed) {
+            case .inserted: return .inserted
+            case .stop(let reason): return .notInserted(reason)
+            case .paste:
+                deafApps.insert(app)
+                attempt.withdraw()
+            }
+        case .paste:
+            break
+        }
+        return paste(text, key: pasteKey, element: element, field: field, attempt: attempt)
+    }
+
+    private func paste(
+        _ text: String, key: CGKeyCode, element: FocusedElement?, field: FocusedField?,
+        attempt: InsertionAttempt
+    ) -> InsertionResult {
+        let original = swap.original(on: pasteboard)
+        // Reading the clipboard can take a while, so look again.
+        guard !IsSecureEventInputEnabled(), attempt.commit() else {
+            return .notInserted(.rejectedByApp)
+        }
+        let loan = swap.place(text, keeping: original, on: pasteboard)
+        let wasPressed = PasteShortcut.press(key: key)
+        queue.asyncAfter(deadline: .now() + (wasPressed ? Self.clipboardLoan : 0)) { [self] in
+            swap.giveBack(loan, on: pasteboard)
+        }
+        guard wasPressed else { return .notInserted(.rejectedByApp) }
+
+        if let element, let field, InsertionRules.shouldCheckPaste(into: field),
+            !waitForChange(in: element, from: field.content, upTo: .milliseconds(400))
+        {
+            return .notInserted(.rejectedByApp)
+        }
+        return .inserted
+    }
+
+    private func waitForChange(
+        in element: FocusedElement, from before: FocusedField.Content, upTo limit: Duration
+    ) -> Bool {
+        let deadline = ContinuousClock.now + limit
+        while true {
+            let now = element.content()
+            // An unreadable answer proves nothing, so keep looking.
+            if now.isReadable, now != before { return true }
+            guard ContinuousClock.now < deadline else { return false }
+            usleep(8_000)
+        }
+    }
+}
+
+/// Where the text should go.
+private enum Target: Sendable {
+    case ownWindow(InsertionResult)
+    case app(pid_t, pasteKey: CGKeyCode)
+    case none
+
+    /// Text for one of Cadence's own windows, such as the practice field in
+    /// setup, is inserted right here. An app cannot safely send Accessibility
+    /// messages to itself from a background queue.
+    @MainActor
+    static func find(for text: String) -> Target {
+        guard let app = NSWorkspace.shared.frontmostApplication else { return .none }
+        guard app.processIdentifier == getpid() else {
+            return .app(app.processIdentifier, pasteKey: PasteShortcut.currentKey())
+        }
+        guard let field = NSApp.keyWindow?.firstResponder as? NSTextView, field.isEditable else {
+            return .none
+        }
+        field.insertText(text, replacementRange: field.selectedRange())
+        return .ownWindow(.inserted)
+    }
+}
+
+/// Lets two possible answers race; only the first one counts.
+private final class SingleAnswer: Sendable {
+    private let waiting: Mutex<CheckedContinuation<InsertionResult, Never>?>
+    init(_ continuation: CheckedContinuation<InsertionResult, Never>) {
+        waiting = Mutex(continuation)
+    }
+    func give(_ result: InsertionResult) {
+        waiting.withLock { continuation in
+            defer { continuation = nil }
+            return continuation
+        }?.resume(returning: result)
+    }
+}

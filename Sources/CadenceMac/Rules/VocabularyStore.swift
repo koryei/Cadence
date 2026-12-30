@@ -1,0 +1,87 @@
+import CadenceCleanup
+import CadenceCore
+import Foundation
+import Synchronization
+
+/// The user's dictionary and snippets: saved on disk, and ready for use in the
+/// next dictation as soon as they change.
+public final class VocabularyStore: Sendable {
+    public enum StorageError: Error, CustomStringConvertible {
+        case fileUnavailable(URL)
+
+        public var description: String {
+            switch self {
+            case .fileUnavailable(let url):
+                "Cadence cannot open \(url.lastPathComponent), so it will not replace it."
+            }
+        }
+    }
+
+    private struct State {
+        var dictionary = PersonalDictionary.empty
+        var snippets = SnippetCollection.empty
+        var damagedCopies: [URL] = []
+        /// Files that exist but could not be opened. Never written to.
+        var unavailable: Set<URL> = []
+    }
+
+    private let state: Mutex<State>
+    private let dictionaryFile: EntryFile<DictionaryEntry>
+    private let snippetFile: EntryFile<Snippet>
+
+    public init(directory: URL) {
+        dictionaryFile = EntryFile(url: directory.appendingPathComponent("dictionary.json"))
+        snippetFile = EntryFile(url: directory.appendingPathComponent("snippets.json"))
+
+        var state = State()
+        let entries = Self.load(dictionaryFile, into: &state) { _ = try PersonalDictionary($0) }
+        let snippets = Self.load(snippetFile, into: &state) { _ = try SnippetCollection($0) }
+        // Both lists were just checked, so these cannot fail.
+        state.dictionary = (try? PersonalDictionary(entries)) ?? .empty
+        state.snippets = (try? SnippetCollection(snippets)) ?? .empty
+        self.state = Mutex(state)
+    }
+
+    public var dictionary: PersonalDictionary { state.withLock { $0.dictionary } }
+    public var snippets: SnippetCollection { state.withLock { $0.snippets } }
+    /// Damaged files found at launch, so that the user can be told.
+    public var damagedCopies: [URL] { state.withLock { $0.damagedCopies } }
+
+    /// - Throws: `VocabularyError` if entries conflict. Nothing changes then.
+    public func setDictionary(_ entries: [DictionaryEntry]) throws {
+        let dictionary = try PersonalDictionary(entries)
+        try save(entries, to: dictionaryFile)
+        state.withLock { $0.dictionary = dictionary }
+    }
+
+    /// - Throws: `VocabularyError` if triggers conflict. Nothing changes then.
+    public func setSnippets(_ snippets: [Snippet]) throws {
+        let collection = try SnippetCollection(snippets)
+        try save(snippets, to: snippetFile)
+        state.withLock { $0.snippets = collection }
+    }
+
+    /// Tidies a transcript with the current dictionary and snippets.
+    public func clean(_ transcript: String) -> String {
+        let (dictionary, snippets) = state.withLock { ($0.dictionary, $0.snippets) }
+        return TranscriptCleaner.clean(transcript, dictionary: dictionary, snippets: snippets)
+    }
+
+    private func save<Element>(_ elements: [Element], to file: EntryFile<Element>) throws {
+        guard !state.withLock({ $0.unavailable.contains(file.url) }) else {
+            throw StorageError.fileUnavailable(file.url)
+        }
+        try file.save(elements)
+    }
+
+    private static func load<Element>(
+        _ file: EntryFile<Element>, into state: inout State, check: ([Element]) throws -> Void
+    ) -> [Element] {
+        guard let loaded = try? file.load(check: check) else {
+            state.unavailable.insert(file.url)
+            return []
+        }
+        if let copy = loaded.damagedCopy { state.damagedCopies.append(copy) }
+        return loaded.elements
+    }
+}

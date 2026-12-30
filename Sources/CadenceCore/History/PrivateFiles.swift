@@ -8,8 +8,8 @@ import Foundation
 
 /// File helpers for private content: only the user can read these files, and a
 /// replaced file is always either the complete old one or the complete new one.
-enum PrivateFiles {
-    static func createDirectory(_ url: URL) throws {
+package enum PrivateFiles {
+    package static func createDirectory(_ url: URL) throws {
         let files = FileManager.default
         try files.createDirectory(at: url, withIntermediateDirectories: true)
         // Also corrects a folder that already existed with looser permissions.
@@ -17,13 +17,13 @@ enum PrivateFiles {
     }
 
     /// Creates an empty file and opens it. Refuses to replace an existing one.
-    static func create(_ url: URL) throws -> FileHandle {
+    package static func create(_ url: URL) throws -> FileHandle {
         let descriptor = open(url.path, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
         guard descriptor >= 0 else { throw currentError() }
         return FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
     }
 
-    static func writeAtomically(_ data: Data, to url: URL) throws {
+    package static func writeAtomically(_ data: Data, to url: URL) throws {
         let temporary = url.appendingPathExtension("tmp")
         try? FileManager.default.removeItem(at: temporary)
         do {
