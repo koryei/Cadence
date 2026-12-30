@@ -22,7 +22,7 @@ but not yet in daily use with a microphone.
 You need a Mac with Apple silicon and macOS 15 or later. Paste this into Terminal:
 
 ```sh
-curl -fsSL https://koryei.github.io/Cadence/install.sh | bash
+curl -fsSL https://cadence.aarav.wtf/install.sh | bash
 ```
 
 Or see [the other ways to install Cadence](docs/INSTALL.md).
