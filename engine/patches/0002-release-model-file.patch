@@ -1,0 +1,13 @@
+diff --git a/src/model.blood b/src/model.blood
+index 52be5b60556ee9a7eba057f1a318bd6c8288f29f..f78dce497b50e8c6f68c5276f4efd6d3b931eb18 100644
+--- a/src/model.blood
++++ b/src/model.blood
+@@ -314,6 +314,8 @@ pub fn Model.open(g: Gpu, path: str) -> Model needs { GpuSys } fails { GpuError
+     }
+     file.copy_to(FILTERS_AT, weights, filters, filters_len)?
+     weights.write(dft_off, dft_bytes())?
++    // Everything needed has been copied. Keeping the file mapped would keep a second set of weights.
++    file.free()
+ 
+     let at: Map<str, u64> = Map.new()
+     for i in 0u64..index.len() { at.insert(index[i].name.clone(), i) }
