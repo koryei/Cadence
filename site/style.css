@@ -42,7 +42,9 @@ h1 {
   letter-spacing: -0.035em;
 }
 h1 .row { display: block; white-space: nowrap; }
-h1 .row > span { display: inline-block; }
+/* Room below for the tails of letters such as y, which browsers cut off at the edge of
+   the box while a word is moving. The margin takes the same space away again. */
+h1 .row > span { display: inline-block; padding: 0.06em 0.04em 0.26em; margin: -0.06em -0.04em -0.26em; }
 /* As tall as the capitals. */
 h1 svg { width: 0.86em; height: 0.86em; margin-inline-start: -0.05em; vertical-align: -0.09em; }
 /* The hyphen would touch its neighbours at this tight spacing. */
@@ -68,13 +70,13 @@ h1 i { margin-inline: 0.05em 0.07em; font-style: normal; }
   font-weight: 600;
   text-decoration: none;
   white-space: nowrap;
-  transition: scale 200ms var(--ease-out), color 250ms var(--ease-out);
+  transition: scale 500ms var(--ease-weight), color 500ms 300ms var(--ease-weight);
 }
-.button svg { width: 22px; height: 22px; transition: scale 300ms var(--ease-out); }
-.button:active { scale: 0.96; }
+.button svg { width: 22px; height: 22px; transition: scale 1100ms var(--ease-weight); }
+.button:active { scale: 0.965; transition-duration: 200ms, 700ms; }
 .primary { border-color: transparent; background: var(--cream); color: var(--ink); }
 @media (hover: hover) {
-  .button:hover svg { scale: 1.14; }
+  .button:hover svg { scale: 1.12; }
 }
 
 /* The liquid that fills a button. Four drops grow from where the pointer came in, each
@@ -89,23 +91,23 @@ h1 i { margin-inline: 0.05em 0.07em; font-style: normal; }
   border-radius: 46% 54% 52% 48% / 52% 47% 53% 48%;
   translate: -50% -50%;
   scale: 0;
-  transition: scale 550ms var(--ease-out), rotate 900ms var(--ease-out);
+  transition: scale 1100ms var(--ease-weight), rotate 1600ms var(--ease-weight);
 }
-.fill i:nth-child(1) { background: var(--blue); transition-delay: 150ms; }
-.fill i:nth-child(2) { background: var(--cream); transition-delay: 100ms; }
-.fill i:nth-child(3) { background: var(--red); transition-delay: 50ms; }
+.fill i:nth-child(1) { background: var(--blue); transition-delay: 270ms; }
+.fill i:nth-child(2) { background: var(--cream); transition-delay: 180ms; }
+.fill i:nth-child(3) { background: var(--red); transition-delay: 90ms; }
 .fill i:nth-child(4) { background: var(--orange); }
 @media (hover: hover) {
   .button:hover { color: var(--ink); }
-  .button:hover .fill i { scale: 1; rotate: 50deg; transition-duration: 900ms, 1400ms; }
+  .button:hover .fill i { scale: 1; rotate: 50deg; transition-duration: 1700ms, 2600ms; }
   .button:hover .fill i:nth-child(1) { transition-delay: 0ms; }
-  .button:hover .fill i:nth-child(2) { transition-delay: 90ms; }
-  .button:hover .fill i:nth-child(3) { transition-delay: 160ms; }
-  .button:hover .fill i:nth-child(4) { transition-delay: 260ms; }
+  .button:hover .fill i:nth-child(2) { transition-delay: 170ms; }
+  .button:hover .fill i:nth-child(3) { transition-delay: 330ms; }
+  .button:hover .fill i:nth-child(4) { transition-delay: 520ms; }
 }
 /* On a touch screen the press itself fills the button. */
 .button:active { color: var(--ink); }
-.button:active .fill i { scale: 1; }
+.button:active .fill i { scale: 1; transition-duration: 900ms; }
 .platform {
   display: flex;
   align-items: center;
@@ -139,16 +141,16 @@ h1 i { margin-inline: 0.05em 0.07em; font-style: normal; }
   border: 0;
   border-radius: 10px;
   background: none;
-  transition: scale 150ms var(--ease-out), background-color 150ms var(--ease-out);
+  transition: scale 400ms var(--ease-weight), background-color 500ms var(--ease-weight);
 }
 #copy svg, #motion svg {
   grid-area: 1 / 1;
   width: 20px;
   height: 20px;
-  transition: opacity 300ms cubic-bezier(0.2, 0, 0, 1), scale 300ms cubic-bezier(0.2, 0, 0, 1),
-    filter 300ms cubic-bezier(0.2, 0, 0, 1);
+  transition: opacity 500ms var(--ease-weight), scale 500ms var(--ease-weight),
+    filter 500ms var(--ease-weight);
 }
-#copy:active, #motion:active { scale: 0.96; }
+#copy:active, #motion:active { scale: 0.94; }
 @media (hover: hover) { #copy:hover, #motion:hover { background: rgb(255 240 220 / 0.14); } }
 .icon-done, #copy.is-done .icon-copy, .icon-play, .is-paused .icon-pause {
   opacity: 0;
@@ -216,16 +218,16 @@ footer a { text-decoration-color: var(--line); text-underline-offset: 0.2em; }
 
 /* Arrival: the headline first, then what to do. */
 @media (prefers-reduced-motion: no-preference) {
-  @keyframes arrive { from { opacity: 0; filter: blur(8px); translate: 0 0.35em; } }
-  h1 .row > span { animation: arrive 700ms var(--ease-out) backwards; }
-  h1 .row:nth-child(1) > :nth-child(2) { animation-delay: 60ms; }
-  h1 .row:nth-child(1) > :nth-child(3) { animation-delay: 120ms; }
-  h1 .row:nth-child(2) > :nth-child(1) { animation-delay: 180ms; }
-  h1 .row:nth-child(2) > :nth-child(2) { animation-delay: 240ms; }
-  h1 .row:nth-child(3) > :nth-child(1) { animation-delay: 300ms; }
-  h1 .row:nth-child(3) > :nth-child(2) { animation-delay: 360ms; }
-  h1 .row:nth-child(3) > :nth-child(3) { animation-delay: 420ms; }
-  .actions { animation: arrive 700ms 350ms var(--ease-out) backwards; }
+  @keyframes arrive { from { opacity: 0; filter: blur(10px); translate: 0 0.55em; } }
+  h1 .row > span { animation: arrive 1500ms var(--ease-settle) backwards; }
+  h1 .row:nth-child(1) > :nth-child(2) { animation-delay: 110ms; }
+  h1 .row:nth-child(1) > :nth-child(3) { animation-delay: 220ms; }
+  h1 .row:nth-child(2) > :nth-child(1) { animation-delay: 330ms; }
+  h1 .row:nth-child(2) > :nth-child(2) { animation-delay: 440ms; }
+  h1 .row:nth-child(3) > :nth-child(1) { animation-delay: 550ms; }
+  h1 .row:nth-child(3) > :nth-child(2) { animation-delay: 660ms; }
+  h1 .row:nth-child(3) > :nth-child(3) { animation-delay: 770ms; }
+  .actions { animation: arrive 1500ms 900ms var(--ease-settle) backwards; }
 }
 @media (prefers-reduced-motion: reduce) {
   .button, .button svg, #copy, #copy svg { transition: none; }

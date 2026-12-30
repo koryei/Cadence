@@ -16,7 +16,7 @@ const written =
   "So the launch is moving to Friday. Can you tell Sam that I’ll send the new " +
   "screenshots tonight? And if the build passes, let’s ship it before lunch. Oh, and " +
   "book the big room for the demo.      ";
-const loopSeconds = 26;
+const loopSeconds = 40;
 
 // ------------------------------------------------------------------ The ribbon
 
@@ -85,8 +85,8 @@ function measure() {
 function heightAt(x, time) {
   const away = (x - view.x) / Math.max(view.width, 700);
   const swing = (1 - Math.exp(-9 * away * away)) * view.swing;
-  return view.y + swing * Math.sin(away * 9.5 + time * 0.55)
-    + swing * 0.35 * Math.sin(away * 17 - time * 0.8);
+  return view.y + swing * Math.sin(away * 9.5 + time * 0.34)
+    + swing * 0.35 * Math.sin(away * 17 - time * 0.46);
 }
 
 /// Follows the ribbon outwards from the pill and notes how far along it each step is.
@@ -141,7 +141,7 @@ function drawLetters({ letters, length }, side, shift, time, color, loose) {
       const x = curve.place(Math.abs(along));
       const slope = (heightAt(x + 4, time) - heightAt(x - 4, time)) / 8;
       // Unedited speech is a little unsteady; finished text is not.
-      const wobble = loose ? Math.sin(index * 2.4 + time * 2.2) : 0;
+      const wobble = loose ? Math.sin(index * 2.4 + time * 1.3) : 0;
       pen.save();
       pen.translate(x, heightAt(x, time) + wobble * view.font * 0.12);
       pen.rotate(Math.atan(slope) + wobble * 0.09);
@@ -170,7 +170,7 @@ function drawRibbon(time) {
 
 // Rises and falls like syllables, with a short breath now and then.
 function loudness(time) {
-  const syllable = Math.abs(Math.sin(time * 5.1)) ** 1.5;
+  const syllable = Math.abs(Math.sin(time * 3.4)) ** 1.5;
   const phrase = 0.78 + 0.22 * Math.sin(time * 1.3);
   return (0.25 + 0.75 * syllable) * phrase;
 }
@@ -178,7 +178,7 @@ function loudness(time) {
 function drawBars(time) {
   bars.forEach((bar, index) => {
     // The sound moves to the right with the text.
-    const heard = loudness(time - index * 0.055);
+    const heard = loudness(time - index * 0.075);
     const uneven = 0.6 + 0.4 * Math.abs(Math.sin(index * 7.3));
     bar.style.transform = `scaleY(${0.12 + 0.88 * heard * uneven})`;
   });
@@ -203,7 +203,7 @@ liquidCanvas.addEventListener("webglcontextrestored", () => {
 const pointer = { x: 0, y: 0, stir: 0 };
 addEventListener("pointermove", (event) => {
   const moved = Math.hypot(event.movementX, event.movementY);
-  pointer.stir = Math.min(1, pointer.stir + moved / 500);
+  pointer.stir = Math.min(1, pointer.stir + moved / 1100);
   pointer.targetX = event.clientX;
   pointer.targetY = event.clientY + scrollY;
 }, { passive: true });
@@ -211,6 +211,8 @@ addEventListener("pointermove", (event) => {
 let flow = 80; // A moment with colour on both sides, also used for the still.
 let ribbonTime = 7;
 let isPaused = calmMotion.matches;
+/// From 0, at rest, to 1, at full speed. Things start and stop gradually, as if heavy.
+let momentum = 0;
 let frame = 0;
 let lastTime = 0;
 
@@ -218,13 +220,15 @@ function draw(now) {
   frame = 0;
   const elapsed = Math.min(0.05, Math.max(0, (now - lastTime) / 1000));
   lastTime = now;
-  if (!isPaused) {
-    const follow = 1 - Math.exp(-5 * elapsed);
+  momentum += ((isPaused ? 0 : 1) - momentum) * (1 - Math.exp(-elapsed / (isPaused ? 0.45 : 1.1)));
+  if (isPaused && (momentum < 0.01 || calmMotion.matches)) momentum = 0;
+  if (momentum > 0) {
+    const follow = 1 - Math.exp(-1.7 * elapsed);
     pointer.x += ((pointer.targetX ?? view.x) - pointer.x) * follow;
     pointer.y += ((pointer.targetY ?? view.y) - pointer.y) * follow;
-    pointer.stir *= Math.exp(-1.6 * elapsed);
-    flow += elapsed * (0.8 + pointer.stir);
-    ribbonTime += elapsed;
+    pointer.stir *= Math.exp(-0.7 * elapsed);
+    flow += elapsed * momentum * (0.5 + pointer.stir * 0.7);
+    ribbonTime += elapsed * momentum;
   }
   liquid?.draw({
     time: flow,
@@ -236,7 +240,7 @@ function draw(now) {
   });
   drawRibbon(ribbonTime);
   drawBars(ribbonTime);
-  if (!isPaused) wake();
+  if (!isPaused || momentum > 0) wake();
 }
 function wake() {
   if (!frame) frame = requestAnimationFrame(draw);

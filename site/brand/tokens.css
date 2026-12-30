@@ -35,8 +35,6 @@
   --tracking-display: -0.045em;
   --leading-display: 0.96;
 
-  --ease-press: cubic-bezier(0.3, 0, 0.6, 1);
-  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
-  --duration-press: 80ms;
-  --duration-release: 200ms;
+  --ease-weight: cubic-bezier(0.45, 0.05, 0.1, 1);   /* gathers, travels, settles */
+  --ease-settle: cubic-bezier(0.12, 0.9, 0.2, 1);    /* arrives and comes to rest */
 }
