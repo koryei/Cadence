@@ -33,6 +33,23 @@ bench/run_all.sh --engine new=/path/to/another/whisper_blood
 Both builds then transcribe the same clips in the same order, taking turns to
 go first. Run `bench/.build/release/LatencyBench` to see every option.
 
+## Time the app's own dictation code
+
+`SessionBench` plays each clip at speaking speed into the code the app uses. The
+engine starts at the pretend key press, pauses are transcribed early, and the text
+is tidied and saved to history. The clock runs from key release until the text is
+handed over for insertion. It needs the patched engine from `engine/build.sh`.
+
+```sh
+nice -n 10 swift build --package-path bench -c release --product SessionBench --jobs 2
+bench/.build/release/SessionBench --engine build/engine/whisper_blood \
+  --model models/ggml-base.en.bin --manifest bench/clips/manifest.json \
+  --clips vendor/bench-clips --rounds 3 --output bench/results/session.json
+```
+
+One round takes about five minutes, because the clips play in real time. The Mac is
+mostly idle meanwhile. Inserting into another app is not included.
+
 ## What is timed
 
 **Engine alone** (`engineAlone`): one engine process, from just before it starts
@@ -94,5 +111,6 @@ recordings and a different way of matching spellings.
 |---|---|
 | `Sources/BenchCore` | Recording, running the engine, statistics and word error rate |
 | `Sources/LatencyBench` | The measurements and the report |
+| `Sources/SessionBench` | Replays clips through the app's own dictation code |
 | `Sources/InsertTarget` | The small window that receives text through Accessibility |
 | `Tests` | Checks for the statistics, word error rate and recording |
