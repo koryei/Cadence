@@ -108,23 +108,33 @@ final class Services {
 
     // MARK: - Windows
 
-    private lazy var setupWindow = AppWindow(
-        title: "Cadence Setup", size: NSSize(width: 520, height: 440)
-    ) { [unowned self] in
-        SetupView(model: SetupModel(setupActions), key: monitor.choice)
+    private lazy var setupWindow = makeSetupWindow()
+    private lazy var settingsWindow = makeSettingsWindow()
+    private lazy var historyWindow = makeHistoryWindow()
+
+    private func makeSetupWindow() -> AppWindow {
+        AppWindow(
+            title: "Cadence Setup", size: NSSize(width: 520, height: 440)
+        ) { [unowned self] in
+            SetupView(model: SetupModel(setupActions), key: monitor.choice)
+        }
     }
 
-    private lazy var settingsWindow = AppWindow(
-        title: "Cadence Settings", size: NSSize(width: 520, height: 420)
-    ) { [unowned self] in
-        SettingsView(
-            general: generalActions, vocabulary: vocabulary, initialHotkey: monitor.choice)
+    private func makeSettingsWindow() -> AppWindow {
+        AppWindow(
+            title: "Cadence Settings", size: NSSize(width: 520, height: 420)
+        ) { [unowned self] in
+            SettingsView(
+                general: generalActions, vocabulary: vocabulary, initialHotkey: monitor.choice)
+        }
     }
 
-    private lazy var historyWindow = AppWindow(
-        title: "History", size: NSSize(width: 560, height: 520), isResizable: true
-    ) { [unowned self] in
-        HistoryView(model: HistoryModel(store: history, retry: { [session] in try await session.retry($0) }))
+    private func makeHistoryWindow() -> AppWindow {
+        AppWindow(
+            title: "History", size: NSSize(width: 560, height: 520), isResizable: true
+        ) { [unowned self] in
+            HistoryView(model: HistoryModel(store: history, retry: { [session] in try await session.retry($0) }))
+        }
     }
 
     private var setupActions: SetupModel.Actions {

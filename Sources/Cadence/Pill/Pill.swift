@@ -51,14 +51,18 @@ final class Pill {
         hiding = Task { [weak self] in
             try? await Task.sleep(for: delay)
             guard !Task.isCancelled, let panel = self?.panel else { return }
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = Self.fadeTime
-                panel.animator().alphaValue = 0
-            }
+            Self.fadeOut(panel)
             try? await Task.sleep(for: .seconds(Self.fadeTime))
             guard !Task.isCancelled else { return }
             panel.close()
             self?.panel = nil
+        }
+    }
+
+    private static func fadeOut(_ panel: NSPanel) {
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = fadeTime
+            panel.animator().alphaValue = 0
         }
     }
 
