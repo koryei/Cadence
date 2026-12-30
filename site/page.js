@@ -137,7 +137,19 @@ function drawBars(time) {
 // ------------------------------------------------------------------ The liquid
 
 const liquidCanvas = find("#liquid");
-const liquid = createLiquid(liquidCanvas);
+let liquid = createLiquid(liquidCanvas);
+// A computer can take the graphics away, for example after sleep. The canvas would
+// turn white, so it hides until they are back.
+liquidCanvas.addEventListener("webglcontextlost", (event) => {
+  event.preventDefault();
+  liquid = null;
+  liquidCanvas.style.visibility = "hidden";
+});
+liquidCanvas.addEventListener("webglcontextrestored", () => {
+  liquid = createLiquid(liquidCanvas);
+  liquidCanvas.style.visibility = "";
+  wake();
+});
 const pointer = { x: 0, y: 0, stir: 0 };
 addEventListener("pointermove", (event) => {
   const moved = Math.hypot(event.movementX, event.movementY);
