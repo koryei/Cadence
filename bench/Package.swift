@@ -41,6 +41,13 @@ let package = Package(
             name: "AppWorker",
             dependencies: ["BenchCore", "BenchKit", .product(name: "CadenceMac", package: "Cadence")],
             exclude: macOnly),
+        // Tidies saved transcripts the way the app does, to measure the difference.
+        .executableTarget(
+            name: "TidyTranscripts",
+            dependencies: [
+                .product(name: "CadenceCleanup", package: "Cadence"),
+                .product(name: "CadenceMac", package: "Cadence"),
+            ]),
         // Takes memory away from everything else, up to a safe limit.
         .executableTarget(name: "MemoryHog", dependencies: ["BenchCore"]),
     ]

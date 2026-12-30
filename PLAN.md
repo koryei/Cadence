@@ -259,11 +259,18 @@ must stay inside:
 4. **Sentence shape and spoken commands.** Full stops, capitals and paragraph breaks
    that match what people send, plus "new line", "bullet point" and "scratch that".
 
-Built 2026-12-30, not yet tried on a person's Mac: part 3, and the reading half of part
-1, which also offers the names of installed apps. Nothing reads the screen until a
-phonetic matcher is connected at `termMatcher` in `Services.swift`. A correction is
-learned only if the new word is not an everyday word and resembles what was heard. If
-the word that was heard is a real name, such as "Paris", it takes two corrections.
+Built 2026-12-30, not yet tried on a person's Mac: all four parts. `TextPipeline.swift`
+sets their order. Whenever a rule is unsure, the words stay as they were said.
+
+- **Screen:** a name on the screen only confirms a name in the built-in list. It does not
+  add new ones, so a colleague's name is not fixed this way yet.
+- **Corrections:** learned only if the new word is not an everyday word and resembles
+  what was heard. If the word that was heard is a real name, such as "Paris", it takes
+  two corrections.
+- **Line breaks:** the engine starts a line for every segment, which says nothing about
+  what the person meant. Only a spoken "new line" or "new paragraph" makes a break.
+- **Measured** on the 151 Voice Arena clips, from saved transcripts: see
+  [bench/results/pipeline-2026-12-30.md](bench/results/pipeline-2026-12-30.md).
 
 The precedent matters: the personal dictionary fed to the model as an initial prompt
 made accuracy worse by 1.62 points and cost 580 ms, because the model does not take
