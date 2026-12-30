@@ -268,13 +268,13 @@ index bfa0d9e..8c23f5d 100644
      Transcript { windows: windows, lanes: lanes, times: times }
  }
 diff --git a/src/main.blood b/src/main.blood
-index ac17d0c..d1eb6cd 100644
+index 366b45f..0b67fba 100644
 --- a/src/main.blood
 +++ b/src/main.blood
-@@ -47,13 +47,18 @@ priv fn transcribe(args: [str]) needs { GpuSys, std.sys.Stdio } fails { GpuError
+@@ -48,13 +48,18 @@ priv fn transcribe(args: [str]) needs { GpuSys, std.sys.Stdio } fails { GpuError
      let g = Gpu.open()?
      let l = Lanes.probe(g)?
-     let m = open_model(g, args[1])?
+     let m = open_model(g, args[1], "")?
 +    probe_stage("model.index")
      let w = try { Wav.open(g, args[2])? } catch { GpuError { message } => fail GpuError { message: about(args[2], message) } }
      let t1 = std.perf.now_ns()
@@ -290,7 +290,7 @@ index ac17d0c..d1eb6cd 100644
      let tr = run_lanes(g, m, mel, en, dc, cuts)?
      let t3 = std.perf.now_ns()
      let rt = RunTimes { load_ns: t1 - t0, mel_ns: t2 - t1, encode_ns: tr.times.encode_ns, decode_ns: tr.times.decode_ns, total_ns: t3 - t0 }
-@@ -67,6 +72,8 @@ priv fn transcribe(args: [str]) needs { GpuSys, std.sys.Stdio } fails { GpuError
+@@ -68,6 +73,8 @@ priv fn transcribe(args: [str]) needs { GpuSys, std.sys.Stdio } fails { GpuError
          "json" => out_bytes(json_out(tr, rt))?
          _ => out_bytes(text_out(m.vocab, tr))?
      }
@@ -299,7 +299,7 @@ index ac17d0c..d1eb6cd 100644
      if stats { std.sys.Stdio.eprintln(stats_text(tr, rt)) }
  }
  
-@@ -94,6 +101,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } {
+@@ -95,6 +102,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } {
      let command = if args.len() > 0 { args[0].clone() } else { "help" }
      provide { GpuSys } {
          try {
@@ -359,10 +359,10 @@ index 37e5f7f..083776d 100644
      Mel { buf: logmel, n_frames: n, gmax: gmax, energy: en, span: span }
  }
 diff --git a/src/metal.blood b/src/metal.blood
-index 4f1a9a6..d1a0143 100644
+index 545a5f7..99cf18f 100644
 --- a/src/metal.blood
 +++ b/src/metal.blood
-@@ -25,6 +25,12 @@ pub shareable extern service GpuSys {
+@@ -28,6 +28,12 @@ pub shareable extern service GpuSys {
      priv fn wb_cb_commit(cb: u64, enc: u64) -> i32 = "wb_cb_commit";
      priv fn wb_cb_wait(cb: u64, mut out_t0: u64, mut out_t1: u64) -> i32 = "wb_cb_wait";
      priv fn wb_release(handle: u64) = "wb_release";
@@ -375,7 +375,7 @@ index 4f1a9a6..d1a0143 100644
  }
  
  pub struct GpuError { pub message: str }
-@@ -67,8 +73,10 @@ pub fn Gpu.open() -> Gpu needs { GpuSys } fails { GpuError } {
+@@ -70,8 +76,10 @@ pub fn Gpu.open() -> Gpu needs { GpuSys } fails { GpuError } {
      let dev: u64 = 0
      let queue: u64 = 0
      check(GpuSys.wb_device_open(mut dev, mut queue))?
@@ -386,7 +386,7 @@ index 4f1a9a6..d1a0143 100644
      Gpu { dev: dev, queue: queue, lib: lib }
  }
  
-@@ -151,3 +159,30 @@ pub fn Enc.wait(e: Enc) -> GpuSpan needs { GpuSys } fails { GpuError } {
+@@ -171,3 +179,30 @@ pub fn Enc.wait(e: Enc) -> GpuSpan needs { GpuSys } fails { GpuError } {
      check(GpuSys.wb_cb_wait(e.cb, mut t0, mut t1))?
      GpuSpan { start_ns: t0, end_ns: t1 }
  }
@@ -418,10 +418,10 @@ index 4f1a9a6..d1a0143 100644
 +/// What is encoded from here on is the GPU stage `name`. Only right after a barrier or `Gpu.begin`.
 +pub fn Enc.stage(e: Enc, name: str, index: u32) needs { GpuSys } { GpuSys.wb_probe_gpu_stage(e.cb, e.enc, name, index) }
 diff --git a/src/metal_bridge.m b/src/metal_bridge.m
-index e67b21e..8b0f417 100644
+index 1e00304..ecd74a2 100644
 --- a/src/metal_bridge.m
 +++ b/src/metal_bridge.m
-@@ -7,6 +7,7 @@
+@@ -9,6 +9,7 @@
  #include <sys/stat.h>
  #include <unistd.h>
  #include "metal_bridge.h"
@@ -429,7 +429,7 @@ index e67b21e..8b0f417 100644
  
  static const char wb_msl[] = {
  #embed "kernels/common.metal"
-@@ -29,6 +30,8 @@ static int32_t wb_fail(const char *msg) { strlcpy(wb_err, msg ? msg : "unknown e
+@@ -31,6 +32,8 @@ static int32_t wb_fail(const char *msg) { strlcpy(wb_err, msg ? msg : "unknown e
  static int32_t wb_fail_ns(NSError *e, const char *fb) { return wb_fail(e ? e.localizedDescription.UTF8String : fb); }
  static uint64_t wb_keep(id o) { return (uint64_t)(uintptr_t)(__bridge_retained void *)o; }
  #define WB_OBJ(T, h) ((__bridge T)(void *)(uintptr_t)(h))
@@ -438,7 +438,7 @@ index e67b21e..8b0f417 100644
  
  uint64_t wb_last_error(uint8_t *buf, size_t len) {
      size_t n = strlen(wb_err);
-@@ -42,6 +45,7 @@ int32_t wb_device_open(uint64_t *out_dev, uint64_t *out_queue) {
+@@ -44,6 +47,7 @@ int32_t wb_device_open(uint64_t *out_dev, uint64_t *out_queue) {
          id<MTLCommandQueue> q = [d newCommandQueue];
          if (!q) return wb_fail("no command queue");
          *out_dev = wb_keep(d); *out_queue = wb_keep(q);
@@ -446,7 +446,7 @@ index e67b21e..8b0f417 100644
          return 0;
      }
  }
-@@ -58,6 +62,7 @@ uint64_t wb_device_info(uint64_t dev, uint32_t what) {
+@@ -60,6 +64,7 @@ uint64_t wb_device_info(uint64_t dev, uint32_t what) {
  }
  int32_t wb_map_file(uint64_t dev, const uint8_t *path, size_t path_len, uint64_t *out_buf, uint64_t *out_file_len) {
      @autoreleasepool {
@@ -454,7 +454,7 @@ index e67b21e..8b0f417 100644
          char p[4096];
          if (path_len >= sizeof p) return wb_fail("path too long");
          memcpy(p, path, path_len); p[path_len] = 0;
-@@ -74,14 +79,17 @@ int32_t wb_map_file(uint64_t dev, const uint8_t *path, size_t path_len, uint64_t
+@@ -76,6 +81,7 @@ int32_t wb_map_file(uint64_t dev, const uint8_t *path, size_t path_len, uint64_t
              options:MTLResourceStorageModeShared
              deallocator:^(void *ptr, NSUInteger len) { munmap(ptr, len); }];
          if (!b) { munmap(m, map_len); return wb_fail("newBufferWithBytesNoCopy failed"); }
@@ -462,6 +462,7 @@ index e67b21e..8b0f417 100644
          *out_buf = wb_keep(b); *out_file_len = (uint64_t)st.st_size;
          return 0;
      }
+@@ -140,8 +146,10 @@ int32_t wb_buffer_same(uint64_t a, uint64_t b, uint64_t len) {
  }
  int32_t wb_buffer_new(uint64_t dev, uint64_t len, uint64_t *out_buf) {
      @autoreleasepool {
@@ -472,7 +473,7 @@ index e67b21e..8b0f417 100644
          *out_buf = wb_keep(b);
          return 0;
      }
-@@ -119,6 +127,7 @@ int32_t wb_library_new(uint64_t dev, uint64_t *out_lib) {
+@@ -179,6 +187,7 @@ int32_t wb_library_new(uint64_t dev, uint64_t *out_lib) {
  int32_t wb_pipeline_new(uint64_t dev, uint64_t lib, const uint8_t *name, size_t name_len,
                          const uint32_t *consts, size_t n_consts, uint64_t *out_pipe) {
      @autoreleasepool {
@@ -480,7 +481,7 @@ index e67b21e..8b0f417 100644
          NSError *e = nil;
          NSString *s = [[NSString alloc] initWithBytes:name length:name_len encoding:NSUTF8StringEncoding];
          MTLFunctionConstantValues *v = [MTLFunctionConstantValues new];
-@@ -127,6 +136,7 @@ int32_t wb_pipeline_new(uint64_t dev, uint64_t lib, const uint8_t *name, size_t
+@@ -187,6 +196,7 @@ int32_t wb_pipeline_new(uint64_t dev, uint64_t lib, const uint8_t *name, size_t
          if (!f) return wb_fail_ns(e, "kernel not found");
          id<MTLComputePipelineState> p = [WB_OBJ(id<MTLDevice>, dev) newComputePipelineStateWithFunction:f error:&e];
          if (!p) return wb_fail_ns(e, "pipeline failed");
@@ -488,7 +489,7 @@ index e67b21e..8b0f417 100644
          *out_pipe = wb_keep(p);
          return 0;
      }
-@@ -152,57 +162,66 @@ int32_t wb_residency_new(uint64_t dev, uint64_t queue, const uint64_t *bufs, siz
+@@ -212,57 +222,66 @@ int32_t wb_residency_new(uint64_t dev, uint64_t queue, const uint64_t *bufs, siz
  }
  int32_t wb_cb_begin(uint64_t queue, uint64_t *out_cb, uint64_t *out_enc) {
      @autoreleasepool {
@@ -565,12 +566,12 @@ index e67b21e..8b0f417 100644
 -void wb_release(uint64_t h) { if (h) { id o = (__bridge_transfer id)(void *)(uintptr_t)h; (void)o; } }
 +void wb_release(uint64_t h) { wb_probe_buffer_freed(h); if (h) { id o = (__bridge_transfer id)(void *)(uintptr_t)h; (void)o; } }
 diff --git a/src/model.blood b/src/model.blood
-index f78dce4..2f61021 100644
+index 8c4711e..ed3db57 100644
 --- a/src/model.blood
 +++ b/src/model.blood
-@@ -237,7 +237,8 @@ priv fn dft_bytes() -> Vec<u8> {
- 
- pub fn Model.open(g: Gpu, path: str) -> Model needs { GpuSys } fails { GpuError } {
+@@ -294,7 +294,8 @@ pub fn Model.open(g: Gpu, path: str) -> Model needs { GpuSys } fails { GpuError
+ pub fn Model.open_with(g: Gpu, path: str, prepared: str) -> Model needs { GpuSys } fails { GpuError } {
+     let stamp = FileStamp.of(path)?
      let file_len: u64 = 0
 -    let file = g.map_file(path, mut file_len)?
 +    let file = g.map_file(path, mut file_len)?.label("model file")
@@ -578,7 +579,7 @@ index f78dce4..2f61021 100644
      let head: Vec<u8> = Vec.filled(if file_len < HEAD_MAX { file_len } else { HEAD_MAX }, 0u8)
      file.read(0, mut head)?
      need(head, file_len, 0, 48, "the header")?
-@@ -254,6 +255,8 @@ pub fn Model.open(g: Gpu, path: str) -> Model needs { GpuSys } fails { GpuError
+@@ -311,6 +312,8 @@ pub fn Model.open_with(g: Gpu, path: str, prepared: str) -> Model needs { GpuSys
      let pos: u64 = FILTERS_AT + filters_len
      let vocab = read_vocab(head, file_len, mut pos, cfg.n_vocab)?
  
@@ -587,7 +588,7 @@ index f78dce4..2f61021 100644
      // Walk every tensor header; nothing is copied until the whole file checks out.
      let tensors: Vec<Tensor> = []
      let seen: Map<str, u64> = Map.new()
-@@ -280,6 +283,8 @@ pub fn Model.open(g: Gpu, path: str) -> Model needs { GpuSys } fails { GpuError
+@@ -337,6 +340,8 @@ pub fn Model.open_with(g: Gpu, path: str, prepared: str) -> Model needs { GpuSys
          if t.ty != ty { fail GpuError { message: "tensor ${t.name} has type ${t.ty}, expected type $ty" } }
      }
  
@@ -596,24 +597,32 @@ index f78dce4..2f61021 100644
      // Layout: each tensor at the next multiple of 256, then the filters and the DFT matrix.
      let index: Vec<Entry> = []
      let cursor: u64 = 0
-@@ -301,7 +306,8 @@ pub fn Model.open(g: Gpu, path: str) -> Model needs { GpuSys } fails { GpuError
-     let total = align256(dft_off + DFT_ROWS.to_u64() * dft_row)
- 
-     // New Metal buffers start zeroed, so conv1's padding columns are 0.
--    let weights = g.buffer(total)?
-+    let weights = g.buffer(total)?.label("weights")
-+    probe_stage("model.buffer")
-     for i in 0u64..tensors.len() {
-         let t = tensors[i]
-         let e = index[i]
-@@ -313,9 +319,12 @@ pub fn Model.open(g: Gpu, path: str) -> Model needs { GpuSys } fails { GpuError
+@@ -360,10 +365,11 @@ pub fn Model.open_with(g: Gpu, path: str, prepared: str) -> Model needs { GpuSys
+     let mark = seal(index, stamp, total)
+     let ready: Option<Buf> = if prepared == "" { .None } else { map_prepared(g, prepared, mark, total) }
+     let weights = match ready {
+-        .Some(b) => b
++        .Some(b) => b.label("prepared weights")
+         .None => {
+             // New Metal buffers start zeroed, so conv1's padding columns are 0.
+-            let copy = g.buffer(total + SEAL_BYTES)?
++            let copy = g.buffer(total + SEAL_BYTES)?.label("weights")
++            probe_stage("model.buffer")
+             for i in 0u64..tensors.len() {
+                 let t = tensors[i]
+                 let e = index[i]
+@@ -375,13 +381,16 @@ pub fn Model.open_with(g: Gpu, path: str, prepared: str) -> Model needs { GpuSys
+                 }
+             }
+             file.copy_to(FILTERS_AT, copy, filters, filters_len)?
++            probe_stage("model.copy")
+             copy.write(dft_off, dft_bytes())?
++            probe_stage("model.dft")
+             copy.write(total, mark)?
+             copy
          }
      }
-     file.copy_to(FILTERS_AT, weights, filters, filters_len)?
-+    probe_stage("model.copy")
-     weights.write(dft_off, dft_bytes())?
-+    probe_stage("model.dft")
-     // Everything needed has been copied. Keeping the file mapped would keep a second set of weights.
+     // Everything needed is in `weights`. Keeping the file mapped would keep a second set of weights.
      file.free()
 +    probe_stage("model.unmap")
  
@@ -1057,13 +1066,13 @@ index 0000000..0a868ae
 +    step_began = wb_probe_now(); // writing the report belongs to no step
 +}
 diff --git a/src/session.blood b/src/session.blood
-index ecfc2e1..81859b7 100644
+index 1816052..82caef7 100644
 --- a/src/session.blood
 +++ b/src/session.blood
-@@ -67,11 +67,15 @@ priv fn Session.open(path: str) -> Session needs { GpuSys } fails { GpuError } {
+@@ -70,11 +70,15 @@ priv fn Session.open(path: str, prepared: str) -> Session needs { GpuSys } fails
      let g = Gpu.open()?
      let l = Lanes.probe(g)?
-     let m = open_model(g, path)?
+     let m = open_model(g, path, prepared)?
 +    probe_stage("model.index")
      let mel = MelPipes.open(g, l)?
 +    probe_stage("mel.open")
@@ -1077,7 +1086,7 @@ index ecfc2e1..81859b7 100644
      defer pcm.free()
      let quiet = Mel.run_with(g, m, Wav { buf: pcm, data_off: 0, n_samples: WARM_SAMPLES }, mel, en.work)?
      defer quiet.buf.free()
-@@ -88,16 +92,21 @@ priv fn Session.run(mut s: Session, req: Request) -> str needs { GpuSys } fails
+@@ -91,16 +95,21 @@ priv fn Session.run(mut s: Session, req: Request) -> str needs { GpuSys } fails
      let w = Wav.open(s.g, req.path)?
      defer w.buf.free()
      let t1 = std.perf.now_ns()
@@ -1100,17 +1109,17 @@ index ecfc2e1..81859b7 100644
  }
  
  /// The answer to one input line. Every failure becomes an error line.
-@@ -110,6 +119,9 @@ priv fn Session.answer(mut s: Session, line: str) -> str needs { GpuSys } {
- pub fn session(path: str) needs { GpuSys, std.sys.Stdio } fails { GpuError } {
-     let s = Session.open(path)?
-     out("{\"event\":\"ready\"}\n")?
+@@ -114,6 +123,9 @@ pub fn session(path: str, prepared: str) needs { GpuSys, std.sys.Stdio } fails {
+     let s = Session.open(path, prepared)?
+     let source = if prepared == "" { "" } else if s.m.mapped { ",\"weights\":\"mapped\"" } else { ",\"weights\":\"copied\"" }
+     out("{\"event\":\"ready\"$source}\n")?
 +    probe_stage("ready")
 +    probe_report("startup", 0)
 +    let n: u64 = 0
      let lines = std.io.StdinLineReader.new(std.io.Options.default())
      while true {
          let next = try { lines.next_line_bytes()? } catch {
-@@ -117,6 +129,10 @@ pub fn session(path: str) needs { GpuSys, std.sys.Stdio } fails { GpuError } {
+@@ -121,6 +133,10 @@ pub fn session(path: str, prepared: str) needs { GpuSys, std.sys.Stdio } fails {
              std.io.TooLong { max } => fail GpuError { message: "input line longer than $max bytes" }
          }
          let .Some(line) = next else { return }

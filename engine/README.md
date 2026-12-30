@@ -49,8 +49,22 @@ does the same jobs, with 4 more points per window where it finishes earlier jobs
 **`patches/0005-share-mel-memory.patch`** lets the step before the encoder use that same buffer.
 It used to make two new ones for every request, 9.4 MB together from 30 seconds of sound on.
 
+**`patches/0006-prepared-weights.patch`** can keep the weights out of the engine's own memory.
+`whisper_blood prepare MODEL PREPARED` saves them once, laid out as the GPU needs them, and
+`whisper_blood session MODEL PREPARED` lets the GPU read that file in place. **The app does not
+use this yet.** Good to know:
+
+- The file needs as much disk space as the model, 148 MB with `base.en`.
+- It gets its name only once it is complete and equal to what was in memory, so a crash or a
+  full disk leaves nothing half-finished. Running `prepare` again repairs a damaged file.
+- If the file is missing, incomplete, or made from another model file or by another version,
+  the engine copies the weights as before. The ready message says which: `"weights":"mapped"`
+  or `"weights":"copied"`.
+- The weights still take 141 MB while the GPU uses them. But macOS may drop those pages when
+  memory is short and read them again later, and the next engine can reuse them.
+
 The existing commands give the same output as before, apart from the help text, which
-now lists `session`. The engine still has no ability to use the network.
+now lists `session` and `prepare`. The engine still has no ability to use the network.
 
 ## Build it
 
