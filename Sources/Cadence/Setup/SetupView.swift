@@ -24,7 +24,7 @@ struct SetupView: View {
         switch model.step {
         case .welcome:
             SetupPage(
-                symbol: "waveform", title: "Welcome to Cadence",
+                symbol: nil, showsAppIcon: true, title: "Welcome to Cadence",
                 text: "Hold a key, speak, and let go. Your words appear wherever you're typing.",
                 note: "Everything you say stays on this Mac."
             ) {
@@ -79,6 +79,7 @@ struct SetupView: View {
 /// The shared layout of all pages, so that nothing shifts between them.
 private struct SetupPage<Controls: View>: View {
     let symbol: String?
+    var showsAppIcon = false
     let title: String
     let text: String
     var note: String?
@@ -86,6 +87,12 @@ private struct SetupPage<Controls: View>: View {
 
     var body: some View {
         VStack(spacing: 12) {
+            if showsAppIcon {
+                Image(nsImage: NSApp.applicationIconImage)
+                    .resizable()
+                    .frame(width: 96, height: 96)
+                    .accessibilityHidden(true)
+            }
             if let symbol {
                 Image(systemName: symbol)
                     .font(.system(size: 44, weight: .regular))
