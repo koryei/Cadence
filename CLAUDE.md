@@ -38,6 +38,8 @@ version 1.
   apps.
 - Sign releases only with the existing certificate, as described in
   [docs/RELEASING.md](docs/RELEASING.md). A new one would reset users' permissions.
+- Judge speed, memory and accuracy changes with `bench/perf.sh`, comparing both
+  versions in one run. Only the full run's `held-out` clips count as a result.
 - Name the Mac, macOS version and model with every performance result.
 - Never commit recordings, speech models or the signing certificate.
 - The engine is `whisper.blood`, fixed at the commit in `PLAN.md`. Review the

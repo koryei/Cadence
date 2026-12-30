@@ -2,7 +2,7 @@ import AppKit
 import CadenceCore
 import Testing
 
-@testable import CadenceMac
+@_spi(Benchmark) @testable import CadenceMac
 
 struct SpeechConverterTests {
     /// Recorded in pieces, as a microphone delivers it.

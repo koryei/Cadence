@@ -50,6 +50,128 @@ bench/.build/release/SessionBench --engine build/engine/whisper_blood \
 One round takes about five minutes, because the clips play in real time. The Mac is
 mostly idle meanwhile. Inserting into another app is not included.
 
+## Hunt for speed and memory with PerfBench
+
+`PerfBench` runs clips through the app's own dictation code and compares two
+versions of it. It reports time for each length of clip, time for each stage,
+memory over time, and accuracy.
+
+```sh
+bench/perf.sh quick      # 2 minutes, or 3.5 with two sides: does an idea do anything?
+bench/perf.sh full       # 36 minutes, or 71 with two sides: the result to believe
+```
+
+Add `--plan` to see what would run and how long it takes, without running it. The
+times are estimates until someone has run it on a Mac. The first run downloads
+up to 930 MB and needs about 2.3 GB of free space in `vendor/` and `models/`, plus
+the build. It writes a `.md` with the tables and a `.json` with every run to
+`results/`. Close other apps, plug the Mac in and leave it alone while it measures.
+
+### Compare two versions
+
+Name the two sides. Anything without a name is shared by both.
+
+```sh
+# Two engines
+bench/perf.sh quick --engine A=build/engine/whisper_blood --engine B=/path/to/new/whisper_blood
+
+# Two versions of Cadence's own code
+git worktree add ../cadence-b my-branch
+worker=$(bench/scripts/build_worker.sh ../cadence-b | tail -1)
+bench/perf.sh quick --worker A=bench/.build/release/AppWorker --worker B="$worker"
+```
+
+The sides take turns on every clip, and who goes first swaps each time, so neither
+always gets the cooler Mac. Only one engine runs at a time. Comparing a version
+with itself shows how large a difference can be by chance.
+
+### Try difficult conditions
+
+| Option | What it does |
+|---|---|
+| `--gaps 0,100,300` | Time in milliseconds from letting go of the key to pressing it again. It counts dictations that were dropped or mixed up. Cadence ignores the key while it is still busy, and such a press counts as dropped |
+| `--pressure 4` | A helper takes 4 GB of memory during the run and always gives it back. The most it accepts is 8 GB on a 16 GB Mac |
+| `--parts cold` | First runs, with a new process and never-used copies of the engine and model. macOS also keeps prepared GPU code in a shared cache that cannot be cleared safely, so a real first run may be slower |
+| `--insert accessibility` | Uses Cadence's real insertion code to write into another program's window |
+| `--insert paste` | The same, but the window refuses Accessibility, so Cadence has to paste |
+
+The last two need Accessibility permission for the program you start them from,
+usually Terminal. Their window comes to the front. **Do not touch the Mac
+meanwhile.** Before every insertion the benchmark checks that its own window is in
+front, and it stops if not, but a click at the wrong moment could still send test
+text to another app. `paste` borrows the clipboard for a second, like the app.
+
+### What is measured
+
+- **Release to visible** is the headline: from letting go of the key until the text
+  is in the field and drawn. The report also splits it into stages.
+- **Memory** is read every 2 milliseconds for the engine and the process that hosts
+  Cadence's code, from the key press until the engine is gone. Both are added at the
+  same instant. *Footprint* is the figure Activity Monitor shows. *Resident* also
+  counts files mapped from the drive, such as the speech model. The *own maximum*
+  comes from macOS and has no gaps. Look at all three: a change that only moves
+  memory from one to another has not saved anything.
+- **Resampling** times the code that turns 48 kHz sound into what the engine reads,
+  with made-up sound and without a microphone.
+- **Accuracy** runs feed sound faster than real time, through the same recording,
+  draft and engine code. Drafts are made at the same places as at speaking speed: 36
+  of 36 speed clips gave identical requests both ways, tried on Linux with a pretend
+  engine.
+
+### What is still not measured
+
+- The real microphone: how long it takes to switch on and deliver its first and last
+  sound. "Press to microphone code" ends when the app asks for sound.
+- The real key, and the `Microphone` class around the resampling code.
+- The time until the screen shows a drawn window, up to one refresh of the screen.
+- Cadence's windows, menu and pill. The hosting process has only the dictation code
+  and one small text field, so its idle memory is **not** the app's idle memory. Use
+  `scripts/check_app.sh` or `footprint` for that.
+- Memory that macOS or the GPU driver holds outside both processes.
+- Processor, GPU and battery use.
+
+### The clips
+
+Two lists, chosen by the fixed rules at the top of
+[`prepare_perf_clips.py`](scripts/prepare_perf_clips.py). Only the lists and their
+checksums are stored here; `scripts/setup_perf.sh` rebuilds the sound and checks it.
+
+- [`clips/speed.json`](clips/speed.json): 24 bursts of four words and about 1.5
+  seconds, and 12 clips each of 5, 15 and 20 seconds. Within a group, every clip has
+  a different speaker. Bursts are cut only inside real pauses.
+- [`clips/accuracy.json`](clips/accuracy.json): 504 clips with 9,896 words from 72
+  speakers. Half are `tune`, for trying things out. The other half are `held-out`,
+  and **only those count as a result**. No speaker is in both. The full run uses
+  `held-out` and the quick run a sample of `tune`.
+
+The accuracy clips also come in four harder versions: with cafeteria noise 10 or 5 dB
+below the speech (`noise10`, `noise5`), and with the last word lowered by 12 or 20 dB
+(`quiet12`, `quiet20`).
+
+### Reading the accuracy tables
+
+The scoring rule is the one described [below](#clips-and-accuracy), unchanged.
+
+- The **95% interval** shows how far the rate could move with other clips like these.
+  It is found by drawing the clips again at random 10,000 times. It treats clips as
+  independent, although seven come from each speaker, so it is a little too narrow.
+- **Better** and **worse** count the clips on which B made fewer or more errors than A.
+  The **p-value** is the chance of a split at least that uneven if both were equally
+  good. Below 0.05 is a hint. With five sets compared at once, one such hint by pure
+  luck is not unusual.
+- **Last word missing** counts clips whose final word was left out. A final word that
+  was misheard is an error, but not missing.
+
+### Speech and noise used
+
+Speech: LibriSpeech, credited below. Noise: the cafeteria recording from
+[DEMAND](https://zenodo.org/records/1227121) by Joachim Thiemann, Nobutaka Ito and
+Emmanuel Vincent, CC BY 4.0. Word timings, used only to choose the clips:
+[LibriSpeech Alignments](https://zenodo.org/records/2619474) by Loren Lugosch,
+CC BY 4.0. We mix, cut and lower the sound as described above.
+
+# The earlier benchmarks
+
 ## What is timed
 
 **Engine alone** (`engineAlone`): one engine process, from just before it starts
@@ -113,4 +235,12 @@ recordings and a different way of matching spellings.
 | `Sources/LatencyBench` | The measurements and the report |
 | `Sources/SessionBench` | Replays clips through the app's own dictation code |
 | `Sources/InsertTarget` | The small window that receives text through Accessibility |
-| `Tests` | Checks for the statistics, word error rate and recording |
+| `Sources/PerfBench` | Chooses the order, samples memory, compares and reports |
+| `Sources/AppWorker` | Hosts Cadence's code for PerfBench, one process for each side |
+| `Sources/BenchKit` | Runs clips through the app's dictation code and notes the times |
+| `Sources/MemoryHog` | Takes memory away, for `--pressure` |
+| `scripts/smoke_test.py` | Proves that PerfBench works, with a pretend engine |
+| `Tests` | Checks for the statistics, accuracy, memory sums, plan and timing |
+
+Everything except the parts in `Mac` folders, `LatencyBench` and `InsertTarget` also
+builds on Linux: `swift test --package-path bench`.

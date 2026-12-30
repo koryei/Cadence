@@ -8,6 +8,7 @@ let package = Package(
     products: [
         .library(name: "CadenceCleanup", targets: ["CadenceCleanup"]),
         .library(name: "CadenceCore", targets: ["CadenceCore"]),
+        .library(name: "CadenceMac", targets: ["CadenceMac"]),
     ],
     targets: [
         .target(name: "CadenceCleanup"),

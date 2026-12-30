@@ -25,12 +25,13 @@ jobs:
           persist-credentials: false
       # The optimised build is what people run, and the speed test needs it.
       - run: swift test -c release
+      - run: swift test --package-path bench
 
   # Parts of the code differ between Linux and the Mac, so both must pass.
   mac:
     name: Build and test on Mac
     runs-on: macos-26
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -48,8 +49,18 @@ jobs:
           name: screenshots
           path: ${{ runner.temp }}/screenshots
           retention-days: 7
-      # The benchmark needs a real Mac to measure, but it must always compile.
+      # Measuring needs a real Mac, a speech model and a GPU. These steps only
+      # prove that the benchmark itself works, with a pretend engine.
       - run: swift build --package-path bench -c release
+      - run: swift test --package-path bench
+      - run: python3 bench/scripts/test_prepare_perf_clips.py
+      - run: python3 bench/scripts/smoke_test.py bench/.build/release
+        timeout-minutes: 4
+      # These two come to the front and type, so only on a build server.
+      - run: python3 bench/scripts/smoke_test.py bench/.build/release --insert accessibility
+        timeout-minutes: 4
+      - run: python3 bench/scripts/smoke_test.py bench/.build/release --insert paste
+        timeout-minutes: 4
 
   app:
     name: Build and start the app on Mac

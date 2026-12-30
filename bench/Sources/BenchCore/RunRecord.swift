@@ -60,13 +60,4 @@ public struct RunRecord: Codable, Sendable {
         self.targetSeconds = clip.targetSeconds
         self.round = round
     }
-
-    public mutating func note(_ result: EngineResult) {
-        engineStats = result.stats
-        engineWallMs = result.wallMs
-        engineTextReadyMs = result.textReadyMs
-        peakResidentMB = Double(result.peakResidentBytes) / 1_048_576
-        peakFootprintMB = Double(result.peakFootprintBytes) / 1_048_576
-        text = result.text
-    }
 }
