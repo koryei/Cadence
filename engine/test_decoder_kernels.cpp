@@ -27,21 +27,14 @@ typedef _Float16 half;
 #define thread
 #define threadgroup
 #define kernel static
-#define UR
 static const float NEG = -1e30f;
-static const uint FC_BIAS = 0, FC_GELU = 0;
 template <typename T> struct vec4 {
   T x, y, z, w;
   vec4() = default;
   vec4(T a, T b, T c, T d) : x(a), y(b), z(c), w(d) {}
   template <typename U> explicit vec4(const vec4<U> &o) : x(o.x), y(o.y), z(o.z), w(o.w) {}
 };
-typedef vec4<float> float4;
-typedef vec4<float> packed_float4;
-typedef vec4<half> packed_half4;
 typedef vec4<uint> uint4;
-static float dot(float4 a, float4 b) { return a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w; }
-static float gelu(float x) { return x; } // never reached: FC_GELU is 0
 using std::max;
 using std::min;
 namespace precise { using std::exp; using std::log; }
