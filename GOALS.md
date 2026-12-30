@@ -1,0 +1,98 @@
+# Project goals
+
+These goals say how we will know whether Cadence works. Each one has a number
+to reach (the target) and a number that must not get worse on the way (the
+guardrail). They are in priority order: when two conflict, the earlier one wins.
+
+The project owner approved these goals on 2026-12-29. Changes to them need the
+owner's approval. Unless stated otherwise, targets are due by **2027-03-29**.
+
+Nothing in Cadence has been measured yet. "Not measured" below means exactly
+that. Published figures for the speech engine are listed separately because they
+come from someone else's computer and cover only part of the work.
+
+## Project goals
+
+### 1. Dictation feels instant
+
+- **Metric:** time from releasing the key to the text appearing at the cursor,
+  for English clips of 3 to 20 seconds, in the standard mode
+- **Baseline:** not measured
+- **Target:** under 500 ms for at least 95% of clips
+- **Guardrail:** word error rate (the share of words transcribed wrongly) stays
+  at or below 3.9%
+- **Method:** latency benchmark on a fixed set of clips, plus the engine's own
+  accuracy test. The benchmark is the first build step in [PLAN.md](PLAN.md);
+  its exact command goes here once it exists.
+
+### 2. No spoken words are lost
+
+- **Metric:** share of recordings that end up inserted or saved in local history
+- **Baseline:** not measured
+- **Target:** 100%
+- **Guardrail:** goal 1 is still met
+- **Method:** automated tests that force the engine to crash, insertion to fail
+  and the app to quit partway through. Command to be added with the tests.
+
+### 3. Speech stays on the Mac
+
+- **Metric:** network calls made after first-time setup
+- **Baseline:** not measured
+- **Target:** 0
+- **Guardrail:** the one-time model download still completes
+- **Method:** check the built app for networking code, then dictate with the
+  network blocked. Command to be added with the check.
+
+The model download during setup is the only permitted use of the network.
+
+### 4. Cadence stays light
+
+- **Metric:** memory while idle, peak memory while working, and idle CPU and GPU
+  use, counting Cadence and every helper process it starts
+- **Baseline:** not measured
+- **Target:** under 50 MB idle, under 1.8 GB peak, and about 0% idle CPU and GPU
+- **Guardrail:** goal 1 is still met
+- **Method:** scripted sampling while idle and while dictating. Command to be
+  added with the script.
+
+### 5. People use it
+
+- **Metric:** days per week the owner dictates, and the number of other people
+  who install and run Cadence without using a terminal
+- **Baseline:** 0 days and 0 people (there is no app yet, 2026-12-29)
+- **Target:** 5 or more days a week for 4 weeks in a row, and 10 other people
+- **Guardrail:** under 2% of insertions fall back to history, and no telemetry
+- **Method:** counts from local history on the owner's Mac, and voluntary reports
+  from other users
+
+## Subsystem goals
+
+### Polished mode → serves goal 5
+
+An optional mode, off by default, that uses a local AI model to resolve
+self-corrections and match the tone of the current app. It has its own time
+limit so that goal 1 stays strict for the standard mode.
+
+- **Metric:** time from key release to inserted text with Polished mode on
+- **Baseline:** not measured
+- **Target:** under 1.2 s, provisional until we benchmark models on a real Mac
+- **Guardrail:** peak memory under 1.8 GB, and no added meaning (principle 3)
+- **Method:** the goal 1 benchmark with Polished mode on
+
+## Published engine figures
+
+Reported by the author of
+[whisper.blood](https://github.com/Heman10x-NGU/whisper.blood/tree/504c2b633eeab9fbd8d55aac74b3d63343b93179)
+on an M4 MacBook Air with 16 GB of memory. We have not reproduced them, and they
+leave out recording, cleanup and insertion.
+
+| Measurement | `base.en` | `small.en` |
+|---|---|---|
+| 11-second clip, whole process | 0.225 s | not published |
+| 30-second clip, average of three | about 0.46 s | about 1.05 s, on a busy machine |
+| Peak memory on long recordings | 304 MB | 954 MB |
+| Word error rate | 3.41% | not published |
+
+## Met goals
+
+None yet.
