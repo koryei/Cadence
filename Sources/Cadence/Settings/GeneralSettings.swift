@@ -46,7 +46,12 @@ struct GeneralSettings: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             } footer: {
-                Text("Cadence looks for a new version about once a day. It sends nothing about you.")
+                Text(
+                    """
+                    Cadence looks for a new version about once a day and sends nothing about you. \
+                    When this is off, Cadence uses the internet only if you click Check Now.
+                    """
+                )
                     .font(Brand.small).foregroundStyle(Brand.quiet)
             }
 

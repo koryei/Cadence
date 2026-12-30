@@ -54,8 +54,9 @@ Before installing anything, Cadence checks that the new version was signed by th
 maker as the one you have. It sends nothing about you. As with any download, the
 servers can see your internet address.
 
-In **Settings > General** you can switch this off or choose **Check Now**. Version
-1.0.2 and older cannot update themselves: run the command above once more.
+In **Settings > General** you can switch this off. Cadence then uses the internet only
+if you click **Check Now**. Version 1.0.2 and older cannot update themselves: run the
+command above once more.
 
 ## Your data
 
