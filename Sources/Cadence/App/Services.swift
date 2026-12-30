@@ -12,7 +12,7 @@ final class Services {
     private let vocabulary: VocabularyStore
     private let model: ModelStore
     private let microphone = Microphone()
-    private let inserter = CursorInserter()
+    private let inserter: CursorInserter
     private let session: DictationSession
     private let monitor: HotkeyMonitor
     private let controller: DictationController
@@ -31,6 +31,12 @@ final class Services {
         self.model = model
         let engine = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/whisper_blood")
         let clock = SystemClock()
+
+        inserter = CursorInserter(
+            corrections: CorrectionWatcher { correction in
+                // Nothing is lost if this fails: the word can be corrected again.
+                try? vocabulary.learn(correction)
+            })
 
         session = DictationSession(
             .init(

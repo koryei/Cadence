@@ -15,7 +15,7 @@ struct FocusedElement {
 
     static let timeout: Float = 0.4
 
-    private let element: AXUIElement
+    let element: AXUIElement
 
     static func find(in app: pid_t) -> Lookup {
         let application = AXUIElementCreateApplication(app)
@@ -58,6 +58,16 @@ struct FocusedElement {
             }
         }
         return .init(length: read(kAXNumberOfCharactersAttribute) as? Int, selection: selection)
+    }
+
+    /// Counted in UTF-16 units, as Accessibility does.
+    func text(in range: Range<Int>) -> String? {
+        var bounds = CFRange(location: range.lowerBound, length: range.count)
+        guard let wanted = AXValueCreate(.cfRange, &bounds) else { return nil }
+        var value: CFTypeRef?
+        let answer = AXUIElementCopyParameterizedAttributeValue(
+            element, kAXStringForRangeParameterizedAttribute as CFString, wanted, &value)
+        return answer == .success ? value as? String : nil
     }
 
     /// Replaces the selection, or inserts at the cursor if nothing is selected.

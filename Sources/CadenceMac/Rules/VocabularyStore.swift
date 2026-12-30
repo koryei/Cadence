@@ -23,6 +23,8 @@ public final class VocabularyStore: Sendable {
         var damagedCopies: [URL] = []
         /// Files that exist but could not be opened. Never written to.
         var unavailable: Set<URL> = []
+        /// Corrections that must be made twice, seen once since launch.
+        var seenOnce: Set<Correction> = []
     }
 
     private let state: Mutex<State>
@@ -52,6 +54,26 @@ public final class VocabularyStore: Sendable {
         let dictionary = try PersonalDictionary(entries)
         try save(entries, to: dictionaryFile)
         state.withLock { $0.dictionary = dictionary }
+    }
+
+    /// Posted after learning, so that an open settings window can show it.
+    public static let didLearn = Notification.Name("CadenceDictionaryDidLearn")
+
+    /// Remembers a correction for the next dictation. Call on the main thread,
+    /// like every other change, so that two changes cannot overwrite each other.
+    @MainActor
+    public func learn(_ correction: Correction) throws {
+        if correction.needsRepeat,
+            state.withLock({ $0.seenOnce.insert(correction).inserted })
+        {
+            return
+        }
+        guard
+            let entries = dictionary.learning(
+                heard: correction.heard, written: correction.written)
+        else { return }
+        try setDictionary(entries)
+        NotificationCenter.default.post(name: Self.didLearn, object: nil)
     }
 
     /// - Throws: `VocabularyError` if triggers conflict. Nothing changes then.

@@ -64,6 +64,29 @@ struct DesktopTests {
         #expect(windowTitle(of: app)?.contains("got") != true)
     }
 
+    @Test func aCorrectionInTextEditIsNoticed() async throws {
+        let folder = try ScratchFolder()
+        try folder.write("Siobhan knows. ", to: "Koryei.txt")
+        let app = try open("com.apple.TextEdit", [folder.file("Koryei.txt").path])
+        defer { app.forceTerminate() }
+
+        var learned: [Correction] = []
+        let watcher = CorrectionWatcher { learned.append($0) }
+        #expect(
+            await insert("Ask Koriey now. ", with: CursorInserter(corrections: watcher))
+                == .inserted)
+        pause(1.5)
+        let field = try #require(focusedElement(of: app))
+        var word = CFRange(location: 4, length: 6)
+        let range = try #require(AXValueCreate(.cfRange, &word))
+        AXUIElementSetAttributeValue(field, "AXSelectedTextRange" as CFString, range)
+        AXUIElementSetAttributeValue(field, "AXSelectedText" as CFString, "Koryei" as CFString)
+        #expect(text(of: app) == "Ask Koryei now. Siobhan knows. ")
+        for _ in 1...50 where learned.isEmpty { try await Task.sleep(for: .milliseconds(300)) }
+        #expect(learned.map(\.heard) == ["Koriey"])
+        #expect(learned.map(\.written) == ["Koryei"])
+    }
+
     @Test func microphoneDeliversEverythingAndCanBeUsedAgain() async throws {
         guard let device = InputDevice.current else {
             note("this Mac has no microphone")
@@ -234,10 +257,12 @@ struct DesktopTests {
     }
 
     private func text(of app: NSRunningApplication) -> String? {
+        focusedElement(of: app).flatMap { attribute("AXValue", of: $0) as? String }
+    }
+
+    private func focusedElement(of app: NSRunningApplication) -> AXUIElement? {
         let element = AXUIElementCreateApplication(app.processIdentifier)
-        return attribute("AXFocusedUIElement", of: element).flatMap {
-            attribute("AXValue", of: $0 as! AXUIElement) as? String
-        }
+        return attribute("AXFocusedUIElement", of: element).map { $0 as! AXUIElement }
     }
 
     private func windowTitle(of app: NSRunningApplication) -> String? {
