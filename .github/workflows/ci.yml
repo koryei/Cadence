@@ -36,3 +36,5 @@ jobs:
         with:
           persist-credentials: false
       - run: swift --version && swift test -c release
+      # The benchmark needs a real Mac to measure, but it must always compile.
+      - run: swift build --package-path bench -c release
