@@ -25,7 +25,12 @@ public final class CursorInserter: TextInserter, @unchecked Sendable {
     /// dictation into them pays for finding out.
     private var deafApps: Set<pid_t> = []
 
-    public init() {}
+    private let alwaysPastes: Bool
+
+    public convenience init() { self.init(alwaysPastes: false) }
+
+    /// Tests use this to check pasting in an app that would not need it.
+    init(alwaysPastes: Bool) { self.alwaysPastes = alwaysPastes }
 
     public func insert(_ text: String) async -> InsertionResult {
         switch await Target.find(for: text) {
@@ -81,7 +86,7 @@ public final class CursorInserter: TextInserter, @unchecked Sendable {
 
         switch InsertionRules.firstStep(
             for: field, isSecureInputOn: IsSecureEventInputEnabled(),
-            appIgnoresAccessibility: deafApps.contains(app))
+            appIgnoresAccessibility: alwaysPastes || deafApps.contains(app))
         {
         case .stop(let reason):
             return .notInserted(reason)

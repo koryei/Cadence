@@ -14,11 +14,22 @@ sleep 6
 pid="$(pgrep -x Cadence)" || { echo "error: Cadence is not running" >&2; exit 1; }
 screencapture -x "$screenshots/app-first-launch.png" || echo "No screenshot: not permitted here"
 
-# Closing the setup window leaves only the menu bar icon.
-before="$(ps -o cputime= -p "$pid")"
+sips -s format png "$app/Contents/Resources/Cadence.icns" --out "$screenshots/icon.png" >/dev/null
+
 echo "With the setup window open:"
-footprint "$pid" | grep -i 'footprint:' || true
-echo "CPU time used so far: $before"
+footprint "$pid" | grep -i 'phys_footprint:'
+
+# Without the window only the menu bar icon is left, which is how Cadence spends
+# nearly all of its time. See goal 4 in GOALS.md.
+if osascript -e 'tell application "System Events" to tell process "Cadence" to click button 1 of window 1' >/dev/null; then
+    sleep 3
+    echo "Idle:"
+    footprint "$pid" | grep -i 'phys_footprint:'
+    echo "CPU time now and 10 seconds later:"
+    ps -o cputime= -p "$pid"; sleep 10; ps -o cputime= -p "$pid"
+else
+    echo "Idle use not measured: this Mac does not let scripts close windows"
+fi
 
 osascript -e 'tell application id "io.github.koryei.cadence" to quit'
 for _ in $(seq 20); do
