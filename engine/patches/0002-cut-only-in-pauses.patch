@@ -1,0 +1,72 @@
+diff --git a/src/session.blood b/src/session.blood
+index 99bd578..0d0c518 100644
+--- a/src/session.blood
++++ b/src/session.blood
+@@ -7,7 +7,7 @@ namespace wb
+ 
+ /// One second of silence for the warm-up pass.
+ priv const WARM_SAMPLES: u32 = 16000
+-/// As many lanes as `transcribe` uses by default, so both cut a file in the same places.
++/// As many lanes as `transcribe` uses by default. Unlike it, a session only cuts in a pause.
+ priv const SESSION_LANES: u32 = 8
+ 
+ pub struct Request { pub id: u64, pub path: str }
+@@ -18,6 +18,27 @@ pub struct BadRequest { pub id: u64, pub message: str }
+ /// The parts of a session that outlive a request.
+ priv struct Session { g: Gpu, m: Model, mel: MelPipes, en: Encoder, dc: Decoder }
+ 
++/// `cuts` without those that do not fall in a real pause. A file is cut to decode its parts side by
++/// side, and `plan_cuts` picks the quietest 200 ms nearby even when somebody is talking right through
++/// it, which would split a word. A cut stays only if it is at least 20 dB below the file's average.
++/// Losing a cut only makes a part longer, so a file without pauses is decoded from start to end.
++pub fn quiet_cuts(energy: [u64], cuts: [u32]) -> Vec<u32> {
++    let n = energy.len()
++    let total: u64 = 0
++    for k in 0u64..n { total += energy[k] }
++    let kept: Vec<u32> = [0u32]
++    for i in 1u64..(cuts.len() - 1) {
++        // Inner cuts only exist in files of a minute or more, at least 25 s from either end.
++        let at = cuts[i].to_u64()
++        let around: u64 = 0
++        for k in (at - 10)..(at + 10) { around += energy[k] }
++        // 20 frames at a hundredth of the average energy of a frame.
++        if around <= total / n / 5 { kept.push(cuts[i]) }
++    }
++    kept.push(cuts[cuts.len() - 1])
++    kept
++}
++
+ /// Reads `transcribe ID PATH`. PATH is everything after the second space.
+ pub fn parse_request(line: str) -> Request fails { BadRequest } {
+     let usage = "expected: transcribe ID PATH"
+@@ -91,7 +112,7 @@ priv fn Session.run(mut s: Session, req: Request) -> str needs { GpuSys } fails
+     let mel = Mel.run_with(s.g, s.m, w, s.mel)?
+     defer mel.buf.free()
+     let t2 = std.perf.now_ns()
+-    let cuts = plan_cuts(mel.energy, SESSION_LANES)
++    let cuts = quiet_cuts(mel.energy, plan_cuts(mel.energy, SESSION_LANES))
+     s.en.grow(s.g, (cuts.len() - 1).to_u32())?
+     s.dc.grow(s.g, s.en)?
+     let tr = run_lanes(s.g, s.m, mel, s.en, s.dc, cuts)?
+diff --git a/src/session_tests.blood b/src/session_tests.blood
+index 76210c6..223f3cb 100644
+--- a/src/session_tests.blood
++++ b/src/session_tests.blood
+@@ -42,3 +42,17 @@ test "several windows report the lowest no_speech and any hit limit" {
+     assert line.contains("\"hit_limit\":true")
+     assert result_line(1, [], [window(0.75, false)], TIMES).contains("\"hit_limit\":false")
+ }
++
++test "a file is only cut where there is a real pause" {
++    // 6000 frames, planned as two halves, with the cut at frame 3210.
++    let talking: Vec<u64> = Vec.filled(6000, 1000u64)
++    let none = quiet_cuts(talking, [0u32, 3210u32, 6000u32])
++    assert none.len() == 2 && none[0] == 0 && none[1] == 6000
++    let paused: Vec<u64> = Vec.filled(6000, 1000u64)
++    for k in 3200u64..3220 { paused[k] = 0 }
++    let kept = quiet_cuts(paused, [0u32, 3210u32, 6000u32])
++    assert kept.len() == 3 && kept[1] == 3210
++    // Quieter than the rest, but not a pause.
++    for k in 3200u64..3220 { paused[k] = 100 }
++    assert quiet_cuts(paused, [0u32, 3210u32, 6000u32]).len() == 2
++}
