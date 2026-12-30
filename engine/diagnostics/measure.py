@@ -169,7 +169,7 @@ def request_numbers(report):
         "encoders": sum(c["encoders"] for c in report["commands"]),
         "dispatches": sum(c["dispatches"] for c in report["commands"]),
         "real frames": sum(w["n_frames"] for w in report["windows"]),
-        "frames processed": WINDOW_FRAMES * len(report["windows"]),
+        "encoded frames": report.get("answer", {}).get("encoded_ms", WINDOW_FRAMES * len(report["windows"]) * 10) // 10,
         "windows": len(report["windows"]),
         "tokens": sum(w["tokens"] for w in report["windows"]),
         "decoder steps": len(decoder),
@@ -273,8 +273,9 @@ def measure(options, clips, folder):
             for _ in range(options.rounds):
                 for clip, duration in clips:
                     time.sleep(options.pause)
-                    _, _, report = engine.ask(clip)
+                    answer, _, report = engine.ask(clip)
                     report["clip"] = clip.name
+                    report["answer"] = answer
                     raw.append(report)
                     runs[min(options.lengths, key=lambda n: abs(n - duration))].append((duration, report))
         engine.close()

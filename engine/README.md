@@ -34,6 +34,20 @@ Details the plan does not cover:
 - **If Cadence stops listening** to the engine's output, the engine exits when it next
   tries to answer. While it is waiting for a request, it exits when its input closes.
 
+**`patches/0007-report-window-audio.patch`** says how much of each recording the engine
+processes. Every result also carries:
+
+| Field | Meaning |
+|---|---|
+| `audio_ms` | the audio the recording holds |
+| `encoded_ms` | the audio the encoder was given for it, which is 30 seconds per window |
+| `windows` | how many windows the recording needed |
+
+So a four-word burst of 1.5 seconds reports `audio_ms: 1500` and `encoded_ms: 30000`. Nineteen
+of those thirty seconds are silence, and the encoder runs over all of them because Whisper's
+window is a fixed 30 seconds. Only the mel step already follows the audio: it computes the
+frames that hold sound and nothing else.
+
 The existing commands give the same output as before, apart from the help text, which
 now lists `session`. The engine still has no ability to use the network.
 

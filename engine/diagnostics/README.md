@@ -96,8 +96,8 @@ coarse mode and *shares* from the detailed one.
 
 **Buffers.** Purpose, size, storage mode, and when each was made and freed.
 
-**Requests.** Real audio frames against frames processed, windows, tokens, and decoder
-steps. A frame is 10 milliseconds.
+**Requests.** Real audio frames against the frames the encoder was given, windows, tokens, and
+decoder steps. A frame is 10 milliseconds.
 
 The script warns when a report cannot be trusted: events were lost, GPU times fall
 outside CPU times, or the stages do not add up to the whole.

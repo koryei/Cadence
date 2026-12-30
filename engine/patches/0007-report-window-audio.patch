@@ -1,0 +1,50 @@
+diff --git a/src/session.blood b/src/session.blood
+index 99bd578..067e550 100644
+--- a/src/session.blood
++++ b/src/session.blood
+@@ -46,17 +46,25 @@ pub fn error_line(id: u64, message: str) -> str { "{\"event\":\"error\",\"id\":$
+ /// become U+FFFD, because JSON cannot carry them. A file of several windows reports its lowest
+ /// `no_speech`, so one window with speech is enough to say so, and `hit_limit` if any window hit it.
+ /// With no window at all (a file under 10 ms), `no_speech` is 1.
++///
++/// `audio_ms` is the audio the file holds, and `encoded_ms` the audio the encoder was given for it:
++/// one whole window, 30 seconds, per window. Comparing the two says how much of the engine's work
++/// went into silence no one spoke. `windows` is how many of them the file needed.
+ pub fn result_line(id: u64, text: [u8], windows: [Window], rt: RunTimes) -> str {
+     let end = text.len()
+     if end > 0 && text[end - 1] == 10u8 { end -= 1 }
+     let no_speech: f32 = 1.0
+     let hit_limit = false
++    let audio_frames: u64 = 0
+     for w in windows {
+         if w.no_speech < no_speech { no_speech = w.no_speech }
+         if w.hit_limit { hit_limit = true }
++        audio_frames = audio_frames + w.n_frames.to_u64()
+     }
++    let encoded_frames = WIN.to_u64() * windows.len()
+     let s: str = "{\"event\":\"result\",\"id\":$id,\"text\":${quoted(std.text.from_utf8_lossy(text[0..end]))},"
+     s.push("\"no_speech\":${std.text.fmt_f32_sci(no_speech, 8)},\"hit_limit\":$hit_limit,")
++    s.push("\"audio_ms\":${audio_frames * 10},\"encoded_ms\":${encoded_frames * 10},\"windows\":${windows.len()},")
+     s.push("\"load_ms\":${ms3(rt.load_ns)},\"mel_ms\":${ms3(rt.mel_ns)},\"encode_ms\":${ms3(rt.encode_ns)},")
+     s.push("\"decode_ms\":${ms3(rt.decode_ns)},\"total_ms\":${ms3(rt.total_ns)}}\n")
+     s
+diff --git a/src/session_tests.blood b/src/session_tests.blood
+index 76210c6..dccb3d8 100644
+--- a/src/session_tests.blood
++++ b/src/session_tests.blood
+@@ -30,6 +30,15 @@ test "an error line escapes quotes, backslashes, and control characters" {
+     assert error_line(3, "a\"b\\c\nd\te\u{1}") == "{\"event\":\"error\",\"id\":3,\"message\":\"a\\\"b\\\\c\\nd\\te\\u0001\"}\n"
+ }
+ 
++test "a result reports the audio it heard against the audio it encoded" {
++    // One 1.5 s window: the person spoke for 1.5 s and the encoder processed 30 s.
++    let short = Window { lane: 0, first_frame: 0, n_frames: 150, tokens: [], avg_logprob: 0.0, no_speech: 0.1, hit_limit: false }
++    let line = result_line(1, [], [short], TIMES)
++    assert line.contains("\"audio_ms\":1500,\"encoded_ms\":30000,\"windows\":1")
++    // A whole window says the two match.
++    assert result_line(1, [], [window(0.1, false)], TIMES).contains("\"audio_ms\":30000,\"encoded_ms\":30000,\"windows\":1")
++}
++
+ test "a result drops only the outer line ending and stays valid UTF-8" {
+     let line = result_line(1, b"one\ntwo \xc3\xa9\xff\n", [], TIMES)
+     assert line.starts_with("{\"event\":\"result\",\"id\":1,\"text\":\"one\\ntwo \u{e9}\u{fffd}\",\"no_speech\":1.0")
