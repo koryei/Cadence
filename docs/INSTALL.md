@@ -4,22 +4,28 @@ You need a Mac with Apple silicon (M1 or later) and macOS 15 or later.
 
 ## 1. Get the app
 
-**Download it.** Get the `.dmg` file from the
+**Use one command.** Open Terminal, paste this and press Return:
+
+```sh
+curl -fsSL https://koryei.github.io/Cadence/install.sh | bash
+```
+
+[The script](../site/install.sh) downloads Cadence, checks that it is the published
+file, puts it in Applications and opens it. Skip to step 3. Run it again to update.
+
+**Or download it.** Get the `.dmg` file from the
 [releases page](https://github.com/koryei/Cadence/releases), open it and drag
 Cadence into Applications. Open it from Applications, not from the disk image.
 
-**Or use Homebrew**, if you are comfortable with Terminal:
-
-```sh
-brew tap koryei/cadence https://github.com/koryei/Cadence
-brew install --cask koryei/cadence/cadence
-```
+Homebrew will be added with the full release.
 
 ## 2. Allow it to open
 
+The one-line command does not need this step.
+
 Cadence is free and is not registered with Apple, which costs $99 a year. That is
 why macOS blocks it the first time. Only continue if you got Cadence from the
-releases page or the Homebrew command above.
+releases page.
 
 1. Open Cadence. macOS says it could not check the app. Choose **Done**.
 2. Open **System Settings > Privacy & Security** and scroll down to Security.
@@ -50,4 +56,4 @@ Everything is in `~/Library/Application Support/Cadence`.
   Accessibility, switch Cadence off and on again.
 - **The text did not appear.** It is in History, in the Cadence menu.
 - **Remove Cadence.** Quit it, delete it from Applications, and delete the folder
-  above. With Homebrew: `brew uninstall --zap --cask cadence`.
+  above.
