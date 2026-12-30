@@ -3,29 +3,65 @@
 This is the working plan for the first version. [GOALS.md](GOALS.md) defines
 success and [PRINCIPLES.md](PRINCIPLES.md) settles tradeoffs.
 
-**Current step:** step 1, the speed test. It needs access to a Mac.
+**Current step:** step 1, the speed test on an M5 MacBook Air, alongside the parts
+of step 2 that do not depend on its result.
 
 ## What the first version does
 
 1. The user opens Cadence. A short setup asks for Microphone and Accessibility
    access and downloads the English speech model.
-2. In any app, they hold one key, speak for 3 to 20 seconds and let go.
+2. In any app, they hold one key, speak for 3 to 20 seconds and let go. For longer
+   dictation they can switch recording on and off instead.
 3. A small floating pill shows Listening, Processing, then Inserted.
 4. Clean, punctuated text appears at the cursor in under 500 ms.
 
-If insertion fails, the text is waiting in local history.
+If insertion fails, the text is waiting in local history. People can also teach
+Cadence names and special terms (a personal dictionary) and short phrases that
+expand into longer text (snippets).
 
 ## How it works
 
 ```
-hold key -> record to a file -> release key -> turn speech into text
-         -> tidy with fixed rules -> save to history -> insert at cursor
+press key   -> start recording to a file, start the speech engine
+pause       -> transcribe everything so far as a draft
+release key -> reuse the draft if only silence followed it,
+               otherwise transcribe the whole recording
+            -> tidy with fixed rules -> save to history -> insert at cursor
 ```
 
-Cadence is one native Mac app, written in Swift and SwiftUI, with separate
-modules for recording, transcription, cleanup, history and insertion. The speech
-engine is a small separate program that starts for each dictation and then exits,
-which keeps idle memory low.
+The draft always covers the recording from its very beginning. Cadence never joins
+separately transcribed pieces, because words can be lost at the joins. If there is
+any doubt that only silence followed the draft, the whole recording is used.
+
+Cadence is one native Mac app, written in Swift and SwiftUI, with these modules:
+
+| Module | Job | Runs its tests on |
+|---|---|---|
+| `CadenceCleanup` | Fixed tidying rules, dictionary and snippets | Linux and Mac |
+| `CadenceCore` | The dictation steps, recording files, silence detection, draft decisions, engine connection and history | Linux and Mac |
+| `CadenceMac` | Microphone, hotkey, text insertion, permissions and model download | Mac |
+| `Cadence` | Menu bar, floating pill, settings and setup screens | Mac |
+
+`CadenceCore` knows the Mac-only parts only through small interfaces, so its tests
+can replace the microphone, engine and cursor with stand-ins.
+
+### The speech engine
+
+The engine is a separate program. It starts when the key is pressed and exits when
+the dictation ends, so no model stays in memory while Cadence is idle. Our changes
+to it are kept as patch files in `engine/`, applied to the fixed commit below.
+
+The app talks to it over standard input and output, one line at a time:
+
+```
+whisper_blood session MODEL
+  engine: {"event":"ready"}
+  app:    transcribe 1 /path/to/recording.wav
+  engine: {"event":"result","id":1,"text":"...","no_speech":0.02,"hit_limit":false}
+  engine: {"event":"error","id":1,"message":"..."}     (instead of a result)
+```
+
+When its input closes, including when the app crashes, the engine exits.
 
 ## Decisions
 
@@ -39,7 +75,8 @@ which keeps idle memory low.
 | Put AI cleanup in an optional Polished mode, off by default | It probably cannot finish within 500 ms |
 | Insert text through Accessibility; paste only where that is unsupported | This leaves the clipboard alone in most apps. When pasting, Cadence restores the clipboard straight afterwards |
 | Save the recording until its transcript is safely stored | Principle 1 |
-| No paid Apple Developer membership | Owner's decision. See the open decision below |
+| Start the engine at key press and transcribe during pauses | A source study found that loading and transcribing after release cannot get far below today's speed. The work has to start earlier |
+| No paid Apple Developer membership | Owner's decision. See how people install Cadence, below |
 | Sign every release with the same free, self-made certificate | Intended to keep Accessibility permission across updates. Must be tested |
 
 ## Build order
@@ -67,23 +104,25 @@ target is met on an M1, so results will always name the Mac used.
 
 ### Step 2: the dictation loop
 
-Hotkey, recording, transcription, rules, history and insertion, with tests that
-force failures. No onboarding yet.
+Hotkey, recording, engine session, drafts, rules, history and insertion, with tests
+that force failures. Then compare each speed change with the baseline on the same
+Mac and clips, and keep only those that help within the guardrails.
 
 ### Step 3: the app around it
 
-Menu bar item, floating pill, setup screens, model download and settings.
+Menu bar item, floating waveform pill, setup screens, model download, settings,
+dictionary and snippets.
 
 ### Step 4: first release
 
-Licence file, packaging, signing, install instructions, and the memory and
-network checks.
+Licence file, packaging, signing, a Homebrew cask, install instructions, and the
+memory and network checks.
 
-### Step 5: Polished mode
+### Step 5: Polished mode, after v1
 
 Benchmark small local models, choose one that fits, then add the switch.
 
-## Open decision: how people install Cadence
+## How people install Cadence
 
 The intended command was
 `brew install --cask --no-quarantine <username>/cadence/cadence`. It will not
@@ -97,18 +136,20 @@ The user must allow it once in System Settings, under Privacy & Security.
 Homebrew also needs a terminal, so those installs cannot count towards the 10
 people in goal 5.
 
-**Proposal:** offer a normal download as the main route, with pictures showing
-the one-time approval, and keep the Homebrew tap for people who prefer it.
-Current Homebrew code carries that approval over to updates signed by the same
-identity. We still need to test that with a self-made certificate.
+Cadence will be offered two ways: a direct download with pictures showing the
+one-time approval, and a Homebrew cask for people who prefer it. We will not strip
+macOS's download warning automatically, because that would hide a security check
+from the user.
 
-This must be settled before step 4. It does not block earlier steps.
+Current Homebrew code carries the approval over to updates signed by the same
+identity. We still need to test that with a self-made certificate.
 
 ## Risks
 
 | Risk | What we do about it |
 |---|---|
 | The engine is new and has one author | Fix the version, keep it replaceable, run its tests ourselves |
+| A quiet last word is mistaken for silence and dropped | Strict silence check, whole-recording fallback, and tests with quiet endings |
 | Speed varies between Macs | Name the Mac in every result and test an M1 before claiming support |
 | Some apps reject inserted text | Fall back to pasting, then to history |
 | A lost signing certificate would reset users' permissions | Keep a secure backup outside this repository |
