@@ -91,7 +91,49 @@ struct DesktopTests {
         }
     }
 
+    /// Ordinary keys must stay unwatched while Cadence is idle.
+    @Test func theDictationKeyIsNoticedInOtherApps() throws {
+        _ = NSApplication.shared
+        var events: [HotkeyGesture.Event] = []
+        let monitor = HotkeyMonitor(choice: .rightOption)
+        monitor.onEvent = { event, _ in events.append(event) }
+        monitor.start()
+        defer { monitor.stop() }
+
+        func press(_ key: CGKeyCode, isDown: Bool, flags: UInt64?) throws {
+            let event = try #require(
+                CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: isDown))
+            if let flags {
+                event.type = .flagsChanged
+                event.flags = CGEventFlags(rawValue: flags)
+            }
+            event.post(tap: .cghidEventTap)
+            handleEvents(for: 0.3)
+        }
+        let escape: CGKeyCode = 53
+        try press(escape, isDown: true, flags: nil)
+        try press(escape, isDown: false, flags: nil)
+        try press(61, isDown: true, flags: 0x8_0040)
+        monitor.watchesTyping = true
+        try press(escape, isDown: true, flags: nil)
+        try press(escape, isDown: false, flags: nil)
+        try press(61, isDown: false, flags: 0)
+        #expect(events == [.down, .escape, .up])
+    }
+
     // MARK: - Helpers
+
+    /// Key monitors only work while the app handles its events.
+    private func handleEvents(for seconds: Double) {
+        let end = Date() + seconds
+        while Date() < end {
+            if let event = NSApp.nextEvent(
+                matching: .any, until: Date() + 0.05, inMode: .default, dequeue: true)
+            {
+                NSApp.sendEvent(event)
+            }
+        }
+    }
 
     /// Written at once, unlike `print`, so that it survives a stuck test.
     private func note(_ text: String) {
@@ -110,11 +152,21 @@ struct DesktopTests {
     ) throws -> NSRunningApplication {
         try #require(AXIsProcessTrusted(), "These tests need Accessibility access")
         let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-        process.arguments = ["-F", "-b", bundle] + files + (options.isEmpty ? [] : ["--args"] + options)
+        if options.isEmpty {
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+            process.arguments = ["-F", "-b", bundle] + files
+        } else {
+            // Started directly, as browser test tools do, so that macOS does not
+            // first ask whether to open a downloaded app.
+            let app = try #require(
+                NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle))
+            process.executableURL = Bundle(url: app)?.executableURL
+            process.arguments = options + files
+            process.standardError = FileHandle.nullDevice
+        }
         note("opening \(bundle)")
+        // Not waiting for it: if macOS asks a question, nobody would answer.
         try process.run()
-        process.waitUntilExit()
         for _ in 0..<40 {
             pause(0.25)
             if let front = NSWorkspace.shared.frontmostApplication, front.bundleIdentifier == bundle {
