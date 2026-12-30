@@ -19,6 +19,9 @@ struct DesktopTests {
         try folder.write("Before. ", to: "note.txt")
         let app = try open("com.apple.TextEdit", [folder.file("note.txt").path])
         defer { app.forceTerminate() }
+        // Being in front does not mean the document can take text yet.
+        waitFor { text(of: app) == "Before. " }
+        try #require(text(of: app) == "Before. ", "TextEdit never showed the document")
         putOnClipboard("the user's own text")
 
         let inserter = CursorInserter(alwaysPastes: alwaysPastes)
@@ -204,6 +207,12 @@ struct DesktopTests {
     }
 
     private struct Unavailable: Error { let reason: String }
+
+    /// Waits for a slow build server, and gives up after ten seconds.
+    private func waitFor(_ isReady: () -> Bool) {
+        let end = Date() + 10
+        while !isReady(), Date() < end { pause(0.25) }
+    }
 
     /// Lets macOS deliver news such as which app is in front.
     private func pause(_ seconds: Double) {
