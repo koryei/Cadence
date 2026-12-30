@@ -32,11 +32,14 @@ final class Pill {
     func hide() { if panel != nil { hide(after: .zero) } }
 
     private func show(_ phase: PillModel.Phase) {
+        let wasHiding = hiding != nil
         hiding?.cancel()
         hiding = nil
         if model.phase != phase { model.phase = phase }
         if let panel {
-            panel.alphaValue = 1
+            // Replaces a fade that is still running. Levels arrive many times a
+            // second, so do nothing in the usual case.
+            if wasHiding { Self.setOpacity(1, of: panel, over: 0) }
         } else {
             let panel = makePanel()
             self.panel = panel
@@ -51,7 +54,7 @@ final class Pill {
         hiding = Task { [weak self] in
             try? await Task.sleep(for: delay)
             guard !Task.isCancelled, let panel = self?.panel else { return }
-            Self.fadeOut(panel)
+            Self.setOpacity(0, of: panel, over: Self.fadeTime)
             try? await Task.sleep(for: .seconds(Self.fadeTime))
             guard !Task.isCancelled else { return }
             panel.close()
@@ -59,10 +62,10 @@ final class Pill {
         }
     }
 
-    private static func fadeOut(_ panel: NSPanel) {
+    private static func setOpacity(_ opacity: Double, of panel: NSPanel, over duration: Double) {
         NSAnimationContext.runAnimationGroup { context in
-            context.duration = fadeTime
-            panel.animator().alphaValue = 0
+            context.duration = duration
+            panel.animator().alphaValue = opacity
         }
     }
 
