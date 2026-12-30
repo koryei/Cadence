@@ -54,7 +54,7 @@ function measure() {
     pillWidth: box.width,
     font,
     swing: Math.min(110, page.width * 0.09, find(".stream").clientHeight * 0.42),
-    calm: ["header", "h1", ".actions", ".numbers", "footer p"].map((selector) => {
+    calm: ["header", "h1", ".actions", "footer p"].map((selector) => {
       const text = find(selector).getBoundingClientRect();
       return [text.left - 8, text.top - page.top - 4, text.right + 8, text.bottom - page.top + 4];
     }),
@@ -107,13 +107,14 @@ function drawLetters({ letters, length }, from, to, shift, time, color, loose) {
 
 function drawRibbon(time) {
   pen.clearRect(0, 0, view.width, view.height);
-  // The text runs to the left, so that sentences arrive with their first word first.
-  const part = time / loopSeconds;
+  // Everything runs to the right: speech goes in on the left, writing comes out on the
+  // right. Both take the same time to go round, so they stay in step at the pill.
+  const part = -time / loopSeconds;
   const { spoken: before, written: after } = speech;
-  drawBand(view.x, view.width, time, ink, 0.82);
-  drawLetters(before, view.x, view.width, part * before.length, time, cream, true);
-  drawBand(-8, view.x, time, cream, 1);
-  drawLetters(after, 0, view.x, part * after.length, time, ink, false);
+  drawBand(-8, view.x, time, ink, 0.82);
+  drawLetters(before, 0, view.x, part * before.length, time, cream, true);
+  drawBand(view.x, view.width, time, cream, 1);
+  drawLetters(after, view.x, view.width, part * after.length, time, ink, false);
 }
 
 // ------------------------------------------------------------------- The voice
@@ -127,8 +128,8 @@ function loudness(time) {
 
 function drawBars(time) {
   bars.forEach((bar, index) => {
-    // New sound enters on the right, as in the app, and moves left with the text.
-    const heard = loudness(time - (bars.length - index) * 0.055);
+    // The sound moves to the right with the text.
+    const heard = loudness(time - index * 0.055);
     const uneven = 0.6 + 0.4 * Math.abs(Math.sin(index * 7.3));
     bar.style.transform = `scaleY(${0.12 + 0.88 * heard * uneven})`;
   });
@@ -216,19 +217,17 @@ document.fonts.load('500 24px "Host Grotesk"').finally(() => {
   }).observe(document.body);
 });
 
-// ------------------------------------------------------------------ The number
+// ----------------------------------------------------------------- The buttons
 
-// Counts down to the real figure once, from the half second we set as the limit.
-const speed = find("#speed");
-if (!calmMotion.matches) {
-  const [from, to, length] = [500, Number(speed.textContent), 1100];
-  const begin = performance.now() + 500;
-  speed.textContent = from;
-  requestAnimationFrame(function count(now) {
-    const part = Math.min(1, Math.max(0, (now - begin) / length));
-    speed.textContent = Math.round(to + (from - to) * (1 - part) ** 4);
-    if (part < 1) requestAnimationFrame(count);
-  });
+// The liquid wells up where the pointer comes in, and drains where it leaves.
+for (const button of document.querySelectorAll(".button")) {
+  for (const name of ["pointerenter", "pointerleave", "pointerdown"]) {
+    button.addEventListener(name, (event) => {
+      const box = button.getBoundingClientRect();
+      const across = Math.min(1, Math.max(0, (event.clientX - box.left) / box.width));
+      button.style.setProperty("--from", `${across * 100}%`);
+    });
+  }
 }
 
 // ------------------------------------------------------------------- Copying
