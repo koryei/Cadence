@@ -21,7 +21,7 @@ struct DesktopTests {
         putOnClipboard("the user's own text")
 
         let inserter = CursorInserter(alwaysPastes: alwaysPastes)
-        #expect(await inserter.insert("Héllo 👋 world.") == .inserted)
+        #expect(await insert("Héllo 👋 world.", with: inserter) == .inserted)
         pause(1.5)
         // The cursor starts at the beginning of the document.
         #expect(text(of: app) == "Héllo 👋 world.Before. ")
@@ -48,7 +48,7 @@ struct DesktopTests {
 
         let inserter = CursorInserter()
         for expected in ["One.", "One.One."] {
-            #expect(await inserter.insert("One.") == .inserted)
+            #expect(await insert("One.", with: inserter) == .inserted)
             pause(1.5)
             #expect(windowTitle(of: app)?.contains("got:\(expected):end") == true,
                 "title: \(windowTitle(of: app) ?? "none")")
@@ -66,7 +66,7 @@ struct DesktopTests {
         let app = try open("com.apple.Safari", [folder.file("page.html").path])
         defer { app.forceTerminate() }
         pause(3)
-        let result = await CursorInserter().insert("secret")
+        let result = await insert("secret", with: CursorInserter())
         pause(1)
         #expect(result == .notInserted(.rejectedByApp))
         #expect(windowTitle(of: app)?.contains("got") != true)
@@ -74,10 +74,10 @@ struct DesktopTests {
 
     @Test func microphoneDeliversEverythingAndCanBeUsedAgain() async throws {
         guard let device = InputDevice.current else {
-            print("Desktop test: this Mac has no microphone")
+            note("this Mac has no microphone")
             return
         }
-        print("Desktop test: microphone at \(device.sampleRate) Hz")
+        note("microphone at \(device.sampleRate) Hz")
         let microphone = Microphone()
         microphone.prepare()
         for _ in 1...2 {
@@ -86,12 +86,24 @@ struct DesktopTests {
             microphone.stop()
             var count = 0
             for try await samples in audio { count += samples.count }
-            print("Desktop test: \(count) samples in about a second")
+            note("\(count) samples in about a second")
             #expect((8_000...24_000).contains(count))
         }
     }
 
     // MARK: - Helpers
+
+    /// Written at once, unlike `print`, so that it survives a stuck test.
+    private func note(_ text: String) {
+        FileHandle.standardError.write(Data("Desktop test: \(text)\n".utf8))
+    }
+
+    private func insert(_ text: String, with inserter: CursorInserter) async -> InsertionResult {
+        let started = ContinuousClock.now
+        let result = await inserter.insert(text)
+        note("insert took \(ContinuousClock.now - started): \(result)")
+        return result
+    }
 
     private func open(
         _ bundle: String, _ files: [String], options: [String] = []
@@ -100,12 +112,14 @@ struct DesktopTests {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
         process.arguments = ["-F", "-b", bundle] + files + (options.isEmpty ? [] : ["--args"] + options)
+        note("opening \(bundle)")
         try process.run()
         process.waitUntilExit()
         for _ in 0..<40 {
             pause(0.25)
             if let front = NSWorkspace.shared.frontmostApplication, front.bundleIdentifier == bundle {
                 pause(1.5)
+                note("\(bundle) is in front")
                 return front
             }
         }
