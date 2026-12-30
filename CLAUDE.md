@@ -15,8 +15,9 @@ These files are the source of truth. Link to them instead of copying them.
 
 ## Status
 
-As of 2026-12-29 there is no app code. The next step is the speed test (step 1
-in `PLAN.md`). No interface work starts before its results are in.
+As of 2026-12-30 the speed test is running and the first modules are being built.
+There is no usable app yet. `PLAN.md` describes the modules and the contract between
+the app and the speech engine.
 
 ## Hard limits
 
