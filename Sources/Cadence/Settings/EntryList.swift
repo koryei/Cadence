@@ -6,7 +6,6 @@ struct EntryList<Entry, Row: View>: View {
     let entries: [Entry]
     let emptyTitle: String
     let emptyText: String
-    let symbol: String
     let add: () -> Void
     let edit: (Int) -> Void
     let remove: (Int) -> Void
@@ -20,7 +19,9 @@ struct EntryList<Entry, Row: View>: View {
                     row(entry).tag(index).padding(.vertical, 2)
                 }
             }
-            .listStyle(.bordered)
+            .listStyle(.inset)
+            .scrollContentBackground(.hidden)
+            .card()
             .contextMenu(forSelectionType: Int.self) { indexes in
                 if let index = indexes.first {
                     Button("Edit…") { edit(index) }
@@ -32,8 +33,7 @@ struct EntryList<Entry, Row: View>: View {
             .onDeleteCommand { if let selection { removeEntry(selection) } }
             .overlay {
                 if entries.isEmpty {
-                    ContentUnavailableView(
-                        emptyTitle, systemImage: symbol, description: Text(emptyText))
+                    EmptyNote(title: emptyTitle, text: emptyText)
                 }
             }
             HStack {
@@ -42,8 +42,9 @@ struct EntryList<Entry, Row: View>: View {
                 Button("Remove") { if let selection { removeEntry(selection) } }
                     .disabled(selection == nil)
             }
+            .buttonStyle(.brand)
         }
-        .padding()
+        .padding(20)
     }
 
     private func removeEntry(_ index: Int) {
@@ -63,7 +64,7 @@ struct EntrySheet<Fields: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text(title).font(.headline)
+            Text(title).font(Brand.title(20))
             fields
             if let problem { ProblemText(problem) }
             HStack {
@@ -78,10 +79,14 @@ struct EntrySheet<Fields: View>: View {
                     }
                 }
                 .keyboardShortcut(.defaultAction)
+                .buttonStyle(.brandPrimary)
             }
+            .buttonStyle(.brand)
         }
         .padding(20)
         .frame(width: 380)
+        .background(Brand.ink)
+        .branded()
     }
 }
 
@@ -93,9 +98,9 @@ struct EntryField<Field: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(name)
-            field.accessibilityLabel(name)
-            Text(help).font(.callout).foregroundStyle(.secondary)
+            Text(name).font(Brand.strong)
+            field.modifier(BrandFieldStyle()).accessibilityLabel(name)
+            Text(help).font(Brand.small).foregroundStyle(.secondary)
         }
     }
 }

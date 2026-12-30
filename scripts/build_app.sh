@@ -73,6 +73,7 @@ strip -x "$app/Contents/MacOS/Cadence"
 cp packaging/Info.plist "$app/Contents/Info.plist"
 plutil -replace CFBundleShortVersionString -string "$version" "$app/Contents/Info.plist"
 plutil -replace CFBundleVersion -string "$version" "$app/Contents/Info.plist"
+cp -R packaging/fonts "$app/Contents/Resources/Fonts"
 cp -R packaging/licences "$app/Contents/Resources/Licences"
 mkdir "$work/Cadence.iconset"
 for size in 16 32 128 256 512; do

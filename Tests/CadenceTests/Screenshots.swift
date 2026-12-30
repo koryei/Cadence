@@ -12,6 +12,12 @@ import Testing
 @MainActor
 @Suite(.serialized, .enabled(if: screenshotFolder != nil))
 struct Screenshots {
+    init() {
+        Brand.prepare(
+            fonts: URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+                .appendingPathComponent("../../packaging/fonts"))
+    }
+
     @Test func pill() throws {
         let messages: [(String, DictationState)] = [
             ("inserted", .inserted), ("no-field", .savedToHistoryOnly(.insertionFailed(.noTextField))),
@@ -24,7 +30,7 @@ struct Screenshots {
                 model.add(level: abs(sin(Float(step) * 0.9)) * (0.3 + 0.6 * abs(sin(Float(step) * 0.23))))
             }
             // Build servers have Reduce Motion and Reduce Transparency switched on.
-            let full = PillContent(model: model, reduceMotion: false, isOpaque: false)
+            let full = PillContent(model: model, reduceMotion: false)
             try draw(full, "pill-1-listening", scheme)
             try draw(PillView(model: model), "pill-1-listening-reduced", scheme)
             model.isHandsFree = true
@@ -65,8 +71,12 @@ struct Screenshots {
         defer { try? FileManager.default.removeItem(at: folder) }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let vocabulary = VocabularyStore(directory: folder)
-        for scheme in Appearance.allCases {
-            try draw(DictionarySettings(store: vocabulary), "settings-dictionary-empty", scheme, 520, 420)
+        for scheme in Appearance.windows {
+            try draw(
+                SettingsView(
+                    general: .init(setHotkey: { _ in }, showFiles: { _ in }), vocabulary: vocabulary,
+                    initialHotkey: .rightOption, page: .dictionary), "settings-dictionary-empty",
+                scheme, 520, 420)
         }
         try vocabulary.setDictionary([
             DictionaryEntry(written: "Siobhan", heardAs: ["shiv on", "chevonne"]),
@@ -83,12 +93,16 @@ struct Screenshots {
         let history = HistoryModel(store: store, retry: { _ in throw CancellationError() })
         await history.search("")
 
-        for scheme in Appearance.allCases {
+        for scheme in Appearance.windows {
             try draw(
                 SettingsView(general: actions, vocabulary: vocabulary, initialHotkey: .rightOption),
                 "settings-general", scheme, 520, 420)
-            try draw(DictionarySettings(store: vocabulary), "settings-dictionary", scheme, 520, 420)
-            try draw(SnippetSettings(store: vocabulary), "settings-snippets", scheme, 520, 420)
+            for page in [SettingsView.Page.dictionary, .snippets] {
+                try draw(
+                    SettingsView(
+                        general: actions, vocabulary: vocabulary, initialHotkey: .rightOption,
+                        page: page), "settings-\(page)", scheme, 520, 420)
+            }
             try draw(HistoryView(model: history), "history", scheme, 560, 520)
         }
     }
@@ -97,13 +111,15 @@ struct Screenshots {
 
     enum Appearance: String, CaseIterable {
         case light, dark
+        /// The windows are always dark. The pill lies on whatever the person has open.
+        static let windows: [Appearance] = [.dark]
         var native: NSAppearance? { NSAppearance(named: self == .light ? .aqua : .darkAqua) }
     }
 
     private func drawSetup(
         _ name: String, _ facts: SetupStep.Facts, prepare: (SetupModel) -> Void = { _ in }
     ) throws {
-        for scheme in Appearance.allCases {
+        for scheme in Appearance.windows {
             let model = SetupModel(
                 .init(
                     facts: { facts }, microphone: { .notAsked }, markStarted: {},
@@ -125,7 +141,10 @@ struct Screenshots {
             defer: false)
         window.isReleasedWhenClosed = false
         window.appearance = scheme.native
-        window.contentView = NSHostingView(rootView: view)
+        window.backgroundColor = height > 100 ? NSColor(Brand.ink) : (scheme == .light ? .white : .darkGray)
+        window.titlebarAppearsTransparent = true
+        window.styleMask.insert(.fullSizeContentView)
+        window.contentView = NSHostingView(rootView: view.branded())
         window.makeKeyAndOrderFront(nil)
         window.orderFrontRegardless()
         RunLoop.main.run(until: Date() + 0.4)
