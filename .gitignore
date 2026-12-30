@@ -1,0 +1,30 @@
+# Secrets
+.env
+.env.*
+!.env.example
+*.p12
+*.cer
+*.key
+*.pem
+
+# Swift and Xcode build output
+.build/
+build/
+dist/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+
+# Downloaded speech models, recordings and third-party source
+models/
+vendor/
+*.wav
+
+# Dependencies
+node_modules/
+
+# Logs, editors and operating system files
+*.log
+.idea/
+.vscode/
+.DS_Store
