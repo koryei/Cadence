@@ -3,8 +3,9 @@
 This is the working plan for the first version. [GOALS.md](GOALS.md) defines
 success and [PRINCIPLES.md](PRINCIPLES.md) settles tradeoffs.
 
-**Current step:** step 4. Version 1.0.2 is published as a pre-release. It becomes the
-full release once the owner has tried it with a real microphone and everyday apps.
+**Current step:** step 4. Version 1.0.5 is published as a pre-release. Every 1.x
+release stays a pre-release: **2.0 is the first verified release**, and it is the one
+the owner will point people at. That is his decision of 2026-12-30.
 
 ## What the first version does
 
