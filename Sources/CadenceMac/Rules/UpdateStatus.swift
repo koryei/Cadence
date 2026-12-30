@@ -3,8 +3,10 @@ public enum UpdateStatus: Sendable, Equatable, CustomStringConvertible {
     case notChecked
     case checking
     case upToDate
-    /// Downloaded and checked. Waits for a quiet moment.
+    /// Downloaded and checked, and waiting for the person to say go.
     case ready(AppVersion)
+    /// The person asked for it, but a dictation is still being written.
+    case waitingToInstall(AppVersion)
     case failed(UpdateFailure)
     case unavailable(UpdateObstacle)
 
@@ -14,7 +16,9 @@ public enum UpdateStatus: Sendable, Equatable, CustomStringConvertible {
         case .checking: "Checking…"
         case .upToDate: "This is the newest version."
         case .ready(let version):
-            "Version \(version) is ready. It installs by itself once Cadence's windows are closed and you have left your Mac alone for a few minutes."
+            "Version \(version) is ready to install."
+        case .waitingToInstall(let version):
+            "Version \(version) installs as soon as you finish dictating."
         case .failed(let failure): failure.description
         case .unavailable(let obstacle): obstacle.description
         }

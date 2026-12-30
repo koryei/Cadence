@@ -32,4 +32,14 @@ public enum RestartRules {
         let missing = quietTime - activity.secondsLeftAlone
         return missing > 0 ? max(missing, 30) : nil
     }
+
+    /// Whether an update the person asked for may start now.
+    ///
+    /// Open windows and time spent alone do not matter here: Cadence closes its own
+    /// windows as it restarts, and someone who pressed the button wants it to happen.
+    /// A dictation still does matter, because restarting would lose the words that
+    /// are being written.
+    public static func canInstallNow(_ activity: Activity) -> Bool {
+        !(activity.isDictating || activity.isTranscribing)
+    }
 }

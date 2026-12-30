@@ -150,10 +150,13 @@ app. We do not remove the mark from apps that have it.
 
 Once installed, Cadence updates itself, starting with the first release after 1.0.2.
 It asks `latest.json` on the site for the newest version, downloads it from GitHub,
-checks it and copies it next to the installed app. When Cadence has no window open and
-nothing to do, and the Mac has been left alone for five minutes, the two apps change
-places in one step and Cadence restarts. Copies that cannot be replaced, such as one
-on the disk image, say so in Settings.
+checks it and copies it next to the installed app. Settings then offers **Update Now**,
+which installs it at once and restarts. Open windows do not stand in the way, since
+Cadence closes its own, but a dictation still in progress is allowed to finish first so
+that no word is lost. With **Update automatically** on, it also changes places by itself
+when Cadence has no window open and nothing to do and the Mac has been left alone for
+five minutes. Copies that cannot be replaced, such as one on the disk image, say so in
+Settings.
 
 Current Homebrew code carries the approval over to updates signed by the same
 identity. Two test versions signed with our certificate counted as the same app for
