@@ -126,11 +126,15 @@ index 6dd94a9..f6f3845 100644
      let out: Vec<Decoded> = []
      for i in 0u64..n {
 diff --git a/src/encoder.blood b/src/encoder.blood
-index 64989fa..42a9554 100644
+index cd6b005..bb32859 100644
 --- a/src/encoder.blood
 +++ b/src/encoder.blood
-@@ -48,30 +48,30 @@ pub fn Encoder.open(g: Gpu, m: Model, l: Lanes, n_slots: u32) -> Encoder needs {
-     let td = ctx * d * 4
+@@ -66,16 +66,16 @@ pub fn Encoder.open(g: Gpu, m: Model, l: Lanes, n_slots: u32) -> Encoder needs {
+     let x1_bytes = WIN.to_u64() * 256 * 4
+     // Six columns, or more for a model so narrow that x1 and h1 need the room.
+     let work_bytes = if x1_bytes + 2 * td > 6 * td { x1_bytes + 2 * td } else { 6 * td }
+-    let work = g.buffer(work_bytes)?
++    let work = g.buffer(work_bytes)?.label("encoder work")
      let slot_ids: Vec<u8> = []
      for i in 0u32..MAX_ROWS { slot_ids.push_u32_le(i) }
 -    let slots = g.buffer(MAX_ROWS.to_u64() * 4)?
@@ -144,41 +148,18 @@ index 64989fa..42a9554 100644
 +        kc: g.buffer(n_slots.to_u64() * slot_stride * 2)?.label("encoder kc"),
 +        vc: g.buffer(n_slots.to_u64() * slot_stride * 2)?.label("encoder vc"),
          slot_stride: slot_stride.to_u32(),
--        x1: g.buffer(WIN.to_u64() * 256 * 4)?,
--        conv: g.buffer(td)?,
--        y: g.buffer(td)?,
--        ck: g.buffer(layers * td)?,
--        cv: g.buffer(layers * td)?,
--        h1: g.buffer(WIN.to_u64() * d * 4)?,
--        x2: g.buffer(3 * td)?,
--        h: g.buffer(td)?,
--        q: g.buffer(td)?,
--        k: g.buffer(td)?,
--        v: g.buffer(td)?,
--        a: g.buffer(td)?,
--        o: g.buffer(td)?,
--        g: g.buffer(4 * td)?,
-+        x1: g.buffer(WIN.to_u64() * 256 * 4)?.label("encoder x1"),
-+        conv: g.buffer(td)?.label("encoder conv"),
-+        y: g.buffer(td)?.label("encoder y"),
-+        ck: g.buffer(layers * td)?.label("encoder ck"),
-+        cv: g.buffer(layers * td)?.label("encoder cv"),
-+        h1: g.buffer(WIN.to_u64() * d * 4)?.label("encoder h1"),
-+        x2: g.buffer(3 * td)?.label("encoder x2"),
-+        h: g.buffer(td)?.label("encoder h"),
-+        q: g.buffer(td)?.label("encoder q"),
-+        k: g.buffer(td)?.label("encoder k"),
-+        v: g.buffer(td)?.label("encoder v"),
-+        a: g.buffer(td)?.label("encoder a"),
-+        o: g.buffer(td)?.label("encoder o"),
-+        g: g.buffer(4 * td)?.label("encoder g"),
+         work: work,
+         x1: At { buf: work, off: 0 },
+@@ -92,7 +92,7 @@ pub fn Encoder.open(g: Gpu, m: Model, l: Lanes, n_slots: u32) -> Encoder needs {
+         ck: At { buf: work, off: 2 * td },
+         cv: At { buf: work, off: (2 + CROSS_GROUP) * td },
          slots: slots,
 -        zero: g.buffer(16)?,
 +        zero: g.buffer(16)?.label("encoder zero"),
          mm: EncMatmulPipes.open(g, l)?,
          att: EncAttnPipes.open(g, l)?,
          ops: OpsPipes.open(g, l)?,
-@@ -84,9 +84,9 @@ pub fn Encoder.open(g: Gpu, m: Model, l: Lanes, n_slots: u32) -> Encoder needs {
+@@ -105,9 +105,9 @@ pub fn Encoder.open(g: Gpu, m: Model, l: Lanes, n_slots: u32) -> Encoder needs {
  pub fn Encoder.fit(mut en: Encoder, g: Gpu, n_slots: u32) needs { GpuSys } fails { GpuError } {
      if n_slots == en.n_slots { return }
      let bytes = n_slots.to_u64() * en.slot_stride.to_u64() * 2
@@ -190,46 +171,46 @@ index 64989fa..42a9554 100644
      en.kc.free()
      en.vc.free()
      en.kc = kc
-@@ -107,6 +107,7 @@ pub fn Encoder.enc_window(en: Encoder, e: Enc, mel: Mel, first: u32, n: u32) nee
- pub fn Encoder.enc_body(en: Encoder, e: Enc, m: Model) needs { GpuSys } fails { GpuError } {
+@@ -128,6 +128,7 @@ pub fn Encoder.enc_window(en: Encoder, e: Enc, mel: Mel, first: u32, n: u32) nee
+ pub fn Encoder.enc_conv(en: Encoder, e: Enc, m: Model) needs { GpuSys } fails { GpuError } {
      let w = m.weights
      let d = en.cfg.d
 +    e.stage("conv", 0)
-     en.mm.enc(e, w, m.conv1, at0(en.x1), at0(en.h1), WIN, true)?
+     en.mm.enc(e, w, m.conv1, en.x1, en.h1, WIN, true)?
      e.barrier()?
-     en.ops.enc_unfold2(e, at0(en.h1), at0(en.x2), WIN, CTX, d, 2)?
-@@ -119,6 +120,7 @@ pub fn Encoder.enc_body(en: Encoder, e: Enc, m: Model) needs { GpuSys } fails {
+     en.ops.enc_unfold2(e, en.h1, en.x2, WIN, CTX, d, 2)?
+@@ -146,6 +147,7 @@ pub fn Encoder.enc_blocks(en: Encoder, e: Enc, m: Model) needs { GpuSys } fails
      for i in 0u64..n_layers {
          let b = m.enc[i]
          let s = b.self_attn
 +        e.stage("block", i.to_u32())
-         en.mm.enc(e, w, s.q, at0(en.y), at0(en.q), CTX, false)?
-         en.mm.enc(e, w, s.k, at0(en.y), at0(en.k), CTX, false)?
-         en.mm.enc(e, w, s.v, at0(en.y), at0(en.v), CTX, false)?
-@@ -144,6 +146,7 @@ pub fn Encoder.enc_cross(en: Encoder, e: Enc, m: Model, slot: u32) needs { GpuSy
-     if slot >= en.n_slots { fail GpuError { message: "slot $slot of ${en.n_slots}" } }
-     let w = m.weights
-     let td = CTX.to_u64() * en.cfg.d.to_u64() * 4
-+    e.stage("cross matmul", 0)
-     for l in 0u64..m.dec.len() {
-         let .Some(c) = m.dec[l].cross else { fail GpuError { message: "decoder layer $l has no cross attention" } }
-         en.mm.enc(e, w, c.k, at0(en.y), At { buf: en.ck, off: l * td }, CTX, false)?
-@@ -151,6 +154,7 @@ pub fn Encoder.enc_cross(en: Encoder, e: Enc, m: Model, slot: u32) needs { GpuSy
-     }
-     e.barrier()?
-     let layer = en.cfg.n_head.to_u64() * CTX.to_u64() * 64 * 2
-+    e.stage("cross store", 0)
-     for l in 0u64..m.dec.len() {
-         let sl = At { buf: en.slots, off: 4 * slot.to_u64() }
-         en.ops.enc_kv_store(e, At { buf: en.ck, off: l * td }, At { buf: en.kc, off: l * layer }, sl, at0(en.zero), CTX, CTX, en.cfg.n_head, CTX, en.slot_stride)?
-@@ -161,9 +165,14 @@ pub fn Encoder.enc_cross(en: Encoder, e: Enc, m: Model, slot: u32) needs { GpuSy
+         en.mm.enc(e, w, s.q, en.y, en.q, CTX, false)?
+         en.mm.enc(e, w, s.k, en.y, en.k, CTX, false)?
+         en.mm.enc(e, w, s.v, en.y, en.v, CTX, false)?
+@@ -179,12 +181,14 @@ pub fn Encoder.enc_cross(en: Encoder, e: Enc, m: Model, slot: u32) needs { GpuSy
+         let end = if first + CROSS_GROUP < n_layers { first + CROSS_GROUP } else { n_layers }
+         // The group before this one must be stored before its K and V are overwritten.
+         if first > 0 { e.barrier()? }
++        e.stage("cross matmul", first.to_u32())
+         for l in first..end {
+             let .Some(c) = m.dec[l].cross else { fail GpuError { message: "decoder layer $l has no cross attention" } }
+             en.mm.enc(e, w, c.k, en.y, en.ck.plus((l - first) * td), CTX, false)?
+             en.mm.enc(e, w, c.v, en.y, en.cv.plus((l - first) * td), CTX, false)?
+         }
+         e.barrier()?
++        e.stage("cross store", first.to_u32())
+         for l in first..end {
+             en.ops.enc_kv_store(e, en.ck.plus((l - first) * td), At { buf: en.kc, off: l * layer }, sl, at0(en.zero), CTX, CTX, en.cfg.n_head, CTX, en.slot_stride)?
+             en.ops.enc_kv_store(e, en.cv.plus((l - first) * td), At { buf: en.vc, off: l * layer }, sl, at0(en.zero), CTX, CTX, en.cfg.n_head, CTX, en.slot_stride)?
+@@ -196,10 +200,15 @@ pub fn Encoder.enc_cross(en: Encoder, e: Enc, m: Model, slot: u32) needs { GpuSy
  /// One whole window: mel frames `first` to `first + n` into slot `slot`.
  pub fn Encoder.run(en: Encoder, g: Gpu, m: Model, mel: Mel, first: u32, n: u32, slot: u32) -> GpuSpan needs { GpuSys } fails { GpuError } {
      let e = g.begin()?
 +    e.label("encoder", slot)
 +    e.stage("mel window", 0)
      en.enc_window(e, mel, first, n)?
-     en.enc_body(e, m)?
+     en.enc_conv(e, m)?
+     en.enc_blocks(e, m)?
      en.enc_cross(e, m, slot)?
      e.submit()?
 -    e.wait()?

@@ -41,6 +41,11 @@ does not charge those pages to the engine and may drop them, so the footprint do
 **`patches/0003-fit-caches.patch`** makes the caches for long recordings shrink again. They used
 to keep the size of the longest recording of the session.
 
+**`patches/0004-share-work-memory.patch`** lets the encoder's intermediate results share one
+buffer of 17.6 MB with `base.en`. They used to have 14 buffers of 87.9 MB together, although
+most are never needed at the same time. A table in `encoder.blood` shows what is where. The GPU
+does the same jobs, with 4 more points per window where it finishes earlier jobs first.
+
 The existing commands give the same output as before, apart from the help text, which
 now lists `session`. The engine still has no ability to use the network.
 
