@@ -29,6 +29,8 @@ git checkout -q --detach origin/main
 [[ -f bench/voicearena/extract.py ]] || git checkout -q --detach origin/bench/voicearena-baseline
 
 echo "== Fetching the clips"
+# curl cannot save into a folder that is not there yet.
+mkdir -p vendor/voicearena
 bash bench/voicearena/setup.sh
 [[ -d "$WORK/venv" ]] || /usr/bin/python3 -m venv "$WORK/venv"
 "$WORK/venv/bin/pip" install -q pyarrow
