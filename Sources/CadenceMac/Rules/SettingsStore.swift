@@ -10,6 +10,12 @@ public struct Settings: Codable, Sendable, Equatable {
     public var hasStartedSetup = false
     public var hasFinishedSetup = false
     public var updatesAutomatically = true
+    /// Leaves the full stop off one short message in chat apps.
+    public var isCasualInChat = false
+    /// Starts casual messages with a small letter.
+    public var startsCasualLowercase = false
+    /// The person's own choices, which outrank what we know about an app.
+    public var styleChoices: [StyleChoice] = []
 
     public init() {}
 
@@ -22,6 +28,10 @@ public struct Settings: Codable, Sendable, Equatable {
         hasFinishedSetup = (try? values.decode(Bool.self, forKey: .hasFinishedSetup)) ?? false
         updatesAutomatically =
             (try? values.decode(Bool.self, forKey: .updatesAutomatically)) ?? true
+        isCasualInChat = (try? values.decode(Bool.self, forKey: .isCasualInChat)) ?? false
+        startsCasualLowercase =
+            (try? values.decode(Bool.self, forKey: .startsCasualLowercase)) ?? false
+        styleChoices = (try? values.decode([StyleChoice].self, forKey: .styleChoices)) ?? []
     }
 }
 

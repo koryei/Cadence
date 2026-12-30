@@ -30,14 +30,19 @@ public struct Respeller: Sendable {
         /// The app in front, such as "Terminal" or "Xcode".
         public var appName: String?
 
+        /// Leaves "docker" and "react" as they are: in code, case has a meaning.
+        var keepsCase: Bool
+
         /// The words of the person's own spellings, in lowercase letters only.
         /// Text that already uses one is never respelled.
         var kept: Set<String>
 
         /// - Parameter keeping: spellings the person chose, which outrank ours.
         public init(
-            harvested: Set<String> = [], appName: String? = nil, keeping: [String] = []
+            harvested: Set<String> = [], appName: String? = nil, keeping: [String] = [],
+            keepsCase: Bool = false
         ) {
+            self.keepsCase = keepsCase
             self.harvested = harvested
             self.appName = appName
             kept = Set(keeping.flatMap { SpokenText.split($0).units.map(\.letters) })

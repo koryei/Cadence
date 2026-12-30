@@ -191,7 +191,7 @@ struct DesktopTests {
     private func screenTerms() async throws -> [ScreenTerm] {
         let terms = ScreenReader().begin()
         try await Task.sleep(for: .seconds(1))
-        return terms.finish()
+        return terms.finish().terms
     }
 
     /// The folder holds the page and has to outlive the app.

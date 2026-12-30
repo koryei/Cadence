@@ -17,17 +17,25 @@ public struct ScreenTerm: Sendable, Equatable {
 ///
 /// It may change how a word is spelled, never add or drop one.
 public protocol TermMatcher: Sendable {
-    /// - Parameter spellings: the person's own, which must stay as they are.
+    /// - Parameters:
+    ///   - spellings: the person's own, which must stay as they are.
+    ///   - keepsCase: true for code, where "docker" is not "Docker".
     func respell(
-        _ text: String, using terms: [ScreenTerm], keeping spellings: [String]
+        _ text: String, using terms: [ScreenTerm], keeping spellings: [String], keepsCase: Bool
     ) -> String
+}
+
+/// What was in front at the key press.
+public struct ScreenContext: Sendable, Equatable {
+    public var terms: [ScreenTerm] = []
+    public var app: FrontApp?
 }
 
 /// Terms arriving while the person speaks. Whoever needs them takes what is
 /// there and never waits. They exist only in memory, and only until then.
 public final class TermCollector: Sendable {
     private struct State {
-        var terms: [ScreenTerm] = []
+        var context = ScreenContext()
         var known: Set<String> = []
         var isFinished = false
     }
@@ -37,24 +45,32 @@ public final class TermCollector: Sendable {
     public init() {}
 
     /// No more terms are wanted, so reading the screen can stop.
-    var isFull: Bool { state.withLock { $0.isFinished || $0.terms.count >= Self.limit } }
+    var isFull: Bool { state.withLock { $0.isFinished || $0.context.terms.count >= Self.limit } }
 
     func add(_ terms: [ScreenTerm]) {
         state.withLock { state in
-            for term in terms where !state.isFinished && state.terms.count < Self.limit {
-                if state.known.insert(term.spelling).inserted { state.terms.append(term) }
+            for term in terms where !state.isFinished && state.context.terms.count < Self.limit {
+                if state.known.insert(term.spelling).inserted { state.context.terms.append(term) }
             }
         }
     }
 
+    func note(_ app: FrontApp) {
+        state.withLock { if !$0.isFinished { $0.context.app = app } }
+    }
+
+    func note(windowTitle: String) {
+        state.withLock { $0.context.app?.windowTitle = windowTitle }
+    }
+
     /// Returns what has arrived and forgets it. Later arrivals are dropped.
-    public func finish() -> [ScreenTerm] {
+    public func finish() -> ScreenContext {
         state.withLock { state in
             defer {
                 state = State()
                 state.isFinished = true
             }
-            return state.terms
+            return state.context
         }
     }
 }
