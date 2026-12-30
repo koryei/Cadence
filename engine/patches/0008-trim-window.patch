@@ -307,7 +307,7 @@ index 8eddd2f..6063ed5 100644
      e.wait()?
  }
 diff --git a/src/lanes.blood b/src/lanes.blood
-index bfa0d9e..c6ec0ef 100644
+index bfa0d9e..997cfe4 100644
 --- a/src/lanes.blood
 +++ b/src/lanes.blood
 @@ -2,8 +2,10 @@
@@ -388,7 +388,6 @@ index bfa0d9e..c6ec0ef 100644
          let steps: Vec<u64> = []
 -        let res = dc.greedy(g, m, slots, mut steps)?
 +        let res = dc.greedy(g, m, slots, positions, mut steps)?
-         let t2 = std.perf.now_ns()
 +        // A window shorter than 30 seconds can lose the thread, and its answer shows that in two
 +        // ways. Such a window is encoded again over all 30 seconds and decoded again, so the
 +        // fallback can cost time but never words.
@@ -416,10 +415,10 @@ index bfa0d9e..c6ec0ef 100644
 +                retried[j] = true
 +            }
 +        }
-+        let t3 = std.perf.now_ns()
+         let t2 = std.perf.now_ns()
          times.encode_ns = times.encode_ns + (t1 - t0)
--        times.decode_ns = times.decode_ns + (t2 - t1)
-+        times.decode_ns = times.decode_ns + (t3 - t2)
++        // From the first decode to the last, so that a second try counts in full.
+         times.decode_ns = times.decode_ns + (t2 - t1)
          times.rounds = times.rounds + 1
          for j in 0u64..live.len() {
              let i = live[j]
