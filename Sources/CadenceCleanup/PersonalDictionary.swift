@@ -87,7 +87,7 @@ public struct PersonalDictionary: Codable, Sendable, Equatable {
 
     /// Replaces whole words and phrases in one pass, so that a replacement is
     /// never itself replaced.
-    func apply(to text: String) -> String {
+    public func apply(to text: String) -> String {
         guard !spellings.isEmpty else { return text }
         let tokens = Token.split(text)
         var result = ""

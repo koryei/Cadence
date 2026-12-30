@@ -33,26 +33,13 @@ struct ScreenTermTests {
         #expect(terms.map(\.isDistinctive) == [false, true])
     }
 
-    private struct Matcher: TermMatcher {
-        let answer: @Sendable (String, [ScreenTerm]) -> String
-        func respell(_ transcript: String, using terms: [ScreenTerm]) -> String {
-            answer(transcript, terms)
-        }
-    }
-
-    /// Terms that arrive too late must not be kept anywhere.
-    @Test func theMatcherGetsWhatArrivedInTime() {
+    /// Names that arrive too late must not be kept anywhere.
+    @Test func onlyNamesThatArriveInTimeCount() {
         let collector = TermCollector()
-        let matcher = Matcher { text, terms in text + terms.map(\.spelling).joined() }
-        let cleanUp = matcher.cleanUp(using: collector) { "<\($0)>" }
-        collector.add([ScreenTerm(spelling: "Whop", source: .windowTitle, isDistinctive: false)])
-        #expect(cleanUp("a ") == "<a Whop>")
-        collector.add([ScreenTerm(spelling: "Late", source: .windowTitle, isDistinctive: false)])
-        #expect(cleanUp("a ") == "<a >")
-    }
-
-    @Test func aMatcherCannotLoseTheWords() {
-        let cleanUp = Matcher { _, _ in " " }.cleanUp(using: TermCollector()) { $0 }
-        #expect(cleanUp("every word") == "every word")
+        let term = ScreenTerm(spelling: "Whop", source: .windowTitle, isDistinctive: false)
+        collector.add([term])
+        #expect(collector.finish() == [term])
+        collector.add([term])
+        #expect(collector.finish().isEmpty)
     }
 }

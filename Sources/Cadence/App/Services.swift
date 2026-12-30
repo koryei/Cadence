@@ -17,9 +17,6 @@ final class Services {
     private let monitor: HotkeyMonitor
     private let controller: DictationController
     private let updater: Updater
-    /// Matches words on the screen to words that sound like them. While there is
-    /// none, the screen is never read. CadenceRespell plugs in here.
-    private static let termMatcher: (any TermMatcher)? = nil
     private var statusMenu: StatusMenu?
     private var observers: [Any] = []
     private var hadAccessibility = false
@@ -28,7 +25,8 @@ final class Services {
         self.folder = folder
         self.history = history
         settings = SettingsStore(directory: folder.url)
-        let vocabulary = VocabularyStore(directory: folder.url)
+        let matcher = try? NameMatcher()
+        let vocabulary = VocabularyStore(directory: folder.url, matcher: matcher)
         self.vocabulary = vocabulary
         let model = ModelStore(url: folder.model)
         self.model = model
@@ -46,11 +44,13 @@ final class Services {
             startEngine: {
                 try EngineProcess(executable: engine, model: model.url, clock: clock)
             },
-            cleanUp: vocabulary.clean)
-        if let matcher = Self.termMatcher {
+            cleanUp: { vocabulary.clean($0) })
+        // Without a matcher nothing would use the names, so the screen stays unread.
+        if matcher != nil {
             let screen = ScreenReader()
             parts.beginCleanUp = {
-                matcher.cleanUp(using: screen.begin(), then: vocabulary.clean)
+                let terms = screen.begin()
+                return { vocabulary.clean($0, using: terms.finish()) }
             }
         }
         session = DictationSession(parts)

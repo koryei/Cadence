@@ -61,7 +61,7 @@ public struct SnippetCollection: Codable, Sendable, Equatable {
     ///
     /// Beside other text, questions and their answers are left alone too:
     /// "What did you forget? My address." is conversation, not a request.
-    func expand(in text: String) -> String {
+    public func expand(in text: String) -> String {
         guard !expansions.isEmpty else { return text }
         if let expansion = expansion(for: text[...]) { return expansion }
 
