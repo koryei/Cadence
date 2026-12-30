@@ -2,10 +2,16 @@
 # Starts Cadence.app and checks that it stays up, that it is light while idle and
 # that it quits properly. For build servers: it uses the real app folder, so it
 # refuses to run where Cadence has been used before.
+#
+#   scripts/check_app.sh APP SCREENSHOTS [--released]
+#
+# --released is for a published app, which can be older than this code. It leaves out
+# the check for behaviour that the published version may not have yet.
 set -euo pipefail
 
 app="$1"
 screenshots="$2"
+released="${3:-}"
 data="$HOME/Library/Application Support/Cadence"
 [[ ! -e "$data" ]] || { echo "error: Cadence has been used on this Mac" >&2; exit 1; }
 
@@ -14,7 +20,7 @@ sleep 6
 pid="$(pgrep -x Cadence)" || { echo "error: Cadence is not running" >&2; exit 1; }
 # Cadence belongs in the Dock only while a window is open.
 in_dock() { lsappinfo info -only ApplicationType "$pid" | grep -q Foreground; }
-in_dock || { echo "error: not in the Dock with the setup window open" >&2; exit 1; }
+[[ "$released" == --released ]] || in_dock || { echo "error: not in the Dock with the setup window open" >&2; exit 1; }
 screencapture -x "$screenshots/app-first-launch.png" || echo "No screenshot: not permitted here"
 
 sips -s format png "$app/Contents/Resources/Cadence.icns" --out "$screenshots/icon.png" >/dev/null
@@ -27,7 +33,7 @@ footprint "$pid" | grep -i 'phys_footprint:'
 if osascript -e 'tell application "System Events" to tell process "Cadence" to click button 1 of window 1' >/dev/null; then
     sleep 3
     ! in_dock || { echo "error: still in the Dock without a window" >&2; exit 1; }
-    echo "Not in the Dock any more. Idle:"
+    echo "Idle:"
     footprint "$pid" | grep -i 'phys_footprint:'
     echo "CPU time now and 10 seconds later:"
     ps -o cputime= -p "$pid"; sleep 10; ps -o cputime= -p "$pid"
