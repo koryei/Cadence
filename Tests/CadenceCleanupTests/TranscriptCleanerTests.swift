@@ -30,6 +30,12 @@ private let hesitations = [
     // The remaining comma keeps the meaning.
     Example("Let's eat, um, Grandma.", "Let's eat, Grandma."),
     Example("Eggs, um, milk, and bread.", "Eggs, milk, and bread."),
+    Example("Hold on, um, let me check.", "Hold on, let me check."),
+    Example("If you want to, um, we'll go.", "If you want to, we'll go."),
+    // Here the comma only marked the pause.
+    Example("The results were, um, good.", "The results were good."),
+    Example("Send it to, um, uh, Sam.", "Send it to Sam."),
+    Example("It is in, um, the garden.", "It is in the garden."),
 ]
 
 private let wordsThatOnlyLookLikeHesitations = [

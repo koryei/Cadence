@@ -79,8 +79,8 @@ struct Word {
     ///
     /// One comma survives, because it may be doing real work: dropping it would
     /// turn "Let's eat, um, Grandma" into "Let's eat Grandma". It goes only
-    /// after words like "I" and "the", where it can only have marked the pause.
-    mutating func absorb(_ mark: String) {
+    /// after words like "I" and "were", where it can only have marked the pause.
+    mutating func absorb(_ mark: String, before next: Word?) {
         let hadComma = text.last == ","
         let bare = hadComma ? String(text.dropLast()) : text
         let endsWithMark = bare.last.map { ".?!…:;,-–—".contains($0) } ?? true
@@ -89,11 +89,25 @@ struct Word {
             && bare.dropLast().last.map { ".?!…,".contains($0) } == true
         let isFinalMark = [".", "?", "!"].contains(mark)
 
-        if Vocabulary.neverBeforeComma.contains(bare.lowercased()), !isFinalMark {
+        if !isFinalMark, Self.commaOnlyMarksPause(after: bare.lowercased(), before: next) {
             text = bare
         } else if !mark.isEmpty, !endsWithMark, !endsWithQuotedMark {
             text = bare + mark
         }
+    }
+
+    private static func commaOnlyMarksPause(after word: String, before next: Word?) -> Bool {
+        if Vocabulary.neverBeforeComma.contains(word) { return true }
+
+        let following = next?.stem.lowercased().replacing("’", with: "'") ?? ""
+        if Vocabulary.sometimesBeforeComma.contains(word) {
+            return Vocabulary.determiners.contains(following)
+        }
+        // "We're" and "I'll" open a clause just as "we" and "I" do.
+        let subject = String(following.prefix { $0 != "'" })
+        return Vocabulary.rarelyBeforeComma.contains(word)
+            && !Vocabulary.clauseOpenings.contains(following)
+            && !Vocabulary.clauseOpenings.contains(subject)
     }
 }
 
