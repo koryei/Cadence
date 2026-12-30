@@ -81,4 +81,4 @@ jobs:
       - run: scripts/check_installer.sh
       # The published app itself, with its engine, not a build from this commit.
       - run: mkdir -p "$RUNNER_TEMP/screenshots"
-      - run: scripts/check_app.sh /Applications/Cadence.app "$RUNNER_TEMP/screenshots"
+      - run: scripts/check_app.sh /Applications/Cadence.app "$RUNNER_TEMP/screenshots" --released
