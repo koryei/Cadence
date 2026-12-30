@@ -1,0 +1,157 @@
+import AppKit
+import CadenceCore
+import CadenceMac
+
+/// Creates every part of Cadence and connects them. This is the only place that
+/// knows which real microphone, engine and storage are in use.
+@MainActor
+final class Services {
+    private let folder: AppFolder
+    private let history: HistoryStore
+    private let settings: SettingsStore
+    private let vocabulary: VocabularyStore
+    private let model: ModelStore
+    private let microphone = Microphone()
+    private let inserter = CursorInserter()
+    private let session: DictationSession
+    private let monitor: HotkeyMonitor
+    private let controller: DictationController
+    private var statusMenu: StatusMenu?
+    private var observers: [Any] = []
+    private var hadAccessibility = false
+
+    init(folder: AppFolder, history: HistoryStore) {
+        self.folder = folder
+        self.history = history
+        settings = SettingsStore(directory: folder.url)
+        let vocabulary = VocabularyStore(directory: folder.url)
+        self.vocabulary = vocabulary
+        let model = ModelStore(url: folder.model)
+        self.model = model
+        let engine = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/whisper_blood")
+        let clock = SystemClock()
+
+        session = DictationSession(
+            .init(
+                microphone: microphone, inserter: inserter, history: history, clock: clock,
+                startEngine: {
+                    try EngineProcess(executable: engine, model: model.url, clock: clock)
+                },
+                cleanUp: vocabulary.clean))
+        monitor = HotkeyMonitor(choice: settings.current.hotkey)
+        controller = DictationController(session: session, monitor: monitor, pill: Pill())
+    }
+
+    func start() {
+        controller.isReady = { [weak self] in
+            guard let self else { return false }
+            if facts.isReady { return true }
+            setupWindow.show()
+            return false
+        }
+        controller.start()
+        statusMenu = StatusMenu(
+            .init(
+                status: { [weak self] in self?.status ?? .needsSetup },
+                lastText: { [history] in await history.entries().lazy.compactMap(\.text).first },
+                openSetup: { [weak self] in self?.setupWindow.show() },
+                openHistory: { [weak self] in self?.historyWindow.show() },
+                openSettings: { [weak self] in self?.settingsWindow.show() }))
+        observers.append(Permissions.onAccessibilityChange { [weak self] in self?.refresh() })
+        refresh()
+        if SetupStep.next(for: facts) != nil { setupWindow.show() }
+    }
+
+    func showMostUsefulWindow() {
+        if SetupStep.next(for: facts) != nil { setupWindow.show() } else { settingsWindow.show() }
+    }
+
+    /// Recordings are on disk from the start, so if something here is stuck,
+    /// giving up after a while loses nothing: they are recovered at next launch.
+    func finishBeforeQuitting() async {
+        let work = Task { [session, inserter] in
+            await session.quit()
+            await inserter.returnClipboard()
+        }
+        let (done, signal) = AsyncStream.makeStream(of: Void.self)
+        Task { await work.value; signal.finish() }
+        Task { try? await Task.sleep(for: .seconds(8)); signal.finish() }
+        for await _ in done {}
+    }
+
+    // MARK: - State
+
+    private var facts: SetupStep.Facts {
+        let settings = settings.current
+        return .init(
+            hasStarted: settings.hasStartedSetup,
+            hasMicrophone: Permissions.microphone == .granted,
+            hasAccessibility: Permissions.hasAccessibility,
+            hasModel: model.isInstalled,
+            hasFinished: settings.hasFinishedSetup)
+    }
+
+    private var status: StatusMenu.Status {
+        facts.isReady ? .ready(key: monitor.choice.title) : .needsSetup
+    }
+
+    /// Call whenever a permission or the model may have changed.
+    private func refresh() {
+        let facts = facts
+        if facts.hasAccessibility != hadAccessibility {
+            hadAccessibility = facts.hasAccessibility
+            if facts.hasAccessibility { monitor.start() } else { monitor.stop() }
+        }
+        if facts.hasMicrophone { microphone.prepare() }
+        statusMenu?.updateIcon()
+    }
+
+    // MARK: - Windows
+
+    private lazy var setupWindow = AppWindow(
+        title: "Cadence Setup", size: NSSize(width: 520, height: 440)
+    ) { [unowned self] in
+        SetupView(model: SetupModel(setupActions), key: monitor.choice)
+    }
+
+    private lazy var settingsWindow = AppWindow(
+        title: "Cadence Settings", size: NSSize(width: 520, height: 420)
+    ) { [unowned self] in
+        SettingsView(
+            general: generalActions, vocabulary: vocabulary, initialHotkey: monitor.choice)
+    }
+
+    private lazy var historyWindow = AppWindow(
+        title: "History", size: NSSize(width: 560, height: 520), isResizable: true
+    ) { [unowned self] in
+        HistoryView(model: HistoryModel(store: history, retry: { [session] in try await session.retry($0) }))
+    }
+
+    private var setupActions: SetupModel.Actions {
+        .init(
+            facts: { [unowned self] in facts },
+            microphone: { Permissions.microphone },
+            markStarted: { [settings] in try? settings.update { $0.hasStartedSetup = true } },
+            requestMicrophone: { _ = await Permissions.requestMicrophone() },
+            requestAccessibility: { Permissions.requestAccessibility() },
+            openSettings: { Permissions.openSettings($0) },
+            download: { [model] progress in
+                try await ModelDownload(store: model).run(progress: progress)
+            },
+            factsChanged: { [unowned self] in refresh() },
+            finish: { [unowned self] in
+                try? settings.update { $0.hasFinishedSetup = true }
+                refresh()
+                setupWindow.close()
+            })
+    }
+
+    private var generalActions: GeneralSettings.Actions {
+        .init(
+            setHotkey: { [unowned self] choice in
+                monitor.choice = choice
+                try settings.update { $0.hotkey = choice }
+            },
+            showFiles: { NSWorkspace.shared.activateFileViewerSelecting($0) })
+    }
+}

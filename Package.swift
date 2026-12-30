@@ -21,6 +21,12 @@ let package = Package(
 // "Rules" folders without any framework, so Linux can build and test those too.
 #if os(macOS)
     let macOnly: (sources: [String], tests: [String]) = ([], [])
+    package.products.append(.executable(name: "Cadence", targets: ["Cadence"]))
+    package.targets += [
+        .executableTarget(
+            name: "Cadence", dependencies: ["CadenceCleanup", "CadenceCore", "CadenceMac"]),
+        .testTarget(name: "CadenceTests", dependencies: ["Cadence"]),
+    ]
 #else
     let macOnly = (sources: ["Audio", "Input", "Insertion", "Model", "System"], tests: ["Mac"])
 #endif
