@@ -3,7 +3,43 @@
 Cadence is a free, open-source voice dictation app for Macs with Apple silicon.
 Hold a key, speak in English, let go, and the text appears where your cursor is.
 
-Speech is turned into text on your own Mac. After the one-time download of the
-speech model, Cadence does not use the network.
+- **Private:** your speech is turned into text on your own Mac. After a one-time
+  download of the speech model, Cadence does not use the network.
+- **Fast:** in tests on an M5 MacBook Air, the text was ready 137 ms after letting go
+  of the key, and within 255 ms in 95% of cases. This does not include the microphone
+  or the app you type into. Older Macs will be slower.
+- **Careful:** your words are saved before they are typed, so if something goes
+  wrong they are waiting in History.
+- **Yours:** teach it names and terms, and make short phrases expand into longer text.
 
-**Status:** early development. There is nothing to install yet.
+**Status:** version 1 is being tested. There is no public download yet.
+
+## Use it
+
+See [how to install Cadence](docs/INSTALL.md).
+
+| To | Do this |
+|---|---|
+| Dictate | Hold Right Option, speak, let go |
+| Dictate without holding the key | Tap it twice; tap once to finish |
+| Cancel | Press Esc |
+
+## Work on it
+
+| Read | For |
+|---|---|
+| [PLAN.md](PLAN.md) | How it is built and why |
+| [GOALS.md](GOALS.md) | What we measure and the latest results |
+| [PRINCIPLES.md](PRINCIPLES.md) | How we settle tradeoffs |
+| [engine/README.md](engine/README.md) | The speech engine and our changes to it |
+| [docs/RELEASING.md](docs/RELEASING.md) | How to make a release |
+
+`swift test` runs the tests. On a Mac, `scripts/build_app.sh --help` explains how to
+build the app.
+
+## Licence
+
+Cadence is available under the [MIT licence](LICENSE). It includes
+[whisper.blood](https://github.com/Heman10x-NGU/whisper.blood) and uses OpenAI's
+Whisper speech model in the format of
+[whisper.cpp](https://github.com/ggml-org/whisper.cpp), all under the MIT licence.
