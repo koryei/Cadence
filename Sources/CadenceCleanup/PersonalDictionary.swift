@@ -7,11 +7,14 @@ public struct DictionaryEntry: Codable, Sendable, Equatable {
     /// exception is an acronym that is also an everyday word: an entry for "US"
     /// must not turn "tell us" into "tell US" unless "us" is listed here.
     public let heardAs: [String]
+    /// Cadence learned this from a correction; the person did not type it in.
+    public let isLearned: Bool
 
     /// Spaces around each form are dropped.
-    public init(written: String, heardAs: [String] = []) throws {
+    public init(written: String, heardAs: [String] = [], isLearned: Bool = false) throws {
         self.written = written.trimmed
         self.heardAs = heardAs.map(\.trimmed)
+        self.isLearned = isLearned
 
         guard !self.written.isEmpty else { throw VocabularyError.emptySpelling }
         guard self.heardAs.allSatisfy({ Phrase($0) != nil }) else {
@@ -30,7 +33,8 @@ public struct DictionaryEntry: Codable, Sendable, Equatable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         try self.init(
             written: container.decode(String.self, forKey: .written),
-            heardAs: container.decodeIfPresent([String].self, forKey: .heardAs) ?? [])
+            heardAs: container.decodeIfPresent([String].self, forKey: .heardAs) ?? [],
+            isLearned: container.decodeIfPresent(Bool.self, forKey: .isLearned) ?? false)
     }
 }
 

@@ -64,6 +64,12 @@ Dictations are kept in History on your Mac for 30 days, readable only by your us
 account. Recordings that could not be turned into text stay until you delete them.
 Everything is in `~/Library/Application Support/Cadence`.
 
+If you correct a name within a few seconds of dictating it, Cadence remembers your
+spelling. To do that it looks again at the text it just inserted, for up to 15 seconds,
+and keeps only the corrected word. It never reads password fields. What it learned is
+listed under Dictionary in Settings, where you can change or remove it. It stays on your
+Mac.
+
 ## If something goes wrong
 
 - **The key does nothing.** In System Settings > Privacy & Security >

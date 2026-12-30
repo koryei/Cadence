@@ -30,7 +30,7 @@ let package = Package(
     ]
 #else
     let macOnly = (
-        sources: ["Audio", "Input", "Insertion", "Model", "Network", "System", "Update"],
+        sources: ["Audio", "Context", "Input", "Insertion", "Model", "Network", "System", "Update"],
         tests: ["Mac"]
     )
 #endif

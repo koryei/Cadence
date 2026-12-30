@@ -19,6 +19,7 @@ private final class Rig: Sendable {
         microphone: FakeMicrophone = FakeMicrophone(), inserter: FakeInserter = FakeInserter(),
         folder: TemporaryFolder? = nil,
         startEngine: (@Sendable () throws -> any SpeechEngine)? = nil,
+        beginCleanUp: (@Sendable () -> @Sendable (String) -> String)? = nil,
         cleanUp: @escaping @Sendable (String) -> String = { $0 }
     ) throws {
         self.folder = try folder ?? TemporaryFolder()
@@ -27,15 +28,16 @@ private final class Rig: Sendable {
         history = try HistoryStore(directory: self.folder.url, clock: clock)
         let (requests, sender) = AsyncStream.makeStream(of: FakeEngine.Request.self)
         self.requests = requests
-        session = DictationSession(
-            .init(
-                microphone: microphone, inserter: inserter, history: history, clock: clock,
-                startEngine: startEngine ?? { [started] in
-                    let engine = FakeEngine(requests: sender)
-                    started.value.withLock { $0.append(engine) }
-                    return engine
-                },
-                cleanUp: cleanUp))
+        var parts = DictationSession.Dependencies(
+            microphone: microphone, inserter: inserter, history: history, clock: clock,
+            startEngine: startEngine ?? { [started] in
+                let engine = FakeEngine(requests: sender)
+                started.value.withLock { $0.append(engine) }
+                return engine
+            },
+            cleanUp: cleanUp)
+        parts.beginCleanUp = beginCleanUp
+        session = DictationSession(parts)
     }
 
     /// Presses the key and waits until the microphone is on.
@@ -97,6 +99,23 @@ struct DictationSessionTests {
         #expect(entry.timings.releaseToInserted == 0.2)
         #expect(rig.folder.files("wav").isEmpty)
         #expect(request.engine.isStopped)
+    }
+
+    /// What was on screen at one key press must not affect another dictation.
+    @Test func eachDictationHasItsOwnTidying() async throws {
+        let presses = Locked(0)
+        let rig = try Rig(beginCleanUp: {
+            let number = presses.value.withLock { $0 += 1; return $0 }
+            return { "\($0) \(number)" }
+        })
+        for _ in 1...2 {
+            await rig.press()
+            rig.microphone.hear(speech(1))
+            rig.session.release()
+            await rig.nextRequest().reply("hello")
+            #expect(await rig.result() == .inserted)
+        }
+        #expect(rig.inserted == ["hello 1", "hello 2"])
     }
 
     @Test func draftIsUsedWhenOnlySilenceFollows() async throws {

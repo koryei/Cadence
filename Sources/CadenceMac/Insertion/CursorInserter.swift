@@ -26,11 +26,18 @@ public final class CursorInserter: TextInserter, @unchecked Sendable {
     private var deafApps: Set<pid_t> = []
 
     private let alwaysPastes: Bool
+    private let corrections: CorrectionWatcher?
 
-    public convenience init() { self.init(alwaysPastes: false) }
+    /// - Parameter corrections: told about inserted text, to learn from edits.
+    public convenience init(corrections: CorrectionWatcher? = nil) {
+        self.init(alwaysPastes: false, corrections: corrections)
+    }
 
     /// Tests use this to check pasting in an app that would not need it.
-    init(alwaysPastes: Bool) { self.alwaysPastes = alwaysPastes }
+    init(alwaysPastes: Bool, corrections: CorrectionWatcher? = nil) {
+        self.alwaysPastes = alwaysPastes
+        self.corrections = corrections
+    }
 
     public func insert(_ text: String) async -> InsertionResult {
         switch await Target.find(for: text) {
@@ -99,7 +106,9 @@ public final class CursorInserter: TextInserter, @unchecked Sendable {
             let changed = waitForChange(
                 in: element, from: field.content, upTo: .milliseconds(reply == .none ? 500 : 120))
             switch InsertionRules.afterSetting(reply, contentChanged: changed) {
-            case .inserted: return .inserted
+            case .inserted:
+                watch(text, in: element, at: field)
+                return .inserted
             case .stop(let reason): return .notInserted(reason)
             case .paste:
                 deafApps.insert(app)
@@ -132,7 +141,15 @@ public final class CursorInserter: TextInserter, @unchecked Sendable {
         {
             return .notInserted(.rejectedByApp)
         }
+        watch(text, in: element, at: field)
         return .inserted
+    }
+
+    /// Only where the app says where the cursor was, so that nothing but the
+    /// inserted text and its immediate surroundings is ever read again.
+    private func watch(_ text: String, in element: FocusedElement?, at field: FocusedField?) {
+        guard let element, let start = field?.content.selection?.lowerBound else { return }
+        corrections?.watch(InsertedText(text: text, element: element, start: start))
     }
 
     private func waitForChange(

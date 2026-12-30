@@ -259,6 +259,12 @@ must stay inside:
 4. **Sentence shape and spoken commands.** Full stops, capitals and paragraph breaks
    that match what people send, plus "new line", "bullet point" and "scratch that".
 
+Built 2026-12-30, not yet tried on a person's Mac: part 3, and the reading half of part
+1, which also offers the names of installed apps. Nothing reads the screen until a
+phonetic matcher is connected at `termMatcher` in `Services.swift`. A correction is
+learned only if the new word is not an everyday word and resembles what was heard. If
+the word that was heard is a real name, such as "Paris", it takes two corrections.
+
 The precedent matters: the personal dictionary fed to the model as an initial prompt
 made accuracy worse by 1.62 points and cost 580 ms, because the model does not take
 hints that way. Everything above therefore works on the text the model produced, not on

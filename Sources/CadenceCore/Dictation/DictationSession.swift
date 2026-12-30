@@ -26,6 +26,10 @@ public actor DictationSession {
         public var startEngine: @Sendable () throws -> any SpeechEngine
         /// Tidies a transcript with fixed rules.
         public var cleanUp: @Sendable (String) -> String
+        /// Called at each key press, after recording has started, and gives the
+        /// tidying for that dictation alone. It must return at once. Without it,
+        /// and for retries from history, `cleanUp` is used.
+        public var beginCleanUp: (@Sendable () -> @Sendable (String) -> String)?
         public var draftPolicy = DraftPolicy()
 
         public init(
@@ -185,6 +189,7 @@ public actor DictationSession {
         dictation.recording = Task { await self.record(audio, into: dictation) }
         // Only now, so that a slow or broken engine cannot delay the recording.
         prepareEngine(for: dictation)
+        dictation.cleanUp = use.beginCleanUp?()
     }
 
     private func record(
@@ -318,7 +323,7 @@ public actor DictationSession {
     private func deliver(_ transcript: Transcript, of dictation: Dictation) async -> DictationState {
         var entry = dictation.entry(.saved)
         let cleaning = use.clock.now
-        fill(&entry, with: transcript)
+        fill(&entry, with: transcript, cleanUp: dictation.cleanUp)
         entry.timings.cleanUp = secondsSince(cleaning)
 
         let saving = use.clock.now
@@ -386,9 +391,12 @@ public actor DictationSession {
         }
     }
 
-    private func fill(_ entry: inout HistoryEntry, with transcript: Transcript) {
+    private func fill(
+        _ entry: inout HistoryEntry, with transcript: Transcript,
+        cleanUp: (@Sendable (String) -> String)? = nil
+    ) {
         let original = transcript.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        let cleaned = use.cleanUp(original)
+        let cleaned = (cleanUp ?? use.cleanUp)(original)
         entry.originalText = original
         // Tidying must never make a whole dictation disappear.
         entry.text = cleaned.isBlank ? original : cleaned
@@ -492,6 +500,8 @@ private final class Dictation {
     var silence = SilenceTracker()
     var recording: Task<Void, Never>?
     var processing: Task<Void, Never>?
+    /// Tidies this dictation only, using what was on screen at the key press.
+    var cleanUp: (@Sendable (String) -> String)?
     var draft: Draft?
     var draftInFlight = false
     var draftsDisabled = false

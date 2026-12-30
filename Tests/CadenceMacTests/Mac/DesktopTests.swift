@@ -62,11 +62,42 @@ struct DesktopTests {
         let (app, folder) = try openInChrome(page)
         defer { withExtendedLifetime(folder) { _ = app.forceTerminate() } }
         noteFocus()
+        let terms = try await screenTerms()
+        // The names of apps show that the reader did run.
+        #expect(!terms.isEmpty)
+        #expect(terms.allSatisfy { $0.source == .application })
         let result = await insert("secret", with: CursorInserter())
         pause(1)
         note("title: \(windowTitle(of: app) ?? "none")")
         #expect(result == .notInserted(.rejectedByApp))
         #expect(windowTitle(of: app)?.contains("got") != true)
+    }
+
+    @Test func aCorrectionInTextEditIsNoticed() async throws {
+        let folder = try ScratchFolder()
+        try folder.write("Siobhan knows. ", to: "Koryei.txt")
+        let app = try open("com.apple.TextEdit", [folder.file("Koryei.txt").path])
+        defer { app.forceTerminate() }
+
+        let found = try await screenTerms()
+        note("screen terms: \(found.filter { $0.source != .application }.map(\.spelling))")
+        #expect(found.contains { $0.spelling == "Koryei" && $0.source == .documentPath })
+
+        var learned: [Correction] = []
+        let watcher = CorrectionWatcher { learned.append($0) }
+        #expect(
+            await insert("Ask Koriey now. ", with: CursorInserter(corrections: watcher))
+                == .inserted)
+        pause(1.5)
+        let field = try #require(focusedElement(of: app))
+        var word = CFRange(location: 4, length: 6)
+        let range = try #require(AXValueCreate(.cfRange, &word))
+        AXUIElementSetAttributeValue(field, "AXSelectedTextRange" as CFString, range)
+        AXUIElementSetAttributeValue(field, "AXSelectedText" as CFString, "Koryei" as CFString)
+        #expect(text(of: app) == "Ask Koryei now. Siobhan knows. ")
+        for _ in 1...50 where learned.isEmpty { try await Task.sleep(for: .milliseconds(300)) }
+        #expect(learned.map(\.heard) == ["Koriey"])
+        #expect(learned.map(\.written) == ["Koryei"])
     }
 
     @Test func microphoneDeliversEverythingAndCanBeUsedAgain() async throws {
@@ -154,6 +185,13 @@ struct DesktopTests {
         let result = await inserter.insert(text)
         note("insert took \(ContinuousClock.now - started): \(result)")
         return result
+    }
+
+    /// Waits without blocking the main thread, which the reader needs at first.
+    private func screenTerms() async throws -> [ScreenTerm] {
+        let terms = ScreenReader().begin()
+        try await Task.sleep(for: .seconds(1))
+        return terms.finish()
     }
 
     /// The folder holds the page and has to outlive the app.
@@ -245,10 +283,12 @@ struct DesktopTests {
     }
 
     private func text(of app: NSRunningApplication) -> String? {
+        focusedElement(of: app).flatMap { attribute("AXValue", of: $0) as? String }
+    }
+
+    private func focusedElement(of app: NSRunningApplication) -> AXUIElement? {
         let element = AXUIElementCreateApplication(app.processIdentifier)
-        return attribute("AXFocusedUIElement", of: element).flatMap {
-            attribute("AXValue", of: $0 as! AXUIElement) as? String
-        }
+        return attribute("AXFocusedUIElement", of: element).map { $0 as! AXUIElement }
     }
 
     private func windowTitle(of app: NSRunningApplication) -> String? {

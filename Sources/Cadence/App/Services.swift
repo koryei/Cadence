@@ -12,11 +12,14 @@ final class Services {
     private let vocabulary: VocabularyStore
     private let model: ModelStore
     private let microphone = Microphone()
-    private let inserter = CursorInserter()
+    private let inserter: CursorInserter
     private let session: DictationSession
     private let monitor: HotkeyMonitor
     private let controller: DictationController
     private let updater: Updater
+    /// Matches words on the screen to words that sound like them. While there is
+    /// none, the screen is never read. CadenceRespell plugs in here.
+    private static let termMatcher: (any TermMatcher)? = nil
     private var statusMenu: StatusMenu?
     private var observers: [Any] = []
     private var hadAccessibility = false
@@ -32,13 +35,25 @@ final class Services {
         let engine = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/whisper_blood")
         let clock = SystemClock()
 
-        session = DictationSession(
-            .init(
-                microphone: microphone, inserter: inserter, history: history, clock: clock,
-                startEngine: {
-                    try EngineProcess(executable: engine, model: model.url, clock: clock)
-                },
-                cleanUp: vocabulary.clean))
+        inserter = CursorInserter(
+            corrections: CorrectionWatcher { correction in
+                // Nothing is lost if this fails: the word can be corrected again.
+                try? vocabulary.learn(correction)
+            })
+
+        var parts = DictationSession.Dependencies(
+            microphone: microphone, inserter: inserter, history: history, clock: clock,
+            startEngine: {
+                try EngineProcess(executable: engine, model: model.url, clock: clock)
+            },
+            cleanUp: vocabulary.clean)
+        if let matcher = Self.termMatcher {
+            let screen = ScreenReader()
+            parts.beginCleanUp = {
+                matcher.cleanUp(using: screen.begin(), then: vocabulary.clean)
+            }
+        }
+        session = DictationSession(parts)
         monitor = HotkeyMonitor(choice: settings.current.hotkey)
         let controller = DictationController(session: session, monitor: monitor, pill: Pill())
         self.controller = controller
