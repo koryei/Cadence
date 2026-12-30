@@ -378,8 +378,10 @@ First results on the 151-clip public dictation split, on a Linux CPU port, not o
 | Speed, bursts under 80 ms | Plausible with `base.en` and a trimmed encoder. Doubtful with `small.en`. Unmeasured |
 | Accuracy, above 83.5% exact | Not reachable with these models. The published 83.5% is scored by AI judges, so it is also not the same ruler |
 
-Proposed accuracy goal, **awaiting the owner's approval**: beat Wispr Flow,
+**Accuracy goal, approved by the owner on 2026-12-30:** beat Wispr Flow,
 Superwhisper and FluidVoice on the same clips, the same Mac and the same scoring.
+This replaces "above 83.5%". A second engine for a non-Whisper model is not yet
+approved: show the owner the numbers and ask first.
 
 Order of work. Each step ends in numbers that decide the next:
 
