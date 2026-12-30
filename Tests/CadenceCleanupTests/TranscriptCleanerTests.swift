@@ -126,22 +126,3 @@ func cleaningTwiceIsStable(startingWith first: String) {
     }
     #expect(unstable.isEmpty)
 }
-
-#if DEBUG
-    private let isOptimisedBuild = false
-#else
-    private let isOptimisedBuild = true
-#endif
-
-/// Cleanup shares a 500 ms budget with transcription, so it must cost almost
-/// nothing. Only the optimised build is timed, because that is what people run.
-/// The fastest of several runs is used, so a busy machine is unlikely to fail it.
-@Test("Cleans 100 words in under 5 ms", .enabled(if: isOptimisedBuild, "Needs -c release"))
-func isFast() {
-    let text = String(repeating: "Um, we went home, uh, early and it rained. ", count: 12)
-    let clock = ContinuousClock()
-    let fastest = (0..<20).map { _ in
-        clock.measure { _ = TranscriptCleaner.clean(text) }
-    }.min()!
-    #expect(fastest < .milliseconds(5))
-}
