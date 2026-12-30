@@ -215,8 +215,21 @@ quit
 echo '{ "updatesAutomatically": false }' > "$data/settings.json"
 : > "$work/requests.log"
 open -n "$app"
-sleep 75
-pgrep -x Cadence >/dev/null || fail "Cadence is not running"
+# First a program that does use the network, to know that this way of looking works.
+nc -l 127.0.0.1 48123 & listener=$!
+sleep 1
+[[ -n "$(lsof -nP -a -i -p "$listener")" ]] || fail "connections cannot be seen on this Mac"
+kill "$listener"
+# Longer than the first look would take. Asks macOS every second for connections to any
+# address, because the stand-in would only notice those to the site and GitHub.
+sleep 2
+new="$(pgrep -x Cadence)" || fail "Cadence is not running"
+for _ in $(seq 75); do
+    connections="$(lsof -nP -a -i -p "$new" || true)"
+    [[ -z "$connections" ]] || fail "it used the network although updates are off: $connections"
+    sleep 1
+done
+kill -0 "$new" || fail "Cadence is not running"
 [[ ! -s "$work/requests.log" ]] || { cat "$work/requests.log"; fail "it used the network although updates are off"; }
 quit
 echo "Cadence updates itself"
