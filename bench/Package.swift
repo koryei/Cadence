@@ -19,7 +19,9 @@ let package = Package(
     dependencies: [.package(name: "Cadence", path: cadence)],
     targets: [
         // Pure logic and measuring tools, with no windows or arguments.
-        .target(name: "BenchCore", exclude: macOnly),
+        // The spelling variants are a data file, so that the list can be read
+        // and checked without reading Swift.
+        .target(name: "BenchCore", exclude: macOnly, resources: [.copy("Resources")]),
         .testTarget(name: "BenchCoreTests", dependencies: ["BenchCore"], exclude: macOnly),
         // Runs clips through the app's own dictation code and notes the times.
         .target(

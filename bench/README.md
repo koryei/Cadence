@@ -285,10 +285,17 @@ recordings to WAV files and do not commit them.
 
 Word error rate is the share of words that are wrong, missing or extra. Before
 comparing, we ignore capitals and punctuation, split hyphenated words, write out
-Mr, Mrs, Dr and St, and turn whole numbers into words. British and American
-spellings count as different, so the rate is slightly pessimistic. It is not
-comparable with the engine's published 3.41%, which comes from five long
-recordings and a different way of matching spellings.
+Mr, Mrs, Dr and St, turn whole numbers into words, and match up British and
+American spellings, so that "favour" and "favor" are the same word. The list of
+those spellings is [`Resources/spelling-variants.txt`](Sources/BenchCore/Resources/spelling-variants.txt).
+
+Matching the spellings arrived on 2026-12-30 and lowered every figure: it took
+0.14 points off the 504-clip set. Figures printed before then counted the two
+spellings as different words, so a rate from under one rule is never compared
+with a rate from under the other. The [accuracy lab](accuracy-lab/README.md)
+counts every run both ways and holds the figures behind this one. It is not comparable with the engine's
+published 3.41%, which comes from five long recordings and a different way of
+matching spellings.
 
 ## Where things are
 

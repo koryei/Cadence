@@ -24,3 +24,20 @@ import Testing
 @Test func hyphensSeparateWords() {
     #expect(WordErrorRate.compare(reference: "a well known man", hypothesis: "A well-known man.").edits == 0)
 }
+
+@Test func aBritishSpellingIsNotAHearingError() {
+    // Both ways round, because either side of a dictation may choose the spelling.
+    #expect(WordErrorRate.compare(reference: "the favour of colour", hypothesis: "the favor of color").edits == 0)
+    #expect(WordErrorRate.compare(reference: "the favor of color", hypothesis: "the favour of colour").edits == 0)
+}
+
+@Test func spellingVariantsDoNotHideARealMistake() {
+    #expect(WordErrorRate.compare(reference: "a favourite harbour", hypothesis: "a favourite arbour").edits == 1)
+}
+
+@Test func theSpellingListIsRead() {
+    // A file that silently failed to load would leave every figure slightly
+    // different, so its size is checked rather than assumed.
+    #expect(WordErrorRate.spellingVariants.count > 1_500)
+    #expect(WordErrorRate.spellingVariants["colour"] == "color")
+}

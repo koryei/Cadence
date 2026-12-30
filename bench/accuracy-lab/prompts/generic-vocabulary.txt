@@ -1,0 +1,14 @@
+# A personal dictionary of the kind a real person has: the names they say every
+# week, a few products and one technical term. The lab feeds this to the decoder
+# as an initial prompt, which is what "the engine should know my words" means in
+# practice. Nothing here comes from the test clips: this is the shippable case.
+#
+# Keep it to what a person would type once, because every word here costs the
+# same decoding time as a spoken word.
+Cadence, Koryei, Aarav, Priya, Rohan, Meera, Dev, Anika, Yusuf, Sofia, Mateo,
+Lena, Tomas, Aisha, Omar, Nadia, Felix, Ines, Hugo, Clara, Jonas, Marta, Ravi,
+Sana, Dylan, Farah, Ingrid, Pavel, Zoe, Malik, Nora, Erik, Leila, Samuel,
+Basil, Rahel, Neve, Ivo, Wren, Tamsin, Lucia, Amara, Kai, Tobias, Rosa, Emil,
+GitHub, Slack, Linear, Figma, Vercel, Postgres, Kubernetes, TypeScript, SwiftUI,
+whisper, Metal, Siri, Zoom, Notion, Stripe, Docker, npm, refactor, latency,
+microphone, transcription, benchmark, memory, keyboard, paragraph, sentence
