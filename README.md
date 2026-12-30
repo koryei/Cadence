@@ -1,6 +1,6 @@
 # Cadence
 
-![Cadence: ultra fast bare-metal voice dictation natively on your Mac](site/brand/social.png)
+![Cadence: ultra fast bare-metal voice dictation on your Mac](site/brand/social.png)
 
 Cadence is a free, open-source voice dictation app for Macs with Apple silicon.
 Hold a key, speak in English, let go, and the text appears where your cursor is.

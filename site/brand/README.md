@@ -43,7 +43,7 @@ for commands and colour values. Both use the SIL Open Font License, in `fonts/`.
 ## Words
 
 Say what happens, in short everyday sentences. The headline is "Ultra fast bare-metal
-voice dictation natively on your Mac", with the Apple logo in place of the last word. Claims have to match the measurements in [GOALS.md](../../GOALS.md).
+voice dictation on your Mac", with the Apple logo in place of the last word. Claims have to match the measurements in [GOALS.md](../../GOALS.md).
 
 ## The liquid
 
