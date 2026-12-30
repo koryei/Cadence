@@ -27,9 +27,14 @@ only part of the work.
   dictation code with clips played at speaking speed. It still leaves out the
   microphone, the hotkey and other apps
 - **Target:** under 500 ms for at least 95% of clips
-- **Guardrail:** word error rate (the share of words transcribed wrongly) stays
-  at or below 3.9%. Baseline and latest: 3.25% on
-  the 24 test clips
+- **Guardrail:** word error rate (the share of words transcribed wrongly) stays at or
+  below 7.31% on the 504-clip `held-out` set, and at or below 3.07% on its
+  same-kind-of-clips (`test-clean`) subset, both with `base.en`. Those are the figures
+  measured on 2026-12-30, so they are a ceiling to hold rather than a target to reach.
+  **Legacy baseline: 3.25% on the old 24-clip set.** It is kept for comparison only
+  and no longer decides anything: those clips were fewer, easier and all of one kind,
+  which is why the same engine scores 3.07% on clean speech and 7.31% across speakers,
+  accents and noise.
 - **Method:** `SessionBench` for the app's own code and `bench/run_all.sh` for the
   original baseline, both explained in [bench/README.md](bench/README.md)
 
