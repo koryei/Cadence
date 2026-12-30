@@ -20,18 +20,28 @@ public final class VocabularyStore: Sendable {
     private struct State {
         var dictionary = PersonalDictionary.empty
         var snippets = SnippetCollection.empty
+        var pipeline = TextPipeline()
         var damagedCopies: [URL] = []
         /// Files that exist but could not be opened. Never written to.
         var unavailable: Set<URL> = []
         /// Corrections that must be made twice, seen once since launch.
         var seenOnce: Set<Correction> = []
+
+        /// Call after every change to the dictionary or the snippets.
+        mutating func preparePipeline(_ matcher: (any TermMatcher)?) {
+            pipeline = TextPipeline(dictionary: dictionary, snippets: snippets, matcher: matcher)
+        }
     }
 
     private let state: Mutex<State>
     private let dictionaryFile: EntryFile<DictionaryEntry>
     private let snippetFile: EntryFile<Snippet>
 
-    public init(directory: URL) {
+    private let matcher: (any TermMatcher)?
+
+    /// - Parameter matcher: respells misheard names. Without it they stay as heard.
+    public init(directory: URL, matcher: (any TermMatcher)? = nil) {
+        self.matcher = matcher
         dictionaryFile = EntryFile(url: directory.appendingPathComponent("dictionary.json"))
         snippetFile = EntryFile(url: directory.appendingPathComponent("snippets.json"))
 
@@ -41,6 +51,7 @@ public final class VocabularyStore: Sendable {
         // Both lists were just checked, so these cannot fail.
         state.dictionary = (try? PersonalDictionary(entries)) ?? .empty
         state.snippets = (try? SnippetCollection(snippets)) ?? .empty
+        state.preparePipeline(matcher)
         self.state = Mutex(state)
     }
 
@@ -53,7 +64,10 @@ public final class VocabularyStore: Sendable {
     public func setDictionary(_ entries: [DictionaryEntry]) throws {
         let dictionary = try PersonalDictionary(entries)
         try save(entries, to: dictionaryFile)
-        state.withLock { $0.dictionary = dictionary }
+        state.withLock {
+            $0.dictionary = dictionary
+            $0.preparePipeline(matcher)
+        }
     }
 
     /// Posted after learning, so that an open settings window can show it.
@@ -80,42 +94,17 @@ public final class VocabularyStore: Sendable {
     public func setSnippets(_ snippets: [Snippet]) throws {
         let collection = try SnippetCollection(snippets)
         try save(snippets, to: snippetFile)
-        state.withLock { $0.snippets = collection }
+        state.withLock {
+            $0.snippets = collection
+            $0.preparePipeline(matcher)
+        }
     }
 
-    /// Tidies a transcript with the current dictionary and snippets.
+    /// Turns what the engine wrote into the text to insert.
     ///
-    /// **The formatting seam.** Every dictation reaches the page through this
-    /// method, so this is the one place the formatting engine in
-    /// `Sources/CadenceFormatting` has to be called from. It is deliberately not
-    /// called yet: the engine is reviewed on its own first, and until then this
-    /// method does exactly what it did before.
-    ///
-    /// What the change will be:
-    ///
-    /// ```swift
-    /// TranscriptFormatter.format(
-    ///     TranscriptCleaner.clean(transcript, dictionary: dictionary, snippets: snippets))
-    /// ```
-    ///
-    /// Cleanup runs first so that formatting sees the words without the
-    /// hesitations in them, and reads a chosen spelling or a snippet's text as
-    /// the words it is. Formatting runs last so that its figures, its marks and
-    /// its capitals are the ones that reach the page. The target will also need
-    /// `CadenceFormatting` in its dependencies in `Package.swift`.
-    ///
-    /// Two things to watch when this is wired:
-    ///
-    /// - A snippet whose text contains number words written out, such as
-    ///   "twenty five percent", will have them written as figures like any
-    ///   other text. A snippet that is already written the way it should appear
-    ///   is never changed.
-    /// - `TranscriptCleaner` also sets capitals and a final full stop. Both
-    ///   rules are idempotent, so running the two in this order is safe; the
-    ///   formatting rule only covers text cleanup left alone.
-    public func clean(_ transcript: String) -> String {
-        let (dictionary, snippets) = state.withLock { ($0.dictionary, $0.snippets) }
-        return TranscriptCleaner.clean(transcript, dictionary: dictionary, snippets: snippets)
+    /// - Parameter terms: names that were on the screen at the key press.
+    public func clean(_ transcript: String, using terms: [ScreenTerm] = []) -> String {
+        state.withLock { $0.pipeline }.tidy(transcript, using: terms)
     }
 
     private func save<Element>(_ elements: [Element], to file: EntryFile<Element>) throws {

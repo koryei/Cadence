@@ -1,0 +1,23 @@
+import CadenceRespell
+
+/// Connects the list of known names to what is on the screen.
+///
+/// A name on the screen only counts as evidence for a name in the list. It never
+/// becomes a new entry: with "ScreenReader" in a window title, "screen reader"
+/// would turn into "ScreenReader" in every sentence.
+public struct NameMatcher: TermMatcher {
+    private let respeller: Respeller
+
+    /// - Throws: only if the list itself is broken, which a test rules out.
+    public init() throws { respeller = Respeller(lexicon: try .bundled()) }
+
+    public func respell(
+        _ text: String, using terms: [ScreenTerm], keeping spellings: [String]
+    ) -> String {
+        // An installed app says little about this sentence. Having Slack does not
+        // make every "slack" a name.
+        let visible = terms.filter { $0.source != .application }.map(\.spelling)
+        return respeller.respell(
+            text, in: .init(harvested: Set(visible), keeping: spellings))
+    }
+}

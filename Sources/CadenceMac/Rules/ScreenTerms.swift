@@ -13,27 +13,14 @@ public struct ScreenTerm: Sendable, Equatable {
     public let isDistinctive: Bool
 }
 
-/// Respells words that sound like something on the screen.
+/// Respells names that were misheard, using what is on the screen as evidence.
 ///
-/// This is where a phonetic matcher plugs in. It may change how a word is
-/// spelled, never add or drop one. It runs before the personal dictionary, so
-/// the person's own spellings have the last word.
+/// It may change how a word is spelled, never add or drop one.
 public protocol TermMatcher: Sendable {
-    func respell(_ transcript: String, using terms: [ScreenTerm]) -> String
-}
-
-extension TermMatcher {
-    /// The tidying for one dictation, whose terms are still being collected.
-    public func cleanUp(
-        using terms: TermCollector, then clean: @escaping @Sendable (String) -> String
-    ) -> @Sendable (String) -> String {
-        { transcript in
-            let respelled = respell(transcript, using: terms.finish())
-            // Respelling must never make a dictation disappear.
-            let isLost = respelled.allSatisfy(\.isWhitespace)
-            return clean(isLost ? transcript : respelled)
-        }
-    }
+    /// - Parameter spellings: the person's own, which must stay as they are.
+    func respell(
+        _ text: String, using terms: [ScreenTerm], keeping spellings: [String]
+    ) -> String
 }
 
 /// Terms arriving while the person speaks. Whoever needs them takes what is
