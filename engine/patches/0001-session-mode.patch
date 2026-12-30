@@ -1,0 +1,352 @@
+diff --git a/src/decoder.blood b/src/decoder.blood
+index c803ef6..d014c36 100644
+--- a/src/decoder.blood
++++ b/src/decoder.blood
+@@ -99,6 +99,23 @@ pub fn Decoder.open(g: Gpu, m: Model, l: Lanes, en: Encoder) -> Decoder needs {
+     }
+ }
+ 
++/// Follows `Encoder.grow`: takes the cross caches of `en`, and makes room for as many slots.
++pub fn Decoder.grow(mut dc: Decoder, g: Gpu, en: Encoder) needs { GpuSys } fails { GpuError } {
++    // First, so that a failure below cannot leave `dc` with the caches that `en` has freed.
++    dc.kc = en.kc
++    dc.vc = en.vc
++    if en.n_slots <= dc.n_slots { return }
++    let bytes = en.n_slots.to_u64() * dc.self_stride.to_u64() * 2
++    let ks = g.buffer(bytes)?
++    errdefer ks.free()
++    let vs = g.buffer(bytes)?
++    dc.ks.free()
++    dc.vs.free()
++    dc.ks = ks
++    dc.vs = vs
++    dc.n_slots = en.n_slots
++}
++
+ /// One decoding step for `rows` (1 to 8). Writes each row's K and V at its position, and
+ /// returns one pick per row in the same order. `want_no_speech` is set on a window's first step.
+ pub fn Decoder.step(dc: Decoder, g: Gpu, m: Model, rows: [Row], want_no_speech: bool) -> Vec<Pick> needs { GpuSys } fails { GpuError } {
+diff --git a/src/encoder.blood b/src/encoder.blood
+index d7cc28f..8eddd2f 100644
+--- a/src/encoder.blood
++++ b/src/encoder.blood
+@@ -47,8 +47,8 @@ pub fn Encoder.open(g: Gpu, m: Model, l: Lanes, n_slots: u32) -> Encoder needs {
+     let slot_stride = layers * c.n_head.to_u64() * ctx * 64
+     let td = ctx * d * 4
+     let slot_ids: Vec<u8> = []
+-    for i in 0u32..n_slots { slot_ids.push_u32_le(i) }
+-    let slots = g.buffer(n_slots.to_u64() * 4)?
++    for i in 0u32..MAX_ROWS { slot_ids.push_u32_le(i) }
++    let slots = g.buffer(MAX_ROWS.to_u64() * 4)?
+     slots.write(0, slot_ids)?
+     Encoder {
+         cfg: c,
+@@ -78,6 +78,21 @@ pub fn Encoder.open(g: Gpu, m: Model, l: Lanes, n_slots: u32) -> Encoder needs {
+     }
+ }
+ 
++/// Makes room for `n_slots` slots and never shrinks. The caches start empty again, and a decoder
++/// that shares them must follow with `Decoder.grow`.
++pub fn Encoder.grow(mut en: Encoder, g: Gpu, n_slots: u32) needs { GpuSys } fails { GpuError } {
++    if n_slots <= en.n_slots { return }
++    let bytes = n_slots.to_u64() * en.slot_stride.to_u64() * 2
++    let kc = g.buffer(bytes)?
++    errdefer kc.free()
++    let vc = g.buffer(bytes)?
++    en.kc.free()
++    en.vc.free()
++    en.kc = kc
++    en.vc = vc
++    en.n_slots = n_slots
++}
++
+ /// Group 1: x1 from mel frames `first` to `first + n`.
+ pub fn Encoder.enc_window(en: Encoder, e: Enc, mel: Mel, first: u32, n: u32) needs { GpuSys } fails { GpuError } {
+     if n == 0 || n > WIN || first.to_u64() + n.to_u64() > mel.n_frames.to_u64() {
+diff --git a/src/main.blood b/src/main.blood
+index 329697d..ac17d0c 100644
+--- a/src/main.blood
++++ b/src/main.blood
+@@ -2,9 +2,10 @@
+ ///   whisper_blood selfcheck
+ ///   whisper_blood info MODEL
+ ///   whisper_blood transcribe MODEL AUDIO.wav [--srt | --json] [--lanes N] [--stats]
++///   whisper_blood session MODEL        (requests on standard input, see session.blood)
+ namespace wb
+ 
+-priv const USAGE: str = "usage: whisper_blood selfcheck | info MODEL | transcribe MODEL AUDIO.wav [--srt | --json] [--lanes N] [--stats]"
++priv const USAGE: str = "usage: whisper_blood selfcheck | info MODEL | transcribe MODEL AUDIO.wav [--srt | --json] [--lanes N] [--stats] | session MODEL"
+ 
+ priv fn out_bytes(bytes: [u8]) needs { std.sys.Stdio } fails { GpuError } {
+     try { std.sys.Stdio.write_out(bytes)? } catch {
+@@ -100,6 +101,10 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } {
+                     info(args[1])?
+                 }
+                 "transcribe" => transcribe(args)?
++                "session" => {
++                    if args.len() != 2 { fail GpuError { message: "usage: whisper_blood session MODEL" } }
++                    session(args[1])?
++                }
+                 _ => fail GpuError { message: USAGE }
+             }
+             0u8
+diff --git a/src/mel.blood b/src/mel.blood
+index bc710a1..f85b34b 100644
+--- a/src/mel.blood
++++ b/src/mel.blood
+@@ -8,29 +8,45 @@ priv const MEL_GROUP: u32 = 3000
+ /// `buf` holds log10 mel values [n_frames + 2, 80] before normalizing; `energy` is per frame.
+ pub struct Mel { pub buf: Buf, pub n_frames: u32, pub gmax: f32, pub energy: Vec<u64>, pub span: GpuSpan }
+ 
++/// The pipelines of `Mel.run`, so that a session builds them once.
++@derive(Copy)
++pub struct MelPipes { priv audio: AudioPipes, priv mm: EncMatmulPipes }
++
++pub fn MelPipes.open(g: Gpu, l: Lanes) -> MelPipes needs { GpuSys } fails { GpuError } {
++    MelPipes { audio: AudioPipes.open(g, l)?, mm: EncMatmulPipes.open(g, l)? }
++}
++
+ pub fn Mel.run(g: Gpu, m: Model, w: Wav, l: Lanes) -> Mel needs { GpuSys } fails { GpuError } {
++    Mel.run_with(g, m, w, MelPipes.open(g, l)?)?
++}
++
++/// Frees its scratch buffers. The caller owns `buf` of the result.
++pub fn Mel.run_with(g: Gpu, m: Model, w: Wav, p: MelPipes) -> Mel needs { GpuSys } fails { GpuError } {
+     let n = w.n_samples / 160
+     // Frames n and n + 1 can still overlap the last samples; OpenAI's maximum includes them.
+     // Frame t overlaps the audio while 160 t - 200 <= n_samples - 1.
+     let n_ext = if w.n_samples == 0 { 1u32 } else { ((w.n_samples.to_u64() + 199) / 160 + 1).to_u32() }
+     let logmel = g.buffer(n_ext.to_u64() * 80 * 4)?
++    errdefer logmel.free()
+     let energy = g.buffer(n_ext.to_u64() * 8)?
++    defer energy.free()
+     let fmax = g.buffer(n_ext.to_u64() * 4)?
++    defer fmax.free()
+     let rows = if n_ext < MEL_GROUP { n_ext } else { MEL_GROUP }
+     let x = g.buffer(rows.to_u64() * 416 * 4)?
++    defer x.free()
+     let spec = g.buffer(rows.to_u64() * 402 * 4)?
+-    let audio = AudioPipes.open(g, l)?
+-    let mm = EncMatmulPipes.open(g, l)?
++    defer spec.free()
+     let pcm = At { buf: w.buf, off: w.data_off }
+     let e = g.begin()?
+     let first: u32 = 0
+     while first < n_ext {
+         let k = if n_ext - first < MEL_GROUP { n_ext - first } else { MEL_GROUP }
+-        audio.enc_unfold(e, pcm, At { buf: x, off: 0 }, At { buf: energy, off: 0 }, first, k, w.n_samples)?
++        p.audio.enc_unfold(e, pcm, At { buf: x, off: 0 }, At { buf: energy, off: 0 }, first, k, w.n_samples)?
+         e.barrier()?
+-        mm.enc_f32(e, m.weights, m.dft, At { buf: x, off: 0 }, At { buf: spec, off: 0 }, k)?
++        p.mm.enc_f32(e, m.weights, m.dft, At { buf: x, off: 0 }, At { buf: spec, off: 0 }, k)?
+         e.barrier()?
+-        audio.enc_mel_log(e, At { buf: spec, off: 0 }, At { buf: m.weights, off: m.filters }, At { buf: logmel, off: 0 }, At { buf: fmax, off: 0 }, first, k)?
++        p.audio.enc_mel_log(e, At { buf: spec, off: 0 }, At { buf: m.weights, off: m.filters }, At { buf: logmel, off: 0 }, At { buf: fmax, off: 0 }, first, k)?
+         e.barrier()?
+         first += k
+     }
+diff --git a/src/metal.blood b/src/metal.blood
+index 17be1a8..4f1a9a6 100644
+--- a/src/metal.blood
++++ b/src/metal.blood
+@@ -113,6 +113,10 @@ pub fn Buf.read(b: Buf, off: u64, mut dst: [u8]) needs { GpuSys } fails { GpuErr
+     check(GpuSys.wb_buffer_read(b.raw, off, mut dst))?
+ }
+ 
++/// Gives the buffer back to Metal; a mapped file is unmapped. No copy of `b` may be used afterwards,
++/// and no running command buffer may still use it (command buffers do not retain their buffers).
++pub fn Buf.free(b: Buf) needs { GpuSys } { GpuSys.wb_release(b.raw) }
++
+ /// Copies `len` bytes from `src` at `src_off` to `dst` at `dst_off`. Fails when either range is out of bounds.
+ pub fn Buf.copy_to(src: Buf, src_off: u64, dst: Buf, dst_off: u64, len: u64) needs { GpuSys } fails { GpuError } {
+     check(GpuSys.wb_buffer_copy(src.raw, src_off, dst.raw, dst_off, len))?
+diff --git a/src/session.blood b/src/session.blood
+new file mode 100644
+index 0000000..99bd578
+--- /dev/null
++++ b/src/session.blood
+@@ -0,0 +1,122 @@
++/// `whisper_blood session MODEL`: one warm engine that serves many files.
++///
++/// It prints {"event":"ready"} once everything is loaded, then answers each input line
++/// `transcribe ID PATH` with one JSON line, in order, until standard input ends. PATH is the rest of
++/// the line and may hold spaces. A request that fails gets an error line and the session goes on.
++namespace wb
++
++/// One second of silence for the warm-up pass.
++priv const WARM_SAMPLES: u32 = 16000
++/// As many lanes as `transcribe` uses by default, so both cut a file in the same places.
++priv const SESSION_LANES: u32 = 8
++
++pub struct Request { pub id: u64, pub path: str }
++
++/// `id` is 0 when the line held no readable id.
++pub struct BadRequest { pub id: u64, pub message: str }
++
++/// The parts of a session that outlive a request.
++priv struct Session { g: Gpu, m: Model, mel: MelPipes, en: Encoder, dc: Decoder }
++
++/// Reads `transcribe ID PATH`. PATH is everything after the second space.
++pub fn parse_request(line: str) -> Request fails { BadRequest } {
++    let usage = "expected: transcribe ID PATH"
++    let verb = "transcribe "
++    if !line.starts_with(verb) { fail BadRequest { id: 0, message: usage } }
++    let rest = line[verb.len()..line.len()]
++    let space = rest.find(" ") catch { std.NotFound { .. } => rest.len() }
++    let id = try { std.num.parse_u64(rest[0..space])? } catch {
++        std.Malformed { .. } => fail BadRequest { id: 0, message: usage }
++        std.Overflow { .. } => fail BadRequest { id: 0, message: usage }
++    }
++    if space + 1 >= rest.len() { fail BadRequest { id: id, message: usage } }
++    Request { id: id, path: rest[space + 1..rest.len()].clone() }
++}
++
++/// `s` as a quoted JSON string.
++priv fn quoted(s: str) -> str {
++    let out = std.bytes.Bytes.new()
++    std.json.push_str(mut out, s)
++    std.text.from_utf8_lossy(out)
++}
++
++pub fn error_line(id: u64, message: str) -> str { "{\"event\":\"error\",\"id\":$id,\"message\":${quoted(message)}}\n" }
++
++/// `text` is the output of `text_out`; its last line ending is left out. Bytes that are not UTF-8
++/// become U+FFFD, because JSON cannot carry them. A file of several windows reports its lowest
++/// `no_speech`, so one window with speech is enough to say so, and `hit_limit` if any window hit it.
++/// With no window at all (a file under 10 ms), `no_speech` is 1.
++pub fn result_line(id: u64, text: [u8], windows: [Window], rt: RunTimes) -> str {
++    let end = text.len()
++    if end > 0 && text[end - 1] == 10u8 { end -= 1 }
++    let no_speech: f32 = 1.0
++    let hit_limit = false
++    for w in windows {
++        if w.no_speech < no_speech { no_speech = w.no_speech }
++        if w.hit_limit { hit_limit = true }
++    }
++    let s: str = "{\"event\":\"result\",\"id\":$id,\"text\":${quoted(std.text.from_utf8_lossy(text[0..end]))},"
++    s.push("\"no_speech\":${std.text.fmt_f32_sci(no_speech, 8)},\"hit_limit\":$hit_limit,")
++    s.push("\"load_ms\":${ms3(rt.load_ns)},\"mel_ms\":${ms3(rt.mel_ns)},\"encode_ms\":${ms3(rt.encode_ns)},")
++    s.push("\"decode_ms\":${ms3(rt.decode_ns)},\"total_ms\":${ms3(rt.total_ns)}}\n")
++    s
++}
++
++/// Opens everything for one lane, the usual case for dictation, and runs it once on silence.
++priv fn Session.open(path: str) -> Session needs { GpuSys } fails { GpuError } {
++    let g = Gpu.open()?
++    let l = Lanes.probe(g)?
++    let m = open_model(g, path)?
++    let mel = MelPipes.open(g, l)?
++    let en = Encoder.open(g, m, l, 1)?
++    let dc = Decoder.open(g, m, l, en)?
++    // New Metal buffers start zeroed, so this is silence.
++    let pcm = g.buffer(WARM_SAMPLES.to_u64() * 2)?
++    defer pcm.free()
++    let quiet = Mel.run_with(g, m, Wav { buf: pcm, data_off: 0, n_samples: WARM_SAMPLES }, mel)?
++    defer quiet.buf.free()
++    let _span = en.run(g, m, quiet, 0, quiet.n_frames, 0)?
++    // One step, not a whole decode: on silence that could run to the token limit.
++    let _picks = dc.step(g, m, [Row { slot: 0, token: SOT, pos: 0, ranges: next_ranges([]) }], true)?
++    Session { g: g, m: m, mel: mel, en: en, dc: dc }
++}
++
++/// The same steps as `transcribe`. Nothing carries over between files: the mel buffers are new, and
++/// every window writes its caches before it reads them.
++priv fn Session.run(mut s: Session, req: Request) -> str needs { GpuSys } fails { GpuError } {
++    let t0 = std.perf.now_ns()
++    let w = Wav.open(s.g, req.path)?
++    defer w.buf.free()
++    let t1 = std.perf.now_ns()
++    let mel = Mel.run_with(s.g, s.m, w, s.mel)?
++    defer mel.buf.free()
++    let t2 = std.perf.now_ns()
++    let cuts = plan_cuts(mel.energy, SESSION_LANES)
++    s.en.grow(s.g, (cuts.len() - 1).to_u32())?
++    s.dc.grow(s.g, s.en)?
++    let tr = run_lanes(s.g, s.m, mel, s.en, s.dc, cuts)?
++    let t3 = std.perf.now_ns()
++    let rt = RunTimes { load_ns: t1 - t0, mel_ns: t2 - t1, encode_ns: tr.times.encode_ns, decode_ns: tr.times.decode_ns, total_ns: t3 - t0 }
++    result_line(req.id, text_out(s.m.vocab, tr), tr.windows, rt)
++}
++
++/// The answer to one input line. Every failure becomes an error line.
++priv fn Session.answer(mut s: Session, line: str) -> str needs { GpuSys } {
++    let req = try { parse_request(line)? } catch { BadRequest { id, message } => return error_line(id, message) }
++    try { s.run(req)? } catch { GpuError { message } => error_line(req.id, about(req.path, message)) }
++}
++
++/// Serves requests until standard input ends. Fails only when the session cannot go on.
++pub fn session(path: str) needs { GpuSys, std.sys.Stdio } fails { GpuError } {
++    let s = Session.open(path)?
++    out("{\"event\":\"ready\"}\n")?
++    let lines = std.io.StdinLineReader.new(std.io.Options.default())
++    while true {
++        let next = try { lines.next_line_bytes()? } catch {
++            std.sys.IoError { .. } => fail GpuError { message: "cannot read standard input" }
++            std.io.TooLong { max } => fail GpuError { message: "input line longer than $max bytes" }
++        }
++        let .Some(line) = next else { return }
++        out(s.answer(std.text.from_utf8_lossy(line)))?
++    }
++}
+diff --git a/src/session_tests.blood b/src/session_tests.blood
+new file mode 100644
+index 0000000..76210c6
+--- /dev/null
++++ b/src/session_tests.blood
+@@ -0,0 +1,44 @@
++namespace wb
++
++priv fn parsed(line: str) -> str {
++    try {
++        let r = parse_request(line)?
++        "${r.id}|${r.path}"
++    } catch { BadRequest { id, .. } => "bad $id" }
++}
++
++priv fn window(no_speech: f32, hit_limit: bool) -> Window {
++    Window { lane: 0, first_frame: 0, n_frames: 3000, tokens: [], avg_logprob: 0.0, no_speech: no_speech, hit_limit: hit_limit }
++}
++
++priv const TIMES: RunTimes = RunTimes { load_ns: 1000000, mel_ns: 0, encode_ns: 0, decode_ns: 0, total_ns: 2500000 }
++
++test "a request path keeps every space after the second one" {
++    assert parsed("transcribe 7 /tmp/a.wav") == "7|/tmp/a.wav"
++    assert parsed("transcribe 18446744073709551615 /My Files/a  b.wav ") == "18446744073709551615|/My Files/a  b.wav "
++}
++
++test "a malformed request keeps its id when it has one, and otherwise uses 0" {
++    assert parsed("transcribe 7") == "bad 7"
++    assert parsed("transcribe 7 ") == "bad 7"
++    for line in ["", "transcribe", "transcribe ", "transcribe x /a.wav", "transcribe -1 /a.wav", "transcribe  /a.wav", "stop 7 /a.wav", "transcribe 18446744073709551616 /a.wav"] {
++        assert parsed(line) == "bad 0"
++    }
++}
++
++test "an error line escapes quotes, backslashes, and control characters" {
++    assert error_line(3, "a\"b\\c\nd\te\u{1}") == "{\"event\":\"error\",\"id\":3,\"message\":\"a\\\"b\\\\c\\nd\\te\\u0001\"}\n"
++}
++
++test "a result drops only the outer line ending and stays valid UTF-8" {
++    let line = result_line(1, b"one\ntwo \xc3\xa9\xff\n", [], TIMES)
++    assert line.starts_with("{\"event\":\"result\",\"id\":1,\"text\":\"one\\ntwo \u{e9}\u{fffd}\",\"no_speech\":1.0")
++    assert line.ends_with("\"load_ms\":1.000,\"mel_ms\":0.000,\"encode_ms\":0.000,\"decode_ms\":0.000,\"total_ms\":2.500}\n")
++}
++
++test "several windows report the lowest no_speech and any hit limit" {
++    let line = result_line(1, [], [window(0.75, false), window(0.25, true), window(0.5, false)], TIMES)
++    assert line.contains("\"text\":\"\",\"no_speech\":2.5")
++    assert line.contains("\"hit_limit\":true")
++    assert result_line(1, [], [window(0.75, false)], TIMES).contains("\"hit_limit\":false")
++}
+diff --git a/src/wav.blood b/src/wav.blood
+index 8fbd4ff..225367f 100644
+--- a/src/wav.blood
++++ b/src/wav.blood
+@@ -17,6 +17,7 @@ priv fn u16_at(b: [u8], at: u64) -> u32 { b[at].to_u32() | (b[at + 1].to_u32() <
+ pub fn Wav.open(g: Gpu, path: str) -> Wav needs { GpuSys } fails { GpuError } {
+     let file_len: u64 = 0
+     let buf = g.map_file(path, mut file_len)?
++    errdefer buf.free()
+     let head: Vec<u8> = Vec.filled(if file_len < 12 { file_len } else { 12 }, 0u8)
+     buf.read(0, mut head)?
+     if file_len < 12 || !tag(head, 0, "RIFF") || !tag(head, 8, "WAVE") {
