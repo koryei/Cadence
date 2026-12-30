@@ -2,8 +2,7 @@ import Foundation
 
 /// Downloads the speech model during setup.
 ///
-/// This file holds the only networking code in Cadence. It runs when the user
-/// asks for the model, and never again once the model is there.
+/// It runs when the user asks for the model, and never again once the model is there.
 public struct ModelDownload: Sendable {
     public enum Failure: Error, Equatable {
         case unexpectedAnswer(status: Int)
@@ -55,22 +54,14 @@ public struct ModelDownload: Sendable {
     private func fetch(
         into file: FileHandle, from start: Int, progress: @escaping @Sendable (Double) -> Void
     ) async throws {
-        var request = URLRequest(url: source, timeoutInterval: 30)
+        var request = PrivateRequest.make(source)
         if start > 0 { request.setValue("bytes=\(start)-", forHTTPHeaderField: "Range") }
-        // By default macOS would add the app's name, the system version and the
-        // user's languages.
-        request.setValue("downloader", forHTTPHeaderField: "User-Agent")
-        request.setValue("en", forHTTPHeaderField: "Accept-Language")
         // A compressed answer would not match the position we continue from.
         request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
 
-        let settings = configuration()
-        settings.httpCookieStorage = nil
-        settings.urlCache = nil
-        settings.urlCredentialStorage = nil
         let receiver = Receiver(
             file: file, start: start, largestSize: Self.largestSize, progress: progress)
-        let session = URLSession(configuration: settings, delegate: receiver, delegateQueue: nil)
+        let session = PrivateRequest.session(configuration(), delegate: receiver)
         defer { session.finishTasksAndInvalidate() }
         let task = session.dataTask(with: request)
         try await withTaskCancellationHandler {

@@ -42,7 +42,7 @@ package enum PrivateFiles {
     /// Makes sure the contents reach the disk before anything written or deleted
     /// afterwards. Without this, a power cut could keep the deletion of a
     /// recording but lose the transcript that replaced it.
-    static func flush(_ handle: FileHandle) throws {
+    package static func flush(_ handle: FileHandle) throws {
         #if canImport(Darwin)
             // On a Mac this keeps the order without the much slower full flush.
             if fcntl(handle.fileDescriptor, F_BARRIERFSYNC) == 0 { return }

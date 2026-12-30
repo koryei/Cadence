@@ -28,7 +28,10 @@ let package = Package(
         .testTarget(name: "CadenceTests", dependencies: ["Cadence"]),
     ]
 #else
-    let macOnly = (sources: ["Audio", "Input", "Insertion", "Model", "System"], tests: ["Mac"])
+    let macOnly = (
+        sources: ["Audio", "Input", "Insertion", "Model", "Network", "System", "Update"],
+        tests: ["Mac"]
+    )
 #endif
 
 package.targets += [

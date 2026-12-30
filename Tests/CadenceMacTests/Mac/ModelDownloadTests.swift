@@ -6,7 +6,7 @@ import Testing
 @testable import CadenceMac
 
 /// Plays the part of the download server. Every test uses its own host name.
-private final class FakeServer: URLProtocol, @unchecked Sendable {
+final class FakeServer: URLProtocol, @unchecked Sendable {
     struct Site: Sendable {
         var content: Data
         var supportsResume = true
