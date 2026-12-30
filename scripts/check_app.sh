@@ -33,7 +33,7 @@ for name in Settings History; do
     osascript >/dev/null <<TEXT || { echo "Not photographed: $name"; continue; }
         tell application "System Events" to tell process "Cadence"
             click menu bar item 1 of menu bar 2
-            click menu item "$name…" of menu 1 of menu bar item 1 of menu bar 2
+            click menu item "${name}…" of menu 1 of menu bar item 1 of menu bar 2
         end tell
 TEXT
     sleep 2
