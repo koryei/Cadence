@@ -173,3 +173,96 @@ macOS. A real update through Homebrew has not been tried yet.
 | A stolen signing certificate would let someone else publish an update that installs itself | They would also need the site or the GitHub account. Keep the certificate offline and never on a build server |
 | macOS may stop an app without an Apple membership from replacing itself (App Management) | The old version keeps working and Settings explains it. Must be tried on a real Mac |
 | A lost signing certificate would reset users' permissions | Keep a secure backup outside this repository |
+
+## Cadence 2.0
+
+The owner's aim, stated 2026-12-30: the next major release carries the full feature
+list and beats every rival. That is a slogan until each part of it has a number, so
+this section says what "beat" means and what would prove it. Nothing here is promised
+until it has been measured on a named Mac.
+
+### The scoreboard
+
+| Axis | Best rival today | Cadence today | 2.0 target |
+|---|---|---|---|
+| Zero Edit Rate | 83.5% (Wispr Flow, Voice Arena) | not measured, and not measurable on our clips | above 83.5%, measured by someone other than us |
+| Burst latency, p95 | about 80 ms claimed, unverified | 91 ms from a trial on a Mac in use | under 80 ms, method published |
+| Peak memory | no rival publishes a figure | 313 MB | 200 MB or less |
+| Network | required by every cloud app | none after setup | none |
+| Price | subscriptions | free | free |
+
+### What has to be true before we say it
+
+1. A third-party bench, not our arithmetic. We submit to the public app bench and
+   report its figure, whatever it says.
+2. A clip set with gold punctuation and casing, so Zero Edit Rate is real. Our current
+   clips cannot produce it at all.
+3. A published method and a harness anyone can re-run, naming the Mac, macOS version
+   and network for every number. This is already a project rule.
+4. Rivals measured on the same clips and hardware, on a separate machine. Never on the
+   owner's Mac.
+
+### The honest limit
+
+On raw accuracy against cloud models, and on languages, we lose unless we abandon what
+makes Cadence worth using: no network, 200 MB, $0, English first. 2.0 beats the field
+on Zero Edit Rate by being better at the parts that decide whether a person edits:
+casing, punctuation, numbers, names, and doing what was said. If the owner wants the
+raw-accuracy crown too, that is a different product with different constraints and
+should be argued for openly, not smuggled in.
+
+### What ships in 2.0
+
+Each item names the figure it must move. An item that moves nothing is cut.
+
+Accuracy, in service of Zero Edit Rate:
+- A gold clip set in the owner's own dictation style, with references a person approved.
+- Casing, punctuation and paragraph breaks that match what people expect to send.
+- Numbers, money, times and dates written the way people write them.
+- Names: the personal dictionary already exists; make it learn from corrections.
+- Spoken commands: "new paragraph", "comma", "scratch that".
+- Snippets, already built, surfaced where people will find them.
+
+Speed:
+- Encode only the audio that was spoken (PR #25).
+- Queue the next decoder step (PR #24).
+- A warm engine across dictations, and the GPU kept from going cold.
+- Streaming text while the person is still speaking, if it does not cost accuracy.
+
+Weight:
+- Half the memory (PR #21), then under 200 MB peak and under 50 MB idle.
+
+Reach:
+- Onboarding that gets a first sentence dictated inside thirty seconds.
+- Apps that refuse Accessibility, which already fall back to pasting.
+- Polished mode, as step 5 above.
+
+### Not in 2.0
+
+Cloud models, telemetry, Electron or a web wrapper, Intel Macs, an account system, and
+any claim that needs our own ruler to look good.
+
+### Order
+
+The sequence is gated, not scheduled:
+
+1. Baseline and Zero Edit Rate floor on the owner's M5.
+2. Land the measured speed and memory wins as they pass.
+3. Build the gold clip set, then make Zero Edit Rate real.
+4. Do the formatting and command work, measuring against the leaders.
+5. Submit to the public bench and publish our scorecard.
+6. Polished mode.
+7. Languages and other platforms, only after the rest is proven.
+
+### Open questions for the owner
+
+- **Languages.** English-only stays a defensible way to win on speed and weight, but it
+  cannot win "every rival" outright. Which languages matter, and do they belong in 2.0
+  or after it?
+- **Platforms.** Mac only, or Windows and iPhone in 2.0? Each one splits the effort on
+  the formatting work that decides Zero Edit Rate.
+- **Rival comparison.** Does the owner accept renting a separate Mac for a day, or is
+  published bench data enough for 2.0's claims?
+- **Accuracy budget.** Staying on `base.en` keeps the speed and memory crowns. 2.0 can
+  win Zero Edit Rate on formatting alone, or spend memory for a bigger model. Which
+  trade is allowed?
