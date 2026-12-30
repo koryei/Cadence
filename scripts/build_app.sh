@@ -10,6 +10,7 @@ Usage: scripts/build_app.sh (--engine PATH | --without-engine) [options]
   --engine PATH      the speech engine, as built by engine/build.sh
   --without-engine   build an app that cannot transcribe, for automated checks
   --sign IDENTITY    certificate to sign with (default: "-", for this Mac only)
+  --keychain FILE    where to find that certificate (default: your keychains)
   --version VERSION  version number (default: 0.0.0)
   --output FOLDER    where to put Cadence.app (default: build)
 TEXT
@@ -17,18 +18,19 @@ TEXT
 
 fail() { echo "error: $*" >&2; exit 1; }
 
-engine="" without_engine=false identity="-" version="0.0.0" output="build"
+engine="" without_engine=false identity="-" keychain="" version="0.0.0" output="build"
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --without-engine) without_engine=true; shift; continue ;;
         -h | --help) usage; exit ;;
-        --engine | --sign | --version | --output)
+        --engine | --sign | --keychain | --version | --output)
             [[ $# -ge 2 && -n "$2" ]] || fail "$1 needs a value" ;;
         *) usage >&2; fail "unknown option $1" ;;
     esac
     case "$1" in
         --engine) engine="$2" ;;
         --sign) identity="$2" ;;
+        --keychain) keychain="$2" ;;
         --version) version="$2" ;;
         --output) output="$2" ;;
     esac
@@ -69,12 +71,13 @@ iconutil --convert icns --output "$app/Contents/Resources/Cadence.icns" "$work/C
 
 # The hardened runtime stops other programs from loading code into Cadence and
 # borrowing its Accessibility permission. Inner parts must be signed first.
+signing=(--force --sign "$identity" --options runtime)
+[[ -z "$keychain" ]] || signing+=(--keychain "$keychain")
 if ! $without_engine; then
     cp "$engine" "$app/Contents/Helpers/whisper_blood"
-    codesign --force --sign "$identity" --options runtime "$app/Contents/Helpers/whisper_blood"
+    codesign "${signing[@]}" "$app/Contents/Helpers/whisper_blood"
 fi
-codesign --force --sign "$identity" --options runtime \
-    --entitlements packaging/Cadence.entitlements "$app"
+codesign "${signing[@]}" --entitlements packaging/Cadence.entitlements "$app"
 codesign --verify --strict --deep "$app"
 
 # Only ever replaces an app that this script built.
