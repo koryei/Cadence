@@ -1,0 +1,319 @@
+diff --git a/src/decoder.blood b/src/decoder.blood
+index d014c36..711e8fb 100644
+--- a/src/decoder.blood
++++ b/src/decoder.blood
+@@ -1,5 +1,9 @@
+ /// The text decoder (PLAN.md 5.8): one command buffer per step for 1 to 8 rows. Each row reads
+ /// its own slot of the cross cache (written by the encoder) and of the self cache.
++///
++/// A single row, the usual case for dictation, does not wait for the CPU between steps. The GPU
++/// chooses the token and prepares the next step itself (`advance` in ops.metal), and that step is
++/// already queued. The CPU reads each token a little later and stops at the end token.
+ namespace wb
+ 
+ pub const MAX_ROWS: u32 = 8
+@@ -8,6 +12,10 @@ pub const SELF_CAP: u32 = 256
+ priv const CROSS_CAP: u32 = 1500
+ priv const SELF_THREADS: u32 = 128
+ priv const CROSS_THREADS: u32 = 512
++/// How many steps are queued behind the one whose token the CPU waits for. One is enough while the
++/// CPU needs less time to queue a step than the GPU needs to run one. When the text ends, this many
++/// steps were queued for nothing. They run after the answer is known, so they do not delay it.
++priv const AHEAD: u32 = 1
+ 
+ /// One active row of a step: `token` at position `pos` of slot `slot`, and the allowed ranges.
+ @derive(Copy)
+@@ -45,6 +53,11 @@ pub struct Decoder {
+     priv ranges: Buf
+     priv mask: Buf
+     priv out: Buf
++    /// For `greedy_one`: what the token rules remember, and the picks of all steps of a window.
++    priv state: Buf
++    priv picks: Buf
++    /// Submitted steps that nobody has waited for, oldest first.
++    priv queued: Vec<Enc>
+     priv mm: DecMatmulPipes
+     priv attn: DecAttnPipes
+     priv ops: OpsPipes
+@@ -93,6 +106,9 @@ pub fn Decoder.open(g: Gpu, m: Model, l: Lanes, en: Encoder) -> Decoder needs {
+         ranges: g.buffer(rows * 16)?,
+         mask: mask,
+         out: g.buffer(rows * 16)?,
++        state: g.buffer(8)?,
++        picks: g.buffer(SAMPLE_LEN.to_u64() * 16)?,
++        queued: [],
+         mm: DecMatmulPipes.open(g, l)?,
+         attn: DecAttnPipes.open(g, l)?,
+         ops: OpsPipes.open(g, l)?,
+@@ -119,6 +135,16 @@ pub fn Decoder.grow(mut dc: Decoder, g: Gpu, en: Encoder) needs { GpuSys } fails
+ /// One decoding step for `rows` (1 to 8). Writes each row's K and V at its position, and
+ /// returns one pick per row in the same order. `want_no_speech` is set on a window's first step.
+ pub fn Decoder.step(dc: Decoder, g: Gpu, m: Model, rows: [Row], want_no_speech: bool) -> Vec<Pick> needs { GpuSys } fails { GpuError } {
++    dc.write_inputs(rows)?
++    let e = g.begin()?
++    dc.enc_step(e, m, rows.len().to_u32(), want_no_speech)?
++    e.submit()?
++    let _span = e.wait()?
++    read_picks(dc.out, 0, rows.len())?
++}
++
++/// Sets what the next step reads. No queued step may still use these buffers.
++priv fn Decoder.write_inputs(dc: Decoder, rows: [Row]) needs { GpuSys } fails { GpuError } {
+     let n = rows.len()
+     if n == 0 || n > MAX_ROWS.to_u64() { fail GpuError { message: "decoder step with $n rows, 1 to 8 allowed" } }
+     let tb: Vec<u8> = []
+@@ -141,11 +167,13 @@ pub fn Decoder.step(dc: Decoder, g: Gpu, m: Model, rows: [Row], want_no_speech:
+     dc.slots.write(0, sb)?
+     dc.lens.write(0, lb)?
+     dc.ranges.write(0, rb)?
+-    let b = n.to_u32()
++}
++
++/// Encodes one step for `b` rows, from the inputs to `out`.
++priv fn Decoder.enc_step(dc: Decoder, e: Enc, m: Model, b: u32, want_no_speech: bool) needs { GpuSys } fails { GpuError } {
+     let w = m.weights
+     let d = dc.cfg.d
+     let hh = dc.cfg.n_head
+-    let e = g.begin()?
+     dc.ops.enc_embed(e, z(dc.tok), z(dc.pos), w, m.embed, m.dec_pos, z(dc.a), z(dc.b), b)?
+     e.barrier()?
+     dc.ops.enc_add_ln(e, z(dc.a), z(dc.b), w, m.dec[0].self_attn.ln, z(dc.h), z(dc.y), b, d, b)?
+@@ -193,10 +221,12 @@ pub fn Decoder.step(dc: Decoder, g: Gpu, m: Model, rows: [Row], want_no_speech:
+     dc.mm.enc(e, w, m.embed, z(dc.y), z(dc.logits), b, false)?
+     e.barrier()?
+     dc.ops.enc_pick(e, z(dc.logits), z(dc.ranges), z(dc.mask), z(dc.out), N_VOCAB, b, want_no_speech)?
+-    e.submit()?
+-    let _span = e.wait()?
++}
++
++/// `n` picks from `b`, starting with pick number `first`.
++priv fn read_picks(b: Buf, first: u64, n: u64) -> Vec<Pick> needs { GpuSys } fails { GpuError } {
+     let raw: Vec<u8> = Vec.filled(n * 16, 0u8)
+-    dc.out.read(0, mut raw)?
++    b.read(first * 16, mut raw)?
+     let picks: Vec<Pick> = []
+     for i in 0u64..n {
+         picks.push(Pick {
+@@ -211,11 +241,71 @@ pub fn Decoder.step(dc: Decoder, g: Gpu, m: Model, rows: [Row], want_no_speech:
+ /// The greedy result of one window.
+ pub struct Decoded { pub tokens: Vec<u32>, pub avg_logprob: f32, pub no_speech: f32, pub hit_limit: bool }
+ 
++/// Waits until no queued step is left. Call it before anything these steps use is written by the CPU
++/// or freed. Their results are not needed, and neither are their errors: a real problem with the GPU
++/// also stops the next command buffer, whose errors count.
++pub fn Decoder.settle(mut dc: Decoder) needs { GpuSys } {
++    for e in dc.queued {
++        try { let _span = e.wait()? } catch { GpuError { .. } => {} }
++    }
++    dc.queued = []
++}
++
++/// Queues step number `step` of a window of one row. Its inputs are written by the step before it,
++/// which the GPU finishes first: both use one queue, and Metal tracks which buffers they share.
++priv fn Decoder.queue_step(mut dc: Decoder, g: Gpu, m: Model, step: u32) needs { GpuSys } fails { GpuError } {
++    let next = NextStep { token: z(dc.tok), pos: z(dc.pos), len: z(dc.lens), ranges: z(dc.ranges), state: z(dc.state), picks: z(dc.picks) }
++    let e = g.begin()?
++    dc.enc_step(e, m, 1, step == 0)?
++    e.barrier()?
++    dc.ops.enc_advance(e, z(dc.out), next, step)?
++    e.submit()?
++    dc.queued.push(e)
++}
++
++/// `greedy` for one slot, with the next step always queued. May leave steps in the queue that are no
++/// longer needed; see `settle`.
++priv fn Decoder.greedy_one(mut dc: Decoder, g: Gpu, m: Model, slot: u32, mut step_ns: Vec<u64>) -> Decoded needs { GpuSys } fails { GpuError } {
++    dc.settle()
++    dc.write_inputs([Row { slot: slot, token: SOT, pos: 0, ranges: next_ranges([]) }])?
++    let state: Vec<u8> = []
++    // As if a timestamp came before, because the first timestamp is followed by text, like a pair.
++    state.push_u32_le(TS_BEGIN)
++    state.push_u32_le(TS_BEGIN)
++    dc.state.write(0, state)?
++    let toks: Vec<u32> = []
++    let sum: f64 = 0.0
++    let no_speech: f32 = 0.0
++    let n_queued: u32 = 0
++    let t0 = std.perf.now_ns()
++    for step in 0u32..SAMPLE_LEN {
++        while n_queued < SAMPLE_LEN && n_queued <= step + AHEAD {
++            dc.queue_step(g, m, n_queued)?
++            n_queued += 1
++        }
++        let oldest = dc.queued.remove(0) catch { std.NotFound { .. } => fail GpuError { message: "no decoder step is queued" } }
++        let _span = oldest.wait()?
++        let p = read_picks(dc.picks, step.to_u64(), 1)?[0]
++        let t1 = std.perf.now_ns()
++        step_ns.push(t1 - t0)
++        t0 = t1
++        if p.token >= N_VOCAB { fail GpuError { message: "the decoder found no valid token at position $step" } }
++        if step == 0 { no_speech = p.no_speech }
++        sum += p.logprob.to_f64()
++        if p.token == EOT { break }
++        toks.push(p.token)
++    }
++    let k = toks.len()
++    Decoded { tokens: toks, avg_logprob: avg_logprob(sum, k), no_speech: no_speech, hit_limit: k == SAMPLE_LEN.to_u64() }
++}
++
+ /// Greedy decoding of every slot in `slots` together, each from the start token, until each row
+ /// samples the end token or 224 tokens. Results follow the order of `slots`. `step_ns` gets the
+ /// wall time of each step in which every row was still active.
+-pub fn Decoder.greedy(dc: Decoder, g: Gpu, m: Model, slots: [u32], mut step_ns: Vec<u64>) -> Vec<Decoded> needs { GpuSys } fails { GpuError } {
++pub fn Decoder.greedy(mut dc: Decoder, g: Gpu, m: Model, slots: [u32], mut step_ns: Vec<u64>) -> Vec<Decoded> needs { GpuSys } fails { GpuError } {
+     let n = slots.len()
++    if n == 1 { return [dc.greedy_one(g, m, slots[0], mut step_ns)?] }
++    dc.settle()
+     let toks: Vec<Vec<u32>> = []
+     let sums: Vec<f64> = []
+     let ns: Vec<f32> = []
+diff --git a/src/enc_ops.blood b/src/enc_ops.blood
+index 2ddc697..f0164fa 100644
+--- a/src/enc_ops.blood
++++ b/src/enc_ops.blood
+@@ -1,11 +1,11 @@
+-/// Encoders for the small kernels: `add_ln`, `kv_store`, `embed_tok`, and `pick` in `ops.metal`,
++/// Encoders for the small kernels: `add_ln`, `kv_store`, `embed_tok`, `pick`, and `advance` in `ops.metal`,
+ /// `mel_window` and `unfold2` in `audio.metal`.
+ namespace wb
+ 
+ priv const LN_EPS: f32 = 0.00001
+ 
+ @derive(Copy)
+-pub struct OpsPipes { priv add_ln: Pipe, priv kv_store: Pipe, priv mel_window: Pipe, priv unfold2: Pipe, priv embed: Pipe, priv pick: Pipe }
++pub struct OpsPipes { priv add_ln: Pipe, priv kv_store: Pipe, priv mel_window: Pipe, priv unfold2: Pipe, priv embed: Pipe, priv pick: Pipe, priv advance: Pipe }
+ 
+ pub fn OpsPipes.open(g: Gpu, l: Lanes) -> OpsPipes needs { GpuSys } fails { GpuError } {
+     let c = l.consts(false, false)
+@@ -16,6 +16,7 @@ pub fn OpsPipes.open(g: Gpu, l: Lanes) -> OpsPipes needs { GpuSys } fails { GpuE
+         unfold2: g.pipeline("unfold2", c)?,
+         embed: g.pipeline("embed_tok", c)?,
+         pick: g.pipeline("pick", c)?,
++        advance: g.pipeline("advance", c)?,
+     }
+ }
+ 
+@@ -87,3 +88,21 @@ pub fn OpsPipes.enc_pick(p: OpsPipes, e: Enc, logits: At, ranges: At, mask: At,
+     e.params(4, [n_vocab, n_rows, if want_no_speech { 1u32 } else { 0u32 }, NO_SPEECH])?
+     e.dispatch([n_rows, 1u32, 1u32], [1024u32, 1u32, 1u32])?
+ }
++
++/// The buffers that `advance` writes: the inputs of the next step, and every pick of the window.
++@derive(Copy)
++pub struct NextStep { pub token: At, pub pos: At, pub len: At, pub ranges: At, pub state: At, pub picks: At }
++
++/// Copies the pick of step `step` to `n.picks` and prepares the next step in the other buffers.
++pub fn OpsPipes.enc_advance(p: OpsPipes, e: Enc, picked: At, n: NextStep, step: u32) needs { GpuSys } fails { GpuError } {
++    e.pipe(p.advance)?
++    e.buf(0, picked.buf, picked.off)?
++    e.buf(1, n.picks.buf, n.picks.off)?
++    e.buf(2, n.token.buf, n.token.off)?
++    e.buf(3, n.pos.buf, n.pos.off)?
++    e.buf(4, n.len.buf, n.len.off)?
++    e.buf(5, n.ranges.buf, n.ranges.off)?
++    e.buf(6, n.state.buf, n.state.off)?
++    e.params(7, [step, EOT, TS_BEGIN, N_VOCAB])?
++    e.dispatch([1u32, 1u32, 1u32], [1u32, 1u32, 1u32])?
++}
+diff --git a/src/kernels/common.metal b/src/kernels/common.metal
+index b823d51..7ecd05d 100644
+--- a/src/kernels/common.metal
++++ b/src/kernels/common.metal
+@@ -13,6 +13,8 @@ struct DecAttnParams { uint n_heads, cap, slot_stride, n_rows; };
+ struct EmbedParams   { uint n_embd, n_rows; };
+ struct PickParams    { uint n_vocab, n_rows, want_no_speech, no_speech_id; };
+ struct PickOut       { uint token; float logprob, no_speech, pad; };
++struct RuleState     { uint last, ts_lo; };
++struct AdvanceParams { uint step, eot, ts_begin, n_vocab; };
+ struct MelParams     { uint first_frame, n_frames, n_samples, stride; };
+ struct WindowParams  { uint first_frame, n_frames, n_mels, stride; float floor_log; };
+ struct UnfoldParams  { uint n_rows_in, n_rows_out, n_ch, step; };
+diff --git a/src/kernels/ops.metal b/src/kernels/ops.metal
+index 4593e52..d41d3e6 100644
+--- a/src/kernels/ops.metal
++++ b/src/kernels/ops.metal
+@@ -169,3 +169,29 @@ kernel void pick(device const float *logits [[buffer(0)]], device const uint4 *r
+     out[row] = o;
+   }
+ }
++
++// Turns the token that `pick` chose for a single row into the inputs of the next step, so that the
++// GPU can go on without waiting for the CPU. The allowed ranges are those of `next_ranges` in
++// token_rules.blood; change both together. `state` remembers what the rules need: the last sampled
++// token and the lowest timestamp that may follow text. The result is also kept in picks[step],
++// where the CPU reads it while later steps already run. One thread.
++kernel void advance(device const PickOut &picked [[buffer(0)]], device PickOut *picks [[buffer(1)]],
++                    device uint &token [[buffer(2)]], device uint &pos [[buffer(3)]],
++                    device uint &len [[buffer(4)]], device uint4 &ranges [[buffer(5)]],
++                    device RuleState &state [[buffer(6)]], constant AdvanceParams &p [[buffer(7)]]) {
++  picks[p.step] = picked;
++  const uint t = picked.token;
++  if (t < p.ts_begin) {                      // after text: text, or a later timestamp
++    ranges = uint4(0, p.ts_begin, state.ts_lo, p.n_vocab);
++  } else if (state.last >= p.ts_begin) {     // after a pair, or the first timestamp: only text
++    ranges = uint4(0, p.ts_begin, 0, 0);
++    state.ts_lo = t + 1;
++  } else {                                   // after a timestamp that closes text: its pair, or the end
++    ranges = uint4(p.eot, p.ts_begin, t, p.n_vocab);
++    state.ts_lo = t + 1;
++  }
++  state.last = t;
++  token = min(t, p.n_vocab - 1);             // without any valid score there is no token; the CPU reports it
++  pos += 1;
++  len += 1;
++}
+diff --git a/src/lanes.blood b/src/lanes.blood
+index bfa0d9e..651f0fc 100644
+--- a/src/lanes.blood
++++ b/src/lanes.blood
+@@ -98,7 +98,7 @@ pub fn apply_window(mut lane: Lane, size: u32, tokens: [u32], avg: f32, no_speec
+ }
+ 
+ /// Runs every lane to its end. Slot i holds lane i, so the encoder needs `cuts.len() - 1` slots.
+-pub fn run_lanes(g: Gpu, m: Model, mel: Mel, en: Encoder, dc: Decoder, cuts: [u32]) -> Transcript needs { GpuSys } fails { GpuError } {
++pub fn run_lanes(g: Gpu, m: Model, mel: Mel, en: Encoder, mut dc: Decoder, cuts: [u32]) -> Transcript needs { GpuSys } fails { GpuError } {
+     let lanes: Vec<Lane> = []
+     for i in 0u64..(cuts.len() - 1) {
+         lanes.push(Lane { id: i.to_u32(), seek: cuts[i], end: cuts[i + 1], segments: [] })
+diff --git a/src/main.blood b/src/main.blood
+index ac17d0c..3f09d90 100644
+--- a/src/main.blood
++++ b/src/main.blood
+@@ -54,7 +54,7 @@ priv fn transcribe(args: [str]) needs { GpuSys, std.sys.Stdio } fails { GpuError
+     let cuts = plan_cuts(mel.energy, max_lanes)
+     let en = Encoder.open(g, m, l, (cuts.len() - 1).to_u32())?
+     let dc = Decoder.open(g, m, l, en)?
+-    let tr = run_lanes(g, m, mel, en, dc, cuts)?
++    let tr = run_lanes(g, m, mel, en, mut dc, cuts)?
+     let t3 = std.perf.now_ns()
+     let rt = RunTimes { load_ns: t1 - t0, mel_ns: t2 - t1, encode_ns: tr.times.encode_ns, decode_ns: tr.times.decode_ns, total_ns: t3 - t0 }
+     for win in tr.windows {
+@@ -68,6 +68,7 @@ priv fn transcribe(args: [str]) needs { GpuSys, std.sys.Stdio } fails { GpuError
+         _ => out_bytes(text_out(m.vocab, tr))?
+     }
+     if stats { std.sys.Stdio.eprintln(stats_text(tr, rt)) }
++    dc.settle()
+ }
+ 
+ /// Names the file in an error that does not name it already.
+diff --git a/src/session.blood b/src/session.blood
+index 99bd578..dcdca28 100644
+--- a/src/session.blood
++++ b/src/session.blood
+@@ -94,7 +94,7 @@ priv fn Session.run(mut s: Session, req: Request) -> str needs { GpuSys } fails
+     let cuts = plan_cuts(mel.energy, SESSION_LANES)
+     s.en.grow(s.g, (cuts.len() - 1).to_u32())?
+     s.dc.grow(s.g, s.en)?
+-    let tr = run_lanes(s.g, s.m, mel, s.en, s.dc, cuts)?
++    let tr = run_lanes(s.g, s.m, mel, s.en, mut s.dc, cuts)?
+     let t3 = std.perf.now_ns()
+     let rt = RunTimes { load_ns: t1 - t0, mel_ns: t2 - t1, encode_ns: tr.times.encode_ns, decode_ns: tr.times.decode_ns, total_ns: t3 - t0 }
+     result_line(req.id, text_out(s.m.vocab, tr), tr.windows, rt)
+@@ -118,5 +118,7 @@ pub fn session(path: str) needs { GpuSys, std.sys.Stdio } fails { GpuError } {
+         }
+         let .Some(line) = next else { return }
+         out(s.answer(std.text.from_utf8_lossy(line)))?
++        // After the answer, so that nobody waits for it. The next request may free or write buffers.
++        s.dc.settle()
+     }
+ }

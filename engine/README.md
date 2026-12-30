@@ -37,6 +37,40 @@ Details the plan does not cover:
 The existing commands give the same output as before, apart from the help text, which
 now lists `session`. The engine still has no ability to use the network.
 
+**`patches/0002-queue-next-step.patch`** stops the CPU from waiting between the decoder
+steps of a window.
+
+The decoder writes one token at a time, about 2 ms each. Until now every token was a
+round trip: the CPU wrote the step's inputs and handed over the work, the GPU ran it, and
+the CPU waited for the answer. The diagnostics build measures that waiting from handing
+over to the CPU waking again, and on the M5 it is about a sixth of the step.
+
+Now the GPU prepares the next step itself. A small new kernel, `advance` in `ops.metal`,
+takes the token the GPU just chose, works out what may follow it, and writes the next
+step's inputs. The step is already queued when the CPU comes to read the token, so the
+GPU runs steps back to back. The rules `advance` keeps are those of `next_ranges` in
+`token_rules.blood`; change both together, and the test below notices when they drift.
+
+With one step queued ahead, a step costs the GPU's work rather than the GPU's work plus a
+wait, so a window takes about a sixth less time to decode. It is not free: the CPU must
+still prepare each step faster than the GPU runs it, which the queue hides but does not
+remove.
+
+Details worth knowing:
+
+- **The text cannot change.** The kernels, their order and the numbers they compute are
+  the same. The only difference is who writes the next step's inputs: the CPU before, the
+  GPU now.
+- **A window ends with one step too many.** The next step is queued before the current
+  one is read, so at the end token a step has already been handed over. It costs about
+  2 ms of GPU time after the answer is written, and is part of no timing the engine
+  reports.
+- **A window with several sections is unchanged.** The queue is used when a window has
+  one row, which is every window of a recording under 60 seconds. Sections still take the
+  old path, one step for all of them at once.
+- **`decode_ms`** still ends when the answer is known, so the extra step above is not in
+  it.
+
 ## Build it
 
 You need git, a Mac with Apple silicon, Apple's Xcode or its command line tools, and
