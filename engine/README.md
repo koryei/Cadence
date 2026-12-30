@@ -67,6 +67,23 @@ recordings of speech (WAV, 16-bit, mono, 16 kHz):
 python3 engine/test_session.py build/engine/whisper_blood MODEL.bin FIRST.wav SECOND.wav
 ```
 
-**This has not run on a Mac yet.** So far the session code has only run on Linux with
-a stand-in for the GPU. That checks the messages, the order of answers and the release
-of memory. It says nothing about speed, real transcription or real GPU memory.
+## Results on a real Mac
+
+Measured on 2026-12-30 on an M5 MacBook Air with 16 GB and macOS 27.4, on mains
+power. The time runs from a pretend key release, after the engine has waited as long
+as the clip lasts, until the text comes back. Recording, cleanup and insertion are
+not included.
+
+| Model | Original engine, typical / 95% within | With `session` | Runs |
+|---|---|---|---|
+| `base.en` | 217 / 267 ms | **149 / 210 ms** | 72 |
+| `small.en` | 468 / 590 ms | **381 / 508 ms** | 24 |
+
+- **Same text:** all 24 test clips gave identical text and tokens with both models.
+- **Ready in time:** the engine was ready 116 ms after starting with `base.en`. The
+  shortest clip lasts 3 seconds.
+- **Memory:** 298 MB at most with `base.en`, and 348 MB with 100-second recordings.
+- **Checks:** all 8 session tests passed with each model, as did the engine's own 23
+  unit tests and 9 no-network checks.
+
+First use after installing and other Macs have not been measured with `session`.
