@@ -1,5 +1,6 @@
 import AppKit
 import CadenceCore
+import Carbon.HIToolbox
 import Testing
 
 @testable import CadenceMac
@@ -66,8 +67,10 @@ struct DesktopTests {
         let app = try open("com.apple.Safari", [folder.file("page.html").path])
         defer { app.forceTerminate() }
         pause(3)
+        noteFocus()
         let result = await insert("secret", with: CursorInserter())
         pause(1)
+        note("title: \(windowTitle(of: app) ?? "none")")
         #expect(result == .notInserted(.rejectedByApp))
         #expect(windowTitle(of: app)?.contains("got") != true)
     }
@@ -110,11 +113,13 @@ struct DesktopTests {
             event.post(tap: .cghidEventTap)
             handleEvents(for: 0.3)
         }
+        noteFocus()
         let escape: CGKeyCode = 53
         try press(escape, isDown: true, flags: nil)
         try press(escape, isDown: false, flags: nil)
         try press(61, isDown: true, flags: 0x8_0040)
         monitor.watchesTyping = true
+        handleEvents(for: 0.3)
         try press(escape, isDown: true, flags: nil)
         try press(escape, isDown: false, flags: nil)
         try press(61, isDown: false, flags: 0)
@@ -182,7 +187,27 @@ struct DesktopTests {
     private struct Unavailable: Error { let reason: String }
 
     /// Lets macOS deliver news such as which app is in front.
-    private func pause(_ seconds: Double) { RunLoop.main.run(until: Date() + seconds) }
+    private func pause(_ seconds: Double) {
+        let end = Date() + seconds
+        // Returns early when there is nothing to wait for, so ask repeatedly.
+        while Date() < end {
+            RunLoop.main.run(until: min(end, Date() + 0.05))
+            usleep(5_000)
+        }
+    }
+
+    /// What Cadence can see of the place that has the keyboard.
+    private func noteFocus() {
+        let front = NSWorkspace.shared.frontmostApplication
+        note("""
+            in front: \(front?.bundleIdentifier ?? "nothing"), \
+            secure input: \(IsSecureEventInputEnabled()), \
+            may listen to keys: \(CGPreflightListenEventAccess())
+            """)
+        if let front, case .found(let element) = FocusedElement.find(in: front.processIdentifier) {
+            note("focus: \(element.describe())")
+        }
+    }
 
     private func putOnClipboard(_ text: String) {
         NSPasteboard.general.clearContents()
