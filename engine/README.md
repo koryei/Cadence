@@ -38,6 +38,9 @@ Details the plan does not cover:
 copied. Before, it stayed open, and a second set of weights stayed in memory with it. macOS
 does not charge those pages to the engine and may drop them, so the footprint does not change.
 
+**`patches/0003-fit-caches.patch`** makes the caches for long recordings shrink again. They used
+to keep the size of the longest recording of the session.
+
 The existing commands give the same output as before, apart from the help text, which
 now lists `session`. The engine still has no ability to use the network.
 
