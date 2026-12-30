@@ -9,6 +9,18 @@
 /// from writing the symbols they need (`SUPPRESS` in its `token_rules.blood`).
 /// A different engine may write them, so check again if it is ever replaced.
 public enum TranscriptCleaner {
+    /// Cleans a transcript, then applies the person's own spellings and snippets.
+    ///
+    /// The order matters. Cleaning first means its rules cannot alter a chosen
+    /// spelling or a snippet's text, and "Um, my address" still counts as the
+    /// trigger alone. Snippets come last, so nothing changes what they insert.
+    public static func clean(
+        _ transcript: String, dictionary: PersonalDictionary, snippets: SnippetCollection
+    ) -> String {
+        snippets.expand(in: dictionary.apply(to: clean(transcript)))
+    }
+
+    /// Applies the fixed rules only.
     public static func clean(_ transcript: String) -> String {
         let words = repairPunctuation(in: splitIntoWords(transcript))
         var cleaned = removeHesitations(from: words)
