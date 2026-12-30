@@ -53,10 +53,10 @@ struct AppIdentity: Sendable, Equatable {
         else { throw .wrongSignature }
         // The strictest check there is, including the speech engine inside the app.
         // It never asks a server about the certificate.
-        let flags = SecCSFlags(
+        let everything = SecCSFlags(
             rawValue: kSecCSStrictValidate | kSecCSCheckNestedCode | kSecCSCheckAllArchitectures
-                | kSecCSRestrictSymlinks | kSecCSNoNetworkAccess)
-        guard SecStaticCodeCheckValidity(app, flags, rule) == errSecSuccess else {
+                | kSecCSRestrictSymlinks)
+        guard SecStaticCodeCheckValidity(app, [everything, .noNetworkAccess], rule) == errSecSuccess else {
             throw .wrongSignature
         }
         let details = Self.details(of: app)
