@@ -3,6 +3,11 @@
 /// The rules may remove hesitations, punctuate and format. Whisper already
 /// punctuates well, so when a rule is unsure it leaves the text as it is.
 /// Cleaning text twice gives the same result as cleaning it once.
+///
+/// There is deliberately no rule for Whisper's sound labels, such as
+/// "[BLANK_AUDIO]", "(silence)" or "♪". The engine fixed in PLAN.md is barred
+/// from writing the symbols they need (`SUPPRESS` in its `token_rules.blood`).
+/// A different engine may write them, so check again if it is ever replaced.
 public enum TranscriptCleaner {
     public static func clean(_ transcript: String) -> String {
         let words = repairPunctuation(in: splitIntoWords(transcript))
@@ -102,7 +107,9 @@ public enum TranscriptCleaner {
                     hesitation, at: index, in: words, after: kept, startsLine: word.startsLine)
             {
                 if !word.startsLine, !kept.isEmpty {
-                    kept[kept.count - 1].absorb(hesitation.mark)
+                    kept[kept.count - 1].absorb(
+                        hesitation.mark,
+                        before: index + 1 < words.count ? words[index + 1] : nil)
                 }
                 justRemoved = true
                 capitaliseNext = capitaliseNext || hesitation.isCapitalised

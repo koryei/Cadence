@@ -17,11 +17,32 @@ enum Vocabulary {
         "my", "your", "our", "their", "and", "but", "or", "if", "because",
     ]
 
+    /// Words that lead straight into what follows, unless a new clause starts:
+    /// "They were, um, good", but "Where they were, um, we saw nothing".
+    static let rarelyBeforeComma: Set<String> = [
+        "is", "are", "was", "were", "to", "of", "for", "with", "from", "at",
+    ]
+
+    /// These often finish a phrase of their own, as in "Hold on, um, let me
+    /// check" and "Come in, um, sit down", so they need more evidence.
+    static let sometimesBeforeComma: Set<String> = ["in", "on"]
+
+    /// Words that show "in" or "on" has not finished: "in, um, the garden".
+    static let determiners: Set<String> = [
+        "a", "an", "the", "my", "your", "his", "her", "our", "their",
+    ]
+
+    /// Words that begin a new clause, so a comma before them may be intended.
+    static let clauseOpenings: Set<String> = [
+        "i", "we", "he", "she", "they", "it's", "that's", "there's",
+    ]
+
     /// A sentence ending in one of these was probably cut off.
-    static let unfinishedEndings: Set<String> = neverBeforeComma.union([
-        "to", "of", "for", "with", "from", "at", "in", "on", "by", "as", "than",
-        "that", "so", "is", "are", "was", "were",
-    ])
+    static let unfinishedEndings: Set<String> =
+        neverBeforeComma
+        .union(rarelyBeforeComma)
+        .union(sometimesBeforeComma)
+        .union(["by", "as", "than", "that", "so"])
 
     static let questionEndings: Set<String> = ["right", "huh", "okay", "ok", "yeah", "eh"]
 
