@@ -35,7 +35,7 @@ struct PasteboardSwap {
 
     /// What to give back later. Reading can be slow, because the app that copied
     /// something may only now have to produce it.
-    func original(on pasteboard: some PasteboardAccess) -> PasteboardContents {
+    func original(on pasteboard: any PasteboardAccess) -> PasteboardContents {
         // Two dictations in quick succession: the clipboard still holds our own
         // text, and the user's contents are the ones we already have.
         if let loan, loan.changeCount == pasteboard.changeCount { return loan.original }
@@ -44,7 +44,7 @@ struct PasteboardSwap {
 
     /// Puts the text on the clipboard. Returns a number for `giveBack`.
     mutating func place(
-        _ text: String, keeping original: PasteboardContents, on pasteboard: some PasteboardAccess
+        _ text: String, keeping original: PasteboardContents, on pasteboard: any PasteboardAccess
     ) -> Int {
         pasteboard.writePrivately(text)
         lastID += 1
@@ -55,7 +55,7 @@ struct PasteboardSwap {
     /// Restores the old contents, unless something newer is on the clipboard. A
     /// number from an earlier paste does nothing, because the current paste has
     /// not been read by the other app yet.
-    mutating func giveBack(_ id: Int, on pasteboard: some PasteboardAccess) {
+    mutating func giveBack(_ id: Int, on pasteboard: any PasteboardAccess) {
         guard let loan, loan.id == id else { return }
         self.loan = nil
         guard pasteboard.changeCount == loan.changeCount else { return }
