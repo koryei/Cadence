@@ -14,6 +14,9 @@ private func makeDictionary() throws -> PersonalDictionary {
         DictionaryEntry(written: "New York"),
         DictionaryEntry(written: "NYT", heardAs: ["new york times"]),
         DictionaryEntry(written: "D-"),
+        DictionaryEntry(written: "US"),
+        DictionaryEntry(written: "API"),
+        DictionaryEntry(written: "IT", heardAs: ["eye tea"]),
     ])
 }
 
@@ -37,6 +40,8 @@ private let dictionaryExamples = [
     // The name's own mark is not doubled.
     Example("I use yahoo! Do you use yahoo?", "I use Yahoo! Do you use Yahoo!?"),
     Example("In new york I read the new york times.", "In New York I read the NYT."),
+    // An acronym must not take over the everyday word it looks like.
+    Example("Tell us about the US api. It is an eye tea job.", "Tell us about the US API. It is an IT job."),
     // Parts of words, separate phrases, addresses and similar terms.
     Example(unchanged: "We don't score. An eye. See C, d or example.net."),
     Example(unchanged: "Mail sam@koryei.com or open notes/koryei.txt today."),

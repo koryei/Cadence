@@ -60,6 +60,15 @@ enum Vocabulary {
         "haven't", "hasn't", "hadn't", "can't", "couldn't", "won't", "wouldn't", "shouldn't",
     ]
 
+    /// Everyday words that are also written in capitals as acronyms, such as US,
+    /// IT and WHO.
+    static let wordsSharedWithAcronyms: Set<String> = [
+        "act", "add", "aid", "aids", "all", "am", "an", "arm", "as", "at", "be", "can",
+        "do", "for", "go", "he", "hip", "if", "in", "is", "it", "led", "mad", "may",
+        "me", "my", "no", "of", "on", "or", "pan", "pin", "ram", "rest", "rip", "sad",
+        "so", "soap", "to", "up", "us", "we", "who",
+    ]
+
     /// Abbreviations whose full stop does not end a sentence. Dotted ones such
     /// as "e.g." need no entry: their inner stop already marks them as uncertain.
     static let abbreviations: Set<String> = [
