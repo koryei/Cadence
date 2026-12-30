@@ -32,7 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
                 \(error.localizedDescription)
                 """
-            NSApp.activate()
+            NSApp.activate(ignoringOtherApps: true)
             alert.runModal()
             NSApp.terminate(nil)
         }

@@ -26,10 +26,10 @@ final class AppWindow: NSObject, NSWindowDelegate {
     func show() {
         let window = window ?? make()
         self.window = window
-        NSApp.activate()
+        // The newer `activate()` only asks, and macOS turns down apps without a
+        // Dock icon: the window would appear without the keyboard.
+        NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
-        // Cadence has no Dock icon, so macOS may be reluctant to bring it forward.
-        window.orderFrontRegardless()
     }
 
     func close() { window?.close() }
