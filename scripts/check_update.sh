@@ -33,7 +33,6 @@ clean_up() {
     pkill -x Cadence || true
     [[ -z "$server" ]] || sudo kill "$server" 2>/dev/null || true
     if [[ -e "$work/hosts" ]]; then sudo cp "$work/hosts" /etc/hosts; fi
-    if [[ -e "$work/site.pem" ]]; then sudo security remove-trusted-cert -d "$work/site.pem" || true; fi
     security delete-keychain "$keychain" 2>/dev/null || true
     rm -rf "$work" "$data"
 }
@@ -119,6 +118,8 @@ basicConstraints = critical, CA:true
 TEXT
 /usr/bin/openssl req -x509 -newkey rsa:2048 -sha256 -nodes -days 2 -config "$work/site.cnf" \
     -keyout "$work/site.key" -out "$work/site.pem" 2>/dev/null
+# Stays trusted, because macOS asks for a password on screen to undo this. The build
+# server is thrown away afterwards, and clean_up deletes the only copy of the key.
 sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain "$work/site.pem"
 
 # Redirects like a site that has moved, and notes every request with its headers.
