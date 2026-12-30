@@ -23,7 +23,10 @@ struct Screenshots {
             for step in 0..<PillModel.barCount {
                 model.add(level: abs(sin(Float(step) * 0.9)) * (0.3 + 0.6 * abs(sin(Float(step) * 0.23))))
             }
-            try draw(PillView(model: model), "pill-1-listening", scheme)
+            // Build servers have Reduce Motion and Reduce Transparency switched on.
+            let full = PillContent(model: model, reduceMotion: false, isOpaque: false)
+            try draw(full, "pill-1-listening", scheme)
+            try draw(PillView(model: model), "pill-1-listening-reduced", scheme)
             model.isHandsFree = true
             try draw(PillView(model: model), "pill-2-hands-free", scheme)
             model.phase = .processing

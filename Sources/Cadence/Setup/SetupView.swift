@@ -86,7 +86,6 @@ private struct SetupPage<Controls: View>: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            Spacer(minLength: 0)
             if let symbol {
                 Image(systemName: symbol)
                     .font(.system(size: 44, weight: .regular))
@@ -106,7 +105,8 @@ private struct SetupPage<Controls: View>: View {
             Spacer(minLength: 0)
         }
         .multilineTextAlignment(.center)
-        .fixedSize(horizontal: false, vertical: false)
+        // Measured from the top, so that titles stay in place between pages.
+        .padding(.top, symbol == nil ? 40 : 72)
     }
 }
 
