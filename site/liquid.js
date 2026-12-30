@@ -41,7 +41,11 @@ void main() {
   p += ripple * .16 * vec2(sin(away * 9. - time * 7.), cos(away * 8. - time * 6.));
 
   vec2 q = p + .42 * vec2(wave(p * .8 + 3.1, time), wave(p.yx * .7 + 7.7, time * .8));
-  float folds = p.y * .55 + .34 * wave(q * .72, time * .6) + ripple * .22;
+  // The page is wide, so its folds lean and bend more. Level ones would look like stripes.
+  float folds = poster > .5
+    ? p.y * .55 + .34 * wave(q * .72, time * .6)
+    : p.y * .34 + p.x * .26 + .44 * wave(q * .8, time * .6);
+  folds += ripple * .22;
   float t = fract(folds * .92 + time * .012);
 
   // Some folds are sharp and some lie out of focus.
@@ -64,7 +68,8 @@ void main() {
       near += exp(-length(outside) / reach * 2.5);
     }
     float gap = -log(max(near, 1e-6)) / 2.5;
-    light = (.55 + .45 * light) * smoothstep(0., 1., gap + .1 * (sin(at.y / unit * 7. + time * .4) - 1.));
+    light = (.55 + .45 * light) * smoothstep(0., 1., gap
+      + .16 * (sin(at.y / unit * 7. + time * .4) * sin(at.x / unit * 5. - time * .3) - 1.));
   }
   c = mix(ink, c, light);
 

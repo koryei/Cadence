@@ -186,7 +186,8 @@ footer {
 }
 footer p { max-width: 84em; color: var(--text-quiet); font-size: 0.75rem; text-wrap: pretty; }
 footer a { text-decoration-color: var(--line); text-underline-offset: 0.2em; }
-#motion { position: absolute; right: 12px; bottom: 8px; }
+/* On its own black disc, because the liquid moves underneath. */
+#motion { position: absolute; right: 16px; bottom: 12px; border: 1px solid var(--line); border-radius: 50%; background: var(--ink); }
 
 /* Short windows, such as a small laptop with toolbars open. */
 @media (max-height: 700px) and (min-width: 701px) {
@@ -210,7 +211,7 @@ footer a { text-decoration-color: var(--line); text-underline-offset: 0.2em; }
   .pill i { width: 3px; height: 30px; }
   .pill { gap: 3px; }
   footer { flex-direction: column; padding-inline: 20px; }
-  #motion { position: static; }
+  #motion { position: static; margin-top: 12px; }
 }
 
 /* Arrival: the headline first, then what to do. */

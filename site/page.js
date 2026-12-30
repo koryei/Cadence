@@ -27,6 +27,7 @@ const bars = Array.from({ length: 19 }, () => pill.appendChild(document.createEl
 const style = getComputedStyle(document.documentElement);
 const cream = style.getPropertyValue("--cream").trim();
 const ink = style.getPropertyValue("--ink").trim();
+const edge = "#6b655f"; // Cream at about 40% on ink, without see-through overlaps.
 
 let view = { width: 0, height: 0, x: 0, y: 0, pillWidth: 0, font: 24, swing: 0, calm: [] };
 let speech = { spoken: null, written: null };
@@ -39,6 +40,22 @@ function setLetters(text) {
     width: pen.measureText(letter).width,
   }));
   return { letters, length: pen.measureText(text).width };
+}
+
+/// The areas the liquid stays out of, so that text is readable: left, top, right, bottom.
+function keepClear(page) {
+  const box = (selector) => find(selector).getBoundingClientRect();
+  if (page.width <= 860) {
+    // Text fills a narrow page, and boxes around it would show. Whole bands do not.
+    return [
+      [-1e4, -1e4, 1e4, box(".actions").bottom - page.top + 4],
+      [-1e4, box("footer p").top - page.top - 4, 1e4, 1e4],
+    ];
+  }
+  return ["header", "h1", ".actions", "footer p"].map((selector) => {
+    const text = box(selector);
+    return [text.left - 8, text.top - page.top - 4, text.right + 8, text.bottom - page.top + 4];
+  });
 }
 
 function measure() {
@@ -54,10 +71,7 @@ function measure() {
     pillWidth: box.width,
     font,
     swing: Math.min(110, page.width * 0.09, find(".stream").clientHeight * 0.42),
-    calm: ["header", "h1", ".actions", "footer p"].map((selector) => {
-      const text = find(selector).getBoundingClientRect();
-      return [text.left - 8, text.top - page.top - 4, text.right + 8, text.bottom - page.top + 4];
-    }),
+    calm: keepClear(page),
   };
   ribbon.width = Math.round(view.width * density);
   ribbon.height = Math.round(view.height * density);
@@ -75,27 +89,59 @@ function heightAt(x, time) {
     + swing * 0.35 * Math.sin(away * 17 - time * 0.8);
 }
 
-function drawBand(from, to, time, color, alpha) {
+/// Follows the ribbon outwards from the pill and notes how far along it each step is.
+/// `side` is -1 for the left and 1 for the right.
+function followRibbon(side, time) {
+  const stepWidth = 6;
+  const end = side < 0 ? view.x : view.width - view.x;
+  const lengths = [0];
+  let last = heightAt(view.x, time);
+  for (let away = stepWidth; away <= end + 60; away += stepWidth) {
+    const next = heightAt(view.x + side * away, time);
+    lengths.push(lengths.at(-1) + Math.hypot(stepWidth, next - last));
+    last = next;
+  }
+  return {
+    length: lengths.at(-1),
+    /// Where on the page a letter goes that is `along` pixels from the pill.
+    place(along) {
+      let low = 0;
+      let high = lengths.length - 1;
+      while (high - low > 1) {
+        const middle = (low + high) >> 1;
+        if (lengths[middle] <= along) low = middle;
+        else high = middle;
+      }
+      const part = (along - lengths[low]) / (lengths[high] - lengths[low]);
+      return view.x + side * (low + part) * stepWidth;
+    },
+  };
+}
+
+function drawBand(from, to, time, color, alpha, width = view.font * 1.75) {
   pen.beginPath();
   for (let x = from; x <= to + 8; x += 8) pen.lineTo(x, heightAt(x, time));
   pen.globalAlpha = alpha;
   pen.strokeStyle = color;
-  pen.lineWidth = view.font * 1.75;
+  pen.lineWidth = width;
   pen.stroke();
 }
 
-/// Lays the letters along the ribbon. `shift` is how far the text has travelled.
-function drawLetters({ letters, length }, from, to, shift, time, color, loose) {
+/// Lays the letters along one side of the ribbon. `shift` is how far the text has
+/// travelled. Distances are measured along the curve, so letters keep their spacing.
+function drawLetters({ letters, length }, side, shift, time, color, loose) {
+  const curve = followRibbon(side, time);
+  const [from, to] = side < 0 ? [-curve.length, 0] : [0, curve.length];
+  pen.globalAlpha = 1;
   pen.fillStyle = color;
-  const first = Math.floor((from - view.x + shift) / length) * length - shift + view.x;
-  for (let start = first; start < to; start += length) {
+  for (let start = Math.floor((from + shift) / length) * length - shift; start < to; start += length) {
     letters.forEach(({ letter, at, width }, index) => {
-      const x = start + at + width / 2;
-      if (x < from - width || x > to + width || letter === " ") return;
+      const along = start + at + width / 2;
+      if (along < from || along > to || letter === " ") return;
+      const x = curve.place(Math.abs(along));
       const slope = (heightAt(x + 4, time) - heightAt(x - 4, time)) / 8;
       // Unedited speech is a little unsteady; finished text is not.
       const wobble = loose ? Math.sin(index * 2.4 + time * 2.2) : 0;
-      pen.globalAlpha = 1;
       pen.save();
       pen.translate(x, heightAt(x, time) + wobble * view.font * 0.12);
       pen.rotate(Math.atan(slope) + wobble * 0.09);
@@ -111,10 +157,13 @@ function drawRibbon(time) {
   // right. Both take the same time to go round, so they stay in step at the pill.
   const part = -time / loopSeconds;
   const { spoken: before, written: after } = speech;
-  drawBand(-8, view.x, time, ink, 0.82);
-  drawLetters(before, 0, view.x, part * before.length, time, cream, true);
-  drawBand(view.x, view.width, time, cream, 1);
-  drawLetters(after, view.x, view.width, part * after.length, time, ink, false);
+  const width = view.font * 1.75;
+  // A thin edge, so that the black ribbon also shows on black.
+  drawBand(-8, view.x, time, edge, 1, width + 2.5);
+  drawBand(-8, view.x, time, ink, 1, width);
+  drawLetters(before, -1, part * before.length, time, cream, true);
+  drawBand(view.x, view.width, time, cream, 1, width);
+  drawLetters(after, 1, part * after.length, time, ink, false);
 }
 
 // ------------------------------------------------------------------- The voice
@@ -159,7 +208,7 @@ addEventListener("pointermove", (event) => {
   pointer.targetY = event.clientY + scrollY;
 }, { passive: true });
 
-let flow = 58; // A moment with colour on both sides, also used for the still.
+let flow = 80; // A moment with colour on both sides, also used for the still.
 let ribbonTime = 7;
 let isPaused = calmMotion.matches;
 let frame = 0;
