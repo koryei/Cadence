@@ -14,6 +14,8 @@ public struct Settings: Codable, Sendable, Equatable {
     public var isCasualInChat = false
     /// Starts casual messages with a small letter.
     public var startsCasualLowercase = false
+    /// "Start over" and "scratch that" clear what was dictated before them.
+    public var clearsByVoice = false
     /// The person's own choices, which outrank what we know about an app.
     public var styleChoices: [StyleChoice] = []
 
@@ -31,6 +33,7 @@ public struct Settings: Codable, Sendable, Equatable {
         isCasualInChat = (try? values.decode(Bool.self, forKey: .isCasualInChat)) ?? false
         startsCasualLowercase =
             (try? values.decode(Bool.self, forKey: .startsCasualLowercase)) ?? false
+        clearsByVoice = (try? values.decode(Bool.self, forKey: .clearsByVoice)) ?? false
         styleChoices = (try? values.decode([StyleChoice].self, forKey: .styleChoices)) ?? []
     }
 }

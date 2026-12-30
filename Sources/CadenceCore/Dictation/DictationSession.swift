@@ -30,6 +30,9 @@ public actor DictationSession {
         /// tidying for that dictation alone. It must return at once. Without it,
         /// and for retries from history, `cleanUp` is used.
         public var beginCleanUp: (@Sendable () -> @Sendable (String) -> String)?
+        /// Splits a finished transcript where the person said to start over. Nil if
+        /// they did not. What is discarded stays in history, with its recording.
+        public var startOver: (@Sendable (String) -> (discarded: String, kept: String)?)?
         public var draftPolicy = DraftPolicy()
 
         public init(
@@ -138,7 +141,9 @@ public actor DictationSession {
             // Never replace text from an earlier attempt with nothing.
             if entry.text == nil { entry.outcome = .noWords }
         } else {
+            // Everything that was said, so nothing is discarded any more.
             fill(&entry, with: transcript)
+            entry.discardedText = nil
             entry.outcome = .saved
         }
         try await use.history.update(entry)
@@ -323,7 +328,11 @@ public actor DictationSession {
     private func deliver(_ transcript: Transcript, of dictation: Dictation) async -> DictationState {
         var entry = dictation.entry(.saved)
         let cleaning = use.clock.now
-        fill(&entry, with: transcript, cleanUp: dictation.cleanUp)
+        let split = dictation.ending == nil ? use.startOver?(transcript.text) : nil
+        fill(&entry, with: transcript, keeping: split?.kept, cleanUp: dictation.cleanUp)
+        entry.discardedText = split?.discarded
+        // "Never mind, scratch that": everything was taken back.
+        let isAllDiscarded = split?.kept.isBlank == true
         entry.timings.cleanUp = secondsSince(cleaning)
 
         let saving = use.clock.now
@@ -337,8 +346,8 @@ public actor DictationSession {
         entry.timings.save = secondsSince(saving)
 
         let result: DictationState
-        if dictation.ending != nil {
-            if dictation.ending == .cancelled { entry.outcome = .cancelled }
+        if dictation.ending != nil || isAllDiscarded {
+            if dictation.ending == .cancelled || isAllDiscarded { entry.outcome = .cancelled }
             result = .savedToHistoryOnly(.cancelled)
         } else {
             let inserting = use.clock.now
@@ -392,14 +401,16 @@ public actor DictationSession {
     }
 
     private func fill(
-        _ entry: inout HistoryEntry, with transcript: Transcript,
+        _ entry: inout HistoryEntry, with transcript: Transcript, keeping kept: String? = nil,
         cleanUp: (@Sendable (String) -> String)? = nil
     ) {
         let original = transcript.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        let cleaned = (cleanUp ?? use.cleanUp)(original)
+        // If nothing is left, the entry shows all of it, like a cancelled one.
+        let wanted = kept.flatMap { $0.isBlank ? nil : $0 } ?? original
+        let cleaned = (cleanUp ?? use.cleanUp)(wanted)
         entry.originalText = original
         // Tidying must never make a whole dictation disappear.
-        entry.text = cleaned.isBlank ? original : cleaned
+        entry.text = cleaned.isBlank ? wanted : cleaned
         entry.mayBeIncomplete = transcript.hitLimit
     }
 

@@ -121,7 +121,7 @@ struct Screenshots {
                 try draw(
                     SettingsView(
                         general: actions, updater: updater(), settings: settings, vocabulary: vocabulary,
-                        initialHotkey: .rightOption, page: page), "settings-\(page)", scheme, 520, 420)
+                        initialHotkey: .rightOption, page: page), "settings-\(page)", scheme, 520, page == .writing ? 640 : 420)
             }
             try draw(HistoryView(model: history), "history", scheme, 560, 520)
         }
@@ -201,6 +201,7 @@ struct Screenshots {
                 id: UUID(), date: Date() - Double(index) * 4_000, duration: sample.2,
                 outcome: sample.0)
             entry.text = sample.1
+            if index == 1 { entry.discardedText = "Remind me to call the plumber. Scratch that." }
             let file = folder.appendingPathComponent(entry.id.uuidString)
             try JSONEncoder().encode(entry).write(to: file.appendingPathExtension("json"))
             if sample.1 == nil {

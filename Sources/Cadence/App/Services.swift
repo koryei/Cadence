@@ -1,5 +1,6 @@
 import AppKit
 import CadenceCore
+import CadenceFormatting
 import CadenceMac
 
 /// Creates every part of Cadence and connects them. This is the only place that
@@ -45,6 +46,9 @@ final class Services {
                 try EngineProcess(executable: engine, model: model.url, clock: clock)
             },
             cleanUp: { vocabulary.clean($0) })
+        parts.startOver = { [settings] in
+            settings.current.clearsByVoice ? StartOver.split($0) : nil
+        }
         // Without a matcher nothing would use the names, so the screen stays unread.
         if matcher != nil {
             let screen = ScreenReader()

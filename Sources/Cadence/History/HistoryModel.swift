@@ -60,7 +60,7 @@ final class HistoryModel {
         var found: [Item] = []
         for entry in await store.search(phrase) {
             // Complete transcripts have no recording any more, so skip asking.
-            let mayHaveRecording = entry.text == nil || entry.mayBeIncomplete
+            let mayHaveRecording = entry.needsRecording
             let hasRecording = mayHaveRecording ? await store.recording(entry.id) != nil : false
             found.append(Item(entry: entry, hasRecording: hasRecording))
         }
