@@ -84,6 +84,35 @@ public final class VocabularyStore: Sendable {
     }
 
     /// Tidies a transcript with the current dictionary and snippets.
+    ///
+    /// **The formatting seam.** Every dictation reaches the page through this
+    /// method, so this is the one place the formatting engine in
+    /// `Sources/CadenceFormatting` has to be called from. It is deliberately not
+    /// called yet: the engine is reviewed on its own first, and until then this
+    /// method does exactly what it did before.
+    ///
+    /// What the change will be:
+    ///
+    /// ```swift
+    /// TranscriptFormatter.format(
+    ///     TranscriptCleaner.clean(transcript, dictionary: dictionary, snippets: snippets))
+    /// ```
+    ///
+    /// Cleanup runs first so that formatting sees the words without the
+    /// hesitations in them, and reads a chosen spelling or a snippet's text as
+    /// the words it is. Formatting runs last so that its figures, its marks and
+    /// its capitals are the ones that reach the page. The target will also need
+    /// `CadenceFormatting` in its dependencies in `Package.swift`.
+    ///
+    /// Two things to watch when this is wired:
+    ///
+    /// - A snippet whose text contains number words written out, such as
+    ///   "twenty five percent", will have them written as figures like any
+    ///   other text. A snippet that is already written the way it should appear
+    ///   is never changed.
+    /// - `TranscriptCleaner` also sets capitals and a final full stop. Both
+    ///   rules are idempotent, so running the two in this order is safe; the
+    ///   formatting rule only covers text cleanup left alone.
     public func clean(_ transcript: String) -> String {
         let (dictionary, snippets) = state.withLock { ($0.dictionary, $0.snippets) }
         return TranscriptCleaner.clean(transcript, dictionary: dictionary, snippets: snippets)

@@ -7,6 +7,11 @@ let package = Package(
     platforms: [.macOS(.v15)],
     products: [
         .library(name: "CadenceCleanup", targets: ["CadenceCleanup"]),
+        // Turns what was said into what a writer would have typed: figures,
+        // money, dates, times, corrections and spoken commands. Nothing depends
+        // on it yet: the app does not call it. See the seam in
+        // Sources/CadenceMac/Rules/VocabularyStore.swift.
+        .library(name: "CadenceFormatting", targets: ["CadenceFormatting"]),
         .library(name: "CadenceCore", targets: ["CadenceCore"]),
         // Names and brands, fixed after transcription by sound and by context.
         // Nothing depends on it yet: the app does not call it. See its README.
@@ -16,6 +21,8 @@ let package = Package(
     targets: [
         .target(name: "CadenceCleanup"),
         .testTarget(name: "CadenceCleanupTests", dependencies: ["CadenceCleanup"]),
+        .target(name: "CadenceFormatting"),
+        .testTarget(name: "CadenceFormattingTests", dependencies: ["CadenceFormatting"]),
         .target(name: "CadenceCore"),
         .testTarget(name: "CadenceCoreTests", dependencies: ["CadenceCore"]),
         // The list of names is a data file, so that it can be read and checked
