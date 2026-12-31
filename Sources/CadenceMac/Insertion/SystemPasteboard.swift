@@ -37,12 +37,42 @@ struct SystemPasteboard: PasteboardAccess, @unchecked Sendable {
         if !items.isEmpty { pasteboard.writeObjects(items) }
     }
 
-    func writePrivately(_ text: String) {
+    func writePrivately(_ offer: OfferedText) {
         // Keeps the text off the user's other devices.
         pasteboard.prepareForNewContents(with: .currentHostOnly)
         let item = NSPasteboardItem()
-        item.setString(text, forType: .string)
+        TextOnRequest(offer).promise(to: item)
         for mark in Self.privacyMarks { item.setData(Data(), forType: .init(mark)) }
         pasteboard.writeObjects([item])
     }
+}
+
+/// Hands over the text at the moment another app asks for it.
+///
+/// `@unchecked Sendable`: `itself` is set before the clipboard knows this object, and
+/// cleared in the last message the clipboard sends to it.
+private final class TextOnRequest: NSObject, NSPasteboardItemDataProvider, @unchecked Sendable {
+    private let offer: OfferedText
+    /// The clipboard does not promise to keep this object alive, so it does so itself.
+    private var itself: TextOnRequest?
+
+    init(_ offer: OfferedText) { self.offer = offer }
+
+    func promise(to item: NSPasteboardItem) {
+        itself = self
+        if !item.setDataProvider(self, forTypes: [.string]) {
+            // Then hand it over right away, as if somebody had asked.
+            itself = nil
+            item.setString(offer.take(), forType: .string)
+        }
+    }
+
+    func pasteboard(
+        _ pasteboard: NSPasteboard?, item: NSPasteboardItem,
+        provideDataForType type: NSPasteboard.PasteboardType
+    ) {
+        item.setString(offer.take(), forType: type)
+    }
+
+    func pasteboardFinishedWithDataProvider(_ pasteboard: NSPasteboard) { itself = nil }
 }

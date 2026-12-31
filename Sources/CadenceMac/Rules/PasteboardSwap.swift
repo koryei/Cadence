@@ -17,8 +17,8 @@ protocol PasteboardAccess: Sendable {
     func read() -> PasteboardContents
     func write(_ contents: PasteboardContents)
     /// Marks the text so that clipboard managers do not record it and other
-    /// devices do not receive it.
-    func writePrivately(_ text: String)
+    /// devices do not receive it. It is handed over when an app asks for it.
+    func writePrivately(_ offer: OfferedText)
 }
 
 /// Borrows the clipboard for a paste and gives the old contents back.
@@ -44,12 +44,21 @@ struct PasteboardSwap {
 
     /// Puts the text on the clipboard. Returns a number for `giveBack`.
     mutating func place(
-        _ text: String, keeping original: PasteboardContents, on pasteboard: any PasteboardAccess
+        _ offer: OfferedText, keeping original: PasteboardContents,
+        on pasteboard: any PasteboardAccess
     ) -> Int {
-        pasteboard.writePrivately(text)
+        pasteboard.writePrivately(offer)
         lastID += 1
         loan = Loan(id: lastID, original: original, changeCount: pasteboard.changeCount)
         return lastID
+    }
+
+    /// Whether this paste still has the clipboard.
+    func isCurrent(_ id: Int) -> Bool { loan?.id == id }
+
+    /// Restores the old contents at once, whichever paste has the clipboard.
+    mutating func giveBackNow(on pasteboard: any PasteboardAccess) {
+        if let loan { giveBack(loan.id, on: pasteboard) }
     }
 
     /// Restores the old contents, unless something newer is on the clipboard. A
