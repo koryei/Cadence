@@ -1,5 +1,6 @@
 import CadenceCleanup
 import CadenceMac
+import CadenceRespell
 import Foundation
 
 // Reads transcripts as JSON lines with an "id" and a "text", and writes the same
@@ -7,6 +8,9 @@ import Foundation
 //
 //   TidyTranscripts < transcripts.jsonl > tidied.jsonl
 //   TidyTranscripts --cleanup-only < transcripts.jsonl > before.jsonl
+//
+// "--names NAMES KNOWN-WORDS" adds people's names, one on each line of a file, as if they
+// were in Contacts. KNOWN-WORDS is packaging/known-words.txt.
 //
 // "--cleanup-only" applies the fixed cleanup rules alone, as versions before the
 // formatter and the name list did.
@@ -20,6 +24,14 @@ let cleanupOnly = CommandLine.arguments.contains("--cleanup-only")
 let folder = FileManager.default.temporaryDirectory
     .appendingPathComponent("tidy-transcripts-\(UUID().uuidString)")
 let vocabulary = VocabularyStore(directory: folder, matcher: try NameMatcher())
+if let option = CommandLine.arguments.firstIndex(of: "--names") {
+    let names = try String(contentsOfFile: CommandLine.arguments[option + 1], encoding: .utf8)
+    let known = URL(fileURLWithPath: CommandLine.arguments[option + 2])
+    vocabulary.setNames(
+        PersonalNames(
+            own: [], others: names.split(separator: "\n").map(String.init),
+            known: try KnownWords(contentsOf: known)))
+}
 let encoder = JSONEncoder()
 encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
 

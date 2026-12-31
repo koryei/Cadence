@@ -1,4 +1,6 @@
 import CadenceCleanup
+import CadenceRespell
+import Foundation
 import Testing
 
 @testable import CadenceMac
@@ -45,6 +47,40 @@ struct TextPipelineTests {
         #expect(
             try tidy("I like twenty two motors a lot.", dictionary: band)
                 == "I like Twenty Two Motors a lot.")
+    }
+
+    /// Nothing typed in, nothing corrected, nothing saved.
+    @Test func namesAreRightTheFirstTimeAndNeverStored() throws {
+        let folder = try ScratchFolder()
+        let words = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("../../../packaging/known-words.txt").standardizedFileURL
+        let store = VocabularyStore(directory: folder.url, matcher: try NameMatcher())
+        #expect(store.clean("I said coriene.") == "I said coriene.")
+
+        // Five thousand contacts, which is more than most people have.
+        let letters = Array("abdefghiklmnoprstuvyz")
+        let many = (0..<5_000).map { number in
+            String((0..<7).map { letters[(number * 31 + $0 * number * 7 + $0) % letters.count] })
+                .capitalized
+        }
+        store.setNames(
+            PersonalNames(
+                own: ["Koryei"], others: many + ["Okafor"], known: try KnownWords(contentsOf: words)))
+        #expect(store.clean("I said coriene to Okafar, not Corey.") == "I said Koryei to Okafor, not Corey.")
+        try store.setSnippets([Snippet(trigger: "sign", expansion: "coriene")])
+        #expect(store.clean("Sign.") == "coriene")
+        for file in try FileManager.default.contentsOfDirectory(at: folder.url, includingPropertiesForKeys: nil) {
+            #expect(try !folder.text(file).contains("Okafor"))
+        }
+
+        let spoken = "Please tell coriene and Okafar that the budget is late. " + String(repeating: "We will talk about it again soon. ", count: 5)
+        let fastest = (0..<50).map { _ in ContinuousClock().measure { _ = store.clean(spoken) } }.min()!
+        store.setNames(PersonalNames(own: [], others: [], known: try KnownWords(contentsOf: words)))
+        let without = (0..<50).map { _ in ContinuousClock().measure { _ = store.clean(spoken) } }.min()!
+        print("SPEED with 5,000 contacts \(fastest), without names \(without)")
+        #if !DEBUG
+            #expect(fastest - without < .milliseconds(1))
+        #endif
     }
 
     @Test func aNameOnTheScreenIsEvidenceButAnInstalledAppIsNot() throws {

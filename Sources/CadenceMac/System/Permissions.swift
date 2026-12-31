@@ -10,6 +10,7 @@ public enum Permissions {
     public enum SettingsPage: String, Sendable {
         case microphone = "Privacy_Microphone"
         case accessibility = "Privacy_Accessibility"
+        case contacts = "Privacy_Contacts"
     }
 
     public static var microphone: Microphone {

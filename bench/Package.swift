@@ -47,6 +47,7 @@ let package = Package(
             dependencies: [
                 .product(name: "CadenceCleanup", package: "Cadence"),
                 .product(name: "CadenceMac", package: "Cadence"),
+                .product(name: "CadenceRespell", package: "Cadence"),
             ]),
         // Takes memory away from everything else, up to a safe limit.
         .executableTarget(name: "MemoryHog", dependencies: ["BenchCore"]),

@@ -46,8 +46,8 @@ struct Screenshots {
 
     @Test func setup() throws {
         var facts = SetupStep.Facts(
-            hasStarted: false, hasMicrophone: false, hasAccessibility: false, hasModel: false,
-            hasFinished: false)
+            hasStarted: false, hasMicrophone: false, hasAccessibility: false,
+            hasAnsweredContacts: false, hasModel: false, hasFinished: false)
         try drawSetup("setup-1-welcome", facts)
         facts.hasStarted = true
         try drawSetup("setup-2-microphone", facts)
@@ -55,6 +55,8 @@ struct Screenshots {
         try drawSetup("setup-3-accessibility", facts)
         try drawSetup("setup-3-accessibility-waiting", facts) { $0.isWaitingForAccessibility = true }
         facts.hasAccessibility = true
+        try drawSetup("setup-3-contacts", facts)
+        facts.hasAnsweredContacts = true
         try drawSetup("setup-4-model", facts)
         try drawSetup("setup-4-model-downloading", facts) { $0.download = .running(0.42) }
         try drawSetup("setup-4-model-failed", facts) {
@@ -72,7 +74,7 @@ struct Screenshots {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let vocabulary = VocabularyStore(directory: folder)
         let actions = GeneralSettings.Actions(
-            setHotkey: { _ in }, setAutomaticUpdates: { _ in }, showFiles: { _ in })
+            setHotkey: { _ in }, setAutomaticUpdates: { _ in }, requestContacts: {}, showFiles: { _ in })
         // Never started, so it does not use the network.
         func updater(_ status: UpdateStatus = .upToDate) -> Updater {
             Updater(workFolder: folder, isAutomatic: true, status: status) {
@@ -135,7 +137,8 @@ struct Screenshots {
             let model = SetupModel(
                 .init(
                     facts: { facts }, microphone: { .notAsked }, markStarted: {},
-                    requestMicrophone: {}, requestAccessibility: {}, openSettings: { _ in },
+                    requestMicrophone: {}, requestAccessibility: {}, requestContacts: {},
+                    skipContacts: {}, openSettings: { _ in },
                     download: { _ in }, factsChanged: {}, finish: {}))
             prepare(model)
             try draw(SetupView(model: model, key: .rightOption), name, scheme, 520, 440)
