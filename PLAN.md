@@ -263,6 +263,26 @@ speed, Zero Edit Rate or resource use.
 - How long a silence ends Live Stream Mode. Principle 6 argues for one good default
   and no setting.
 
+### After the benchmarks: four engine and context changes
+
+The owner's list of 2026-12-30. Start once the M4 Pro and M5 runs are done. Each must
+show its gain without breaking the targets: under 80 ms burst p95, at most 200 MB peak
+memory (tighter than the 250 MB above), about 22 MB idle, and no worse word error rate.
+
+1. **Keep the GPU awake while the key is held.** PR #43 adds the engine request; nothing
+   sends it yet. One ping at key press is not enough: the engine already runs on silence
+   then, and the GPU rests again while the person speaks. Measure repeated warming.
+2. **Choose the next token on the GPU** instead of copying the scores back each step.
+   Profile first: the 16% overhead figure has not been measured. PR #24 touches the same
+   loop.
+3. **8-bit or 5-bit weights** for the model the comparison favours. The engine cannot
+   load them today, so this needs new GPU kernels. The converter in PR #42 turns them into
+   16-bit weights, which keeps their errors but saves no memory.
+4. **Use the text before the cursor to fit the insertion** (capital or not, spacing, list
+   position). Cadence already reads up to 1,000 characters around the cursor for names,
+   off the path to insertion and never in password fields; what is new is using the last
+   200 for shape. It must never delay the text.
+
 ### Zero setup: how 2.0 gets names right
 
 The owner's direction, stated 2026-12-30: nobody should have to open Settings or fill in
