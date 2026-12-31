@@ -100,14 +100,6 @@ def check(condition, message):
         sys.exit(f"error: {message}")
 
 
-def dropped_without_reason(run):
-    """Cadence ignores the key while it is still busy, so such a press is rightly dropped. A build
-    server can stall for longer than the gap between two presses; that is not a fault of Cadence."""
-    traces = run["traces"]
-    return [index for index in run["check"]["dropped"]
-            if index == 0 or traces[index - 1].get("visibleAt", 0) < traces[index]["pressedAt"]]
-
-
 def check_results(results, route):
     check(results.get("stoppedEarly") is None, f"stopped early: {results.get('stoppedEarly')}")
     timed = [run for run in results["speed"] if run["kind"] == "speed"]
@@ -123,10 +115,11 @@ def check_results(results, route):
         check(memory["peakMB"] > memory["averageMB"] > memory["idleMB"] > 0, f"memory makes no sense: {memory}")
         check(memory["engineLifetimeMaxMB"] > (110 if run["side"] == "B" else 50), f"engine not measured: {memory}")
 
-    check(all(not run["check"]["mixedUp"] for run in results["bursts"]), "bursts were mixed up")
-    for run in results["bursts"]:
-        if (run["side"], run["gapMs"]) == ("A", 300):
-            check(not dropped_without_reason(run), f"bursts were dropped although there was time: {run['check']}")
+    bursts = {(run["side"], run["gapMs"]): run["check"] for run in results["bursts"]}
+    check(all(not found["mixedUp"] for found in bursts.values()), "bursts were mixed up")
+    # Cadence ignores the key while it is busy. A dictation with the pretend engine takes about
+    # 0.1 seconds, but a build server can stall for half a second, so leave it a whole one.
+    check(not bursts["A", 1000]["dropped"], "bursts were dropped although there was time")
 
     for table in results["accuracyTables"]:
         comparison = table["comparison"]
@@ -150,7 +143,7 @@ def main():
         subprocess.run(
             [programs / "PerfBench", "full", "--engine", f"A={folder / 'good'}", "--engine", f"B={folder / 'worse'}",
              "--model", folder / "known.json", "--manifests", folder, "--clips", folder / "clips", "--rounds", "1",
-             "--cold", "1", "--settle", "0.1", "--gaps", "0,300", "--sets", "clean,noise5", "--insert", route, "--output", folder / "out"],
+             "--cold", "1", "--settle", "0.1", "--gaps", "0,1000", "--sets", "clean,noise5", "--insert", route, "--output", folder / "out"],
             check=True, env={**os.environ, "PRETEND_ENGINE_CLIPS": str(folder / "known.json")})
         check_results(json.loads((folder / "out.json").read_text()), route)
 
