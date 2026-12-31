@@ -11,7 +11,8 @@
 /// 3. Stutters and repeated words collapse to one.
 /// 4. Corrections said out loud, such as "wait no", withdraw what they correct.
 /// 5. A list that was counted out loud becomes a list.
-/// 6. Dates, times, money, percentages and numbers become figures.
+/// 6. Dates, times, money, percentages and numbers become figures, and figures
+///    and addresses the engine wrote loosely are written properly.
 /// 7. Sentences get their capitals and their final full stop.
 ///
 /// Removing the words of "wait no" can bring a spoken command next to a full
@@ -82,6 +83,8 @@ public enum TranscriptFormatter {
         SpokenDates.apply(to: &fragments)
         SpokenTimes.apply(to: &fragments)
         SpokenNumbers.apply(to: &fragments)
+        WrittenFigures.apply(to: &fragments)
+        Addresses.apply(to: &fragments)
         Marks.repair(&fragments)
         SentenceShape.apply(&fragments)
 
