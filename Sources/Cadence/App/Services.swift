@@ -59,12 +59,7 @@ final class Services {
             parts.beginCleanUp = { [settings] in
                 let seen = screen.begin()
                 let choices = settings.current
-                return { transcript in
-                    let context = seen.finish()
-                    return vocabulary.clean(
-                        transcript, using: context.terms, style: choices.style(for: context.app),
-                        startsLowercase: choices.startsCasualLowercase)
-                }
+                return DictationText(vocabulary: vocabulary, settings: choices, screen: seen).tidy
             }
         }
         session = DictationSession(parts)

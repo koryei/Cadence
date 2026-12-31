@@ -32,8 +32,13 @@ public struct SilenceTracker: Sendable {
     /// Where the most recent speech ended, or nil if there has been none.
     public private(set) var lastSpeechEnd: Int?
 
+    /// How much of the sound so far was loud enough to be speech.
+    public private(set) var speechSampleCount = 0
+
     /// One level for each complete slice: 200 bytes for a second of audio.
     private var levels: [Float] = []
+    /// Slices whose levels were dropped by `forget`.
+    private var forgottenSlices = 0
     private var current = Slice()
     private var background = backgroundRange.upperBound
     private var quietest = Float.infinity
@@ -57,12 +62,22 @@ public struct SilenceTracker: Sendable {
     /// True only if everything from `sample` onwards is certainly silence.
     public func isOnlySilence(since sample: Int) -> Bool {
         guard sample < sampleCount else { return true }
+        // What was forgotten can no longer be vouched for.
+        guard sample >= forgottenSlices * Self.sliceLength else { return false }
         let limit = min(
             max(quietest + Self.certainMargin, Self.inaudible), Self.loudestCertainSilence)
         // Start with the slice that contains the sample, and include the
         // unfinished slice at the end: a word may have just begun there.
-        let firstSlice = max(0, sample) / Self.sliceLength
+        let firstSlice = max(0, sample) / Self.sliceLength - forgottenSlices
         return levels.dropFirst(firstSlice).allSatisfy { $0 <= limit } && current.level <= limit
+    }
+
+    /// Drops the levels before `sample`, so that a long session stays small.
+    public mutating func forget(before sample: Int) {
+        let count = min(sample / Self.sliceLength - forgottenSlices, levels.count)
+        guard count > 0 else { return }
+        levels.removeFirst(count)
+        forgottenSlices += count
     }
 
     /// True if there is nothing to hear at all, as from a muted microphone.
@@ -92,7 +107,8 @@ public struct SilenceTracker: Sendable {
         background = min(level, background + Self.backgroundRise)
             .clamped(to: Self.backgroundRange)
         if level > background + Self.speechMargin {
-            lastSpeechEnd = levels.count * Self.sliceLength
+            lastSpeechEnd = (forgottenSlices + levels.count) * Self.sliceLength
+            speechSampleCount += Self.sliceLength
         }
     }
 

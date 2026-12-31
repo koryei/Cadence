@@ -36,7 +36,24 @@ any doubt that only silence followed the draft, the whole recording is used.
 
 Inside one request, the engine splits a recording of a minute or more into parts and
 decodes them side by side. It may only cut in a real pause
-(`engine/patches/0002-cut-only-in-pauses.patch`), so that no word is cut in two.
+(`engine/patches/0009-cut-only-in-pauses.patch`), so that no word is cut in two.
+
+**Live Stream Mode is the exception.** Tapping the key twice types each phrase while the
+person is still speaking, so the pieces have to be joined:
+
+```
+tap twice          -> keep recording to the same file
+pause of 0.7 s     -> transcribe the sound since the last cut -> tidy -> save to history
+                      -> type it after what is already there
+tap, or 30 s quiet -> type the last phrase, then delete the recording
+```
+
+- Every sound belongs to exactly one phrase. The recording is kept until all of it is
+  text, so a failed phrase or a crash can be repaired from History.
+- What was typed is never changed. If a phrase cannot be typed, the ones after it wait.
+- Phrases only go into the app the session started in.
+- The pause was chosen by [measurement](bench/results/live-stream-2026-12-30.md).
+  The 30 seconds were not: they leave time to think before words could be lost.
 
 ### Dropped audio files
 
@@ -56,7 +73,7 @@ Cadence is one native Mac app, written in Swift and SwiftUI, with these modules:
 | Module | Job | Runs its tests on |
 |---|---|---|
 | `CadenceCleanup` | Fixed tidying rules, dictionary and snippets | Linux and Mac |
-| `CadenceCore` | The dictation steps, recording files, silence detection, draft decisions, engine connection and history | Linux and Mac |
+| `CadenceCore` | The dictation steps, Live Stream Mode, recording files, silence detection, draft decisions, engine connection and history | Linux and Mac |
 | `CadenceMac` | Microphone, hotkey, text insertion, permissions, model download and updates | Mac |
 | `Cadence` | Menu bar, floating pill, settings and setup screens | Mac |
 
