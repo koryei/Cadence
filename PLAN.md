@@ -34,6 +34,23 @@ The draft always covers the recording from its very beginning. Cadence never joi
 separately transcribed pieces, because words can be lost at the joins. If there is
 any doubt that only silence followed the draft, the whole recording is used.
 
+Inside one request, the engine splits a recording of a minute or more into parts and
+decodes them side by side. It may only cut in a real pause
+(`engine/patches/0002-cut-only-in-pauses.patch`), so that no word is cut in two.
+
+### Dropped audio files
+
+An `.m4a`, `.mp3` or `.wav` file dropped on the menu bar icon is converted to the engine's
+WAV format a piece at a time, transcribed in one request, tidied, saved to History and
+copied to the clipboard. Decisions:
+
+- **Dictation goes first.** A key press stops the file's engine, and the file is started
+  over afterwards. This costs time on the file and never on dictation.
+- **The floating pill is the banner**, so no notification permission is needed.
+- **Four hours at most**, because the engine's memory grows by about 115 MB an hour.
+- **How fast it is has not been measured.** The engine's author reports 24 minutes of
+  speech in 6.4 s on an M4 Air. Do not quote a figure for Cadence until we have one.
+
 Cadence is one native Mac app, written in Swift and SwiftUI, with these modules:
 
 | Module | Job | Runs its tests on |

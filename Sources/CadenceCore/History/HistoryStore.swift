@@ -111,6 +111,12 @@ public actor HistoryStore {
         Folder(url: directory).recordingURL(id)
     }
 
+    /// Where a dropped audio file is converted to before it is transcribed. It
+    /// is a copy of the person's own file, so a leftover is deleted at launch.
+    public nonisolated func newImportURL() -> URL {
+        Folder(url: directory).file(UUID(), "import")
+    }
+
     nonisolated func draftURL(_ id: UUID) -> URL {
         Folder(url: directory).file(id, "draft")
     }
@@ -149,8 +155,10 @@ private struct Folder {
 
     /// A problem with one file never stops the others from being recovered.
     func recover() {
-        // Drafts and half-written entries are copies of something still here.
-        for leftover in files(withExtension: "draft") + files(withExtension: "tmp") {
+        // Drafts, imports and half-written entries are copies of something still here.
+        for leftover in files(withExtension: "draft") + files(withExtension: "tmp")
+            + files(withExtension: "import")
+        {
             try? remove(leftover)
         }
         for recording in files(withExtension: "wav") {

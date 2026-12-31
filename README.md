@@ -34,6 +34,19 @@ Or see [the other ways to install Cadence](docs/INSTALL.md).
 | Dictate without holding the key | Tap it twice; tap once to finish |
 | Cancel | Press Esc |
 
+### Transcribe a recording
+
+Drag an `.m4a`, `.mp3` or `.wav` file from Finder onto the Cadence icon in the menu bar.
+Cadence transcribes it on your Mac, tidies it like any dictation, saves the text to
+History and copies it to the clipboard. A small banner tells you when it is ready.
+
+- One file at a time, up to 4 hours long. A long one takes a while; the Cadence menu
+  shows its name and lets you cancel.
+- You can keep dictating meanwhile. Dictation goes first, and the file is then started
+  over.
+- Files dragged straight out of other apps, such as Voice Memos, have not been tried.
+  If one is not accepted, export it to a folder first.
+
 ## Work on it
 
 | Read | For |

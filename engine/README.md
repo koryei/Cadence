@@ -110,6 +110,16 @@ yet**, because whether it helps has not been measured. This does, in about a min
 python3 engine/diagnostics/warm.py build/engine/whisper_blood MODEL.bin CLIP.wav
 ```
 
+**`patches/0009-cut-only-in-pauses.patch`** changes where `session` cuts a long recording.
+
+From one minute on, the engine splits a recording into up to eight parts and decodes them
+side by side. It cuts at the quietest 200 ms near each even split, even when somebody is
+talking right through that stretch, which can break a word in two. With this patch a cut
+is kept only where it is at least 20 dB quieter than the recording's average, which is a
+real pause. Otherwise the two parts stay together. Every word is then decoded in one
+piece; a recording without any pause is slower, because it is decoded from start to end.
+The `transcribe` command is unchanged.
+
 ## Build it
 
 You need git, a Mac with Apple silicon, Apple's Xcode or its command line tools, and
