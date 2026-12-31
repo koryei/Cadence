@@ -26,7 +26,7 @@ enum SentenceShape {
         // A paragraph always starts a sentence, however the one before it ended.
         if fragments[index].spacing == .paragraph { return true }
         // A bullet begins a line of its own, even when a colon introduced it.
-        return previous.isBulletMarker && previous.spacing != .space
+        return previous.isListNumber || (previous.isBulletMarker && previous.spacing != .space)
     }
 
     // MARK: - The final full stop
@@ -42,7 +42,7 @@ enum SentenceShape {
 
         let sentence = fragments[(previousEnd + 1)...]
         // A list item does not take a full stop at the end of the list.
-        if sentence.first?.isBulletMarker == true { return }
+        if sentence.contains(where: { $0.isBulletMarker || $0.isListNumber }) { return }
         let fewestWords = 4
         guard sentence.count >= fewestWords,
             sentence.allSatisfy({ $0.isDash || $0.isPlainWord || $0.isFigure }),

@@ -28,6 +28,10 @@ private let bullets = [
 /// The words are ordinary English far more often than they are commands. With
 /// nothing setting the command apart, the text is left alone.
 private let notCommands = [
+    // A break needs a pause on both sides.
+    Example.unchanged("Start a new paragraph after this one."),
+    Example.unchanged("We opened it, new line and all."),
+    Example.unchanged("New paragraph styles are nice."),
     Example.unchanged("The Jurassic period was long."),
     Example.unchanged("It happened in that period."),
     Example.unchanged("We launched a new line of products."),
