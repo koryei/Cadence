@@ -3,9 +3,9 @@
 This is the working plan for the first version. [GOALS.md](GOALS.md) defines
 success and [PRINCIPLES.md](PRINCIPLES.md) settles tradeoffs.
 
-**Current step:** step 4. Version 1.0.5 is published as a pre-release. Every 1.x
-release stays a pre-release: **2.0 is the first verified release**, and it is the one
-the owner will point people at. That is his decision of 2026-12-30.
+**Current step:** step 4. Version 1.0.5 is published as a pre-release. **There are no
+more releases until 2.0**, which ships everything bundled and is the first verified
+release. That is the owner's decision of 2026-12-31.
 
 ## What the first version does
 
@@ -97,6 +97,8 @@ When its input closes, including when the app crashes, the engine exits.
 | No paid Apple Developer membership | Owner's decision. See how people install Cadence, below |
 | Update automatically, about once a day, with a switch to turn it off | Owner's decision on 2026-12-30. Apart from the model download it is the only use of the network |
 | Updates use GitHub only, and the domain is only the website | Owner's decision on 2026-12-31: shipped copies must keep updating if the domain is lost. Versions 1.0.3 to 1.0.5 still ask the domain, so the site publishes `latest.json` too |
+| No releases until 2.0 | Owner's decision on 2026-12-31. Everything ships bundled in 2.0. Until then `updates/latest.json` keeps naming 1.0.5, so a newer build is offered nothing |
+| `main` is the only branch that stays, and release tags and pre-releases are dropped as a way of working | Owner's decision on 2026-12-31. Changes still go through a short-lived branch and PR. So the update manifest is a file on `main`, changed by the release PR. Existing branches, tags and releases are not deleted by this decision. How 2.0 is distributed without tags is still open |
 | Trust the signature, not the site | An update is installed only if it is signed with the certificate of the running app, so taking over the site or the downloads is not enough |
 | Sign every release with the same free, self-made certificate | Intended to keep Accessibility permission across updates. Must be tested |
 
@@ -168,7 +170,7 @@ not signed with our certificate, and the site says that Apple has not checked th
 app. We do not remove the mark from apps that have it.
 
 Once installed, Cadence updates itself, starting with the first release after 1.0.2.
-It asks `latest.json` on GitHub for the newest version, downloads it from GitHub,
+It asks `updates/latest.json` on the `main` branch for the newest version, downloads it from GitHub,
 checks it and copies it next to the installed app. Settings then offers **Update Now**,
 which installs it at once and restarts. Open windows do not stand in the way, since
 Cadence closes its own, but a dictation still in progress is allowed to finish first so

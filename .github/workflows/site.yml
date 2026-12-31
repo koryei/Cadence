@@ -1,16 +1,11 @@
 # Publishes the site folder on GitHub Pages: when the site changes, and when there is a
-# new release, so that the download is always the latest one. The same moments write
-# latest.json to the `updates` branch, which is where installed apps look for updates.
+# new release, so that the download is always the latest one.
 name: Site
 
 on:
   push:
     branches: [main]
-    paths:
-      - site/**
-      - scripts/stamp_site.sh
-      - scripts/publish_manifest.sh
-      - .github/workflows/site.yml
+    paths: [site/**, scripts/stamp_site.sh, .github/workflows/site.yml]
   release:
     types: [published]
   workflow_dispatch:
@@ -46,28 +41,6 @@ jobs:
       - run: scripts/check_installer.sh
       - run: mkdir -p "$RUNNER_TEMP/screenshots"
       - run: scripts/check_app.sh /Applications/Cadence.app "$RUNNER_TEMP/screenshots" --released
-
-  # Separate from the site, so that updates do not depend on Pages or the domain.
-  manifest:
-    name: Publish the update manifest
-    needs: try
-    # Only after the new release was installed, or when there was none to install.
-    if: ${{ !cancelled() && (needs.try.result == 'success' || needs.try.result == 'skipped') }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: main
-          persist-credentials: false
-      - run: scripts/stamp_site.sh
-        env:
-          GH_TOKEN: ${{ github.token }}
-      - run: gh auth setup-git && scripts/publish_manifest.sh
-        env:
-          GH_TOKEN: ${{ github.token }}
 
   publish:
     name: Publish the site

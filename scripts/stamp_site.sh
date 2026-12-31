@@ -1,7 +1,6 @@
 #!/bin/bash
 # Points the site at the newest published release: the download page, the one-line
-# installer, and latest.json, which publish_manifest.sh also copies to GitHub for the
-# app. Run by the workflows, so that nobody has to remember it.
+# installer, and latest.json. Run by the workflows, so that nobody has to remember it.
 # Changes the files in site/ and commits nothing.
 set -euo pipefail
 cd "$(dirname "$0")/.."

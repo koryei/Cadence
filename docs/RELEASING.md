@@ -8,29 +8,25 @@ Everything runs on a Mac with Apple silicon. Nothing is published automatically.
 2. Build the engine: `engine/build.sh --blood /path/to/blood`
 3. Build the release: `scripts/release.sh 1.0.0 build/engine/whisper_blood`
 4. Install the app from the `.dmg` in `dist/1.0.0` and dictate with it.
-5. Publish the `.dmg` as a **pre-release** on GitHub. Every 1.x release is one. 2.0 is
-   the first verified release: only that one drops `--prerelease`, gets announced, and
-   is the version the site and the download page call current. The site already follows
-   pre-releases, so nothing else changes until then.
-6. Copy `dist/1.0.0/cadence.rb` to `Casks/cadence.rb` and merge that, so that
-   Homebrew offers the new version. Do this last, because it needs the published
-   file.
+5. There are no releases until 2.0, which ships everything at once. Do not publish a
+   pre-release or tag in the meantime. When 2.0 is ready, publish the `.dmg` on GitHub.
+6. Wait for the Site workflow to pass. It installs the published app on a Mac at GitHub,
+   then points the download page and the one-line command at it.
+7. Open the release PR: copy `dist/2.0.0/latest.json` to `updates/latest.json` and
+   `dist/2.0.0/cadence.rb` to `Casks/cadence.rb`. Merging it is what offers the new
+   version to installed apps and to Homebrew, so do it last, and only if step 6 passed.
 
-The site and the updates need no work. Publishing the release installs it on a Mac at
-GitHub and then points the download page, the one-line command and the two copies of
-`latest.json` at it. If that test fails, they keep offering the version before.
+The app reads that file from the main branch, so updates do not depend on the website's
+domain:
 
-The app reads `latest.json` from GitHub, so updates do not depend on the website's domain:
+<https://raw.githubusercontent.com/koryei/Cadence/refs/heads/main/updates/latest.json>
 
-<https://raw.githubusercontent.com/koryei/Cadence/refs/heads/updates/latest.json>
-
-After publishing, open that address and check that it names the new version. GitHub may
-show the old one for about five minutes. The site workflow creates and writes the
-`updates` branch, so never delete or edit it by hand.
+After merging, open the address and check that it names the new version. GitHub may show
+the old one for about five minutes.
 
 The site keeps publishing its own copy at `https://cadence.aarav.wtf/latest.json`,
-because versions 1.0.3 to 1.0.5 only look there. Keep the domain until those copies have
-updated: once one has installed a release that reads from GitHub, it stops asking the domain.
+because versions 1.0.3 to 1.0.5 only look there. The Site workflow writes it, so those
+copies are offered the new version at step 6. Keep the domain until they have updated.
 
 From then on, every copy of Cadence that updates automatically installs the new version
 within about a day, without asking. So do step 4 with care: a release that does not

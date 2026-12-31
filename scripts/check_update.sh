@@ -96,7 +96,7 @@ fi
 # --- A stand-in for GitHub ------------------------------------------------------
 
 release="koryei/Cadence/releases/download/v2.0.0"
-manifest="koryei/Cadence/refs/heads/updates"
+manifest="koryei/Cadence/refs/heads/main/updates"
 mkdir -p "$work/site/$release" "$work/site/$manifest" "$work/image"
 ditto "$apps/newer.app" "$work/image/Cadence.app"
 hdiutil create -quiet -volname Cadence -srcfolder "$work/image" -format ULFO \

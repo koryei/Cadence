@@ -26,11 +26,11 @@ public struct AppVersion: Sendable, Equatable, Comparable, CustomStringConvertib
 /// Whoever controls the GitHub repository controls this, so it is only a hint about where
 /// to look. The signature on the downloaded app decides whether it is ever installed.
 struct UpdateManifest: Sendable, Equatable {
-    /// The one place that knows where to ask: a file on the repository's `updates` branch,
-    /// which the site workflow writes. It is on GitHub, next to the downloads, so that
+    /// The one place that knows where to ask: `updates/latest.json` on the main branch,
+    /// changed by hand for each release. It is on GitHub, next to the downloads, so that
     /// updates keep working if the website's domain is ever lost.
     static let address = URL(
-        string: "https://raw.githubusercontent.com/koryei/Cadence/refs/heads/updates/latest.json")!
+        string: "https://raw.githubusercontent.com/koryei/Cadence/refs/heads/main/updates/latest.json")!
     /// The real answer has about 200 bytes.
     static let largestSize = 10_000
     /// Version 1.0.2 has 2 MB. Anything far beyond that is not Cadence.
