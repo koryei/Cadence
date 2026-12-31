@@ -14,6 +14,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import gap  # noqa: E402
 import score  # noqa: E402
 
 
@@ -205,6 +206,26 @@ class WordRule(unittest.TestCase):
                     "he said 62,000 dollars", "café naive", "the 31st"]
         for text in examples:
             self.assertEqual(score.words(text), lab_scoring.words(text), text)
+
+
+class Gap(unittest.TestCase):
+    """The limit of an editor that may leave words out but never reword."""
+
+    def test_leaving_words_out_is_free_and_rewording_is_not(self):
+        wanted = "send it on friday".split()
+        self.assertEqual(gap.missing(wanted, "send it on thursday no wait friday".split()), 0)
+        self.assertEqual(gap.missing(wanted, "send it on monday".split()), 1)
+        self.assertEqual(gap.missing(wanted, "send friday".split()), 2)
+
+    def test_a_word_nobody_said_is_noticed(self):
+        said = "um i think we should wait".split()
+        self.assertEqual(gap.missing("i think we should wait".split(), said), 0)
+        self.assertEqual(gap.missing("i believe we should wait".split(), said), 1)
+
+    def test_each_difference_lands_in_one_part(self):
+        self.assertEqual(gap.parts("in one thousand".split(), "in ten hundred".split()), (2, 0, 0))
+        self.assertEqual(gap.parts("the cat sat".split(), "the the cat sat".split()), (0, 1, 0))
+        self.assertEqual(gap.parts("the cat sat".split(), "the bat sat".split()), (0, 0, 1))
 
 
 if __name__ == "__main__":
