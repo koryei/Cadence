@@ -59,6 +59,15 @@ struct SetupView: View {
                     action: model.allowAccessibility
                 ).primary()
             }
+        case .contacts:
+            SetupPage(
+                symbol: "person.crop.circle", title: "Get names right",
+                text: "With access to Contacts, Cadence can spell the names of people you know.",
+                note: "Names are read on this Mac and never saved or sent. Cadence works without this."
+            ) {
+                Button("Allow Contacts", action: model.allowContacts).primary()
+                Button("Not Now", action: model.skipContacts).buttonStyle(.brand)
+            }
         case .model:
             SetupPage(
                 symbol: "arrow.down.circle", title: "Download the speech model",

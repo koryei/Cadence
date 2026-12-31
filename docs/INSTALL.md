@@ -33,12 +33,13 @@ releases page.
 
 ## 3. Follow the setup
 
-Cadence asks for two permissions and downloads one file:
+Cadence asks for two permissions, offers a third and downloads one file:
 
 | What | Why |
 |---|---|
 | Microphone | To hear you while you hold the dictation key |
 | Accessibility | To notice the dictation key and put text at your cursor |
+| Contacts, optional | To spell the names of people you know. Names are read on your Mac and never saved or sent |
 | Speech model, 148 MB | To turn speech into text on your Mac. After this, Cadence uses the internet only to look for new versions |
 
 Then hold **Right Option**, speak, and let go. Tap the key twice to talk without
@@ -68,7 +69,7 @@ If you switch on **Clear text by voice**, what you clear by saying "start over" 
 that" stays in History as well, with its recording.
 
 If you correct a name within a few seconds of dictating it, Cadence remembers your
-spelling. To do that it looks again at the text it just inserted, for up to 15 seconds,
+spelling. To do that it looks again at the text it just inserted, for 4 to 6 seconds,
 and keeps only the corrected word. It never reads password fields. What it learned is
 listed under Dictionary in Settings, where you can change or remove it. It stays on your
 Mac.

@@ -5,6 +5,7 @@ struct GeneralSettings: View {
     struct Actions {
         var setHotkey: @MainActor (HotkeyChoice) throws -> Void
         var setAutomaticUpdates: @MainActor (Bool) throws -> Void
+        var requestContacts: @MainActor () async -> Void
         var showFiles: @MainActor ([URL]) -> Void
     }
 
@@ -13,6 +14,7 @@ struct GeneralSettings: View {
     let damagedFiles: [URL]
     @State var hotkey: HotkeyChoice
     @State private var login = LoginItem.state
+    @State private var contacts = PeopleNames.access
     @State private var problem: String?
 
     var body: some View {
@@ -59,9 +61,26 @@ struct GeneralSettings: View {
                     .font(Brand.small).foregroundStyle(Brand.quiet)
             }
 
-            Section("Permissions") {
+            Section {
                 permission("Microphone", Permissions.microphone == .granted, page: .microphone)
                 permission("Accessibility", Permissions.hasAccessibility, page: .accessibility)
+                if contacts == .notAsked {
+                    LabeledContent("Contacts (optional)") {
+                        Button("Allow") {
+                            Task {
+                                await actions.requestContacts()
+                                contacts = PeopleNames.access
+                            }
+                        }
+                    }
+                } else {
+                    permission("Contacts (optional)", contacts == .granted, page: .contacts)
+                }
+            } header: {
+                Text("Permissions")
+            } footer: {
+                Text("Contacts help Cadence spell names. They are never saved or sent.")
+                    .font(Brand.small).foregroundStyle(Brand.quiet)
             }
 
             if !damagedFiles.isEmpty {

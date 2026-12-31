@@ -282,7 +282,7 @@ sets their order. Whenever a rule is unsure, the words stay as they were said.
 - **Screen:** a name on the screen only confirms a name in the built-in list. It does not
   add new ones, so a colleague's name is not fixed this way yet.
 - **Corrections:** learned only if the new word is not an everyday word and resembles
-  what was heard. If the word that was heard is a real name, such as "Paris", it takes
+  what was heard, in spelling or, for names no dictionary knows, in sound. If the word that was heard is a real name, such as "Paris", it takes
   two corrections.
 - **Line breaks:** the engine starts a line for every segment, which says nothing about
   what the person meant. Only a spoken "new line" or "new paragraph" makes a break.
@@ -319,10 +319,9 @@ request of its own, so that any of them can be taken out again.
    What is cleared, text and audio, stays in History.
 4. **Learning from corrections** watches for 4 seconds after the text is inserted.
 
-**For the owner to record:** the choice of a style per app, the casual chat style and the
-"start over" switch are settings, so they are exceptions to principle 6, "One good default
-beats a setting". `PRINCIPLES.md` is only changed with the owner's approval, and this has
-not been added there.
+The choice of a style per app, the casual chat style and the "start over" switch are
+settings. The owner approved them as exceptions to principle 6, "One good default beats a
+setting", on 2026-12-30. See `PRINCIPLES.md`.
 
 **Why "start over" works at release and not while the key is held.** The only text we have
 during a recording is the draft made at a pause of 0.3 seconds, and a draft cannot tell a
@@ -412,8 +411,11 @@ failures.
 
 - **Model:** no decision yet. The owner wants to see a comparison of models first.
   Until then "No bigger model" above is under review, and `base.en` stays the default.
-- **Contacts:** Cadence will ask for Contacts access during setup, to learn people's
-  names. Not built yet.
+- **Contacts:** Cadence asks for Contacts access during setup, to learn people's names.
+  It is optional. Built 2026-12-30, together with the name of the Mac account, which needs
+  no permission. Both are only held in memory. A misheard word becomes one of these names
+  only if it is no English word and no real name in `packaging/known-words.txt`, so "Corey"
+  is never changed into "Koryei".
 - **Releases:** work from this push is merged to `main` only. No new release until the
   owner has reviewed it.
 

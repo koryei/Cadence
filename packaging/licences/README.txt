@@ -6,3 +6,4 @@ whisper.blood.txt  The speech engine inside Cadence. It includes code from llama
 Whisper.txt       The speech model, by OpenAI. Cadence downloads it during setup.
 whisper.cpp.txt   The project that converted the model to the file Cadence uses.
 Host Grotesk.txt  The typeface, by Element Type. SIL Open Font License.
+Word and name lists.txt  The words and names that Cadence never changes into others.

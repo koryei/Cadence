@@ -11,6 +11,14 @@ struct ContextTests {
         #expect(times[times.count / 2] < .milliseconds(2), "slowest: \(times.last!)")
     }
 
+    /// Without an answer about Contacts this must neither ask nor fail.
+    @Test func namesLoadWithoutContacts() throws {
+        let words = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("../../../packaging/known-words.txt").standardizedFileURL
+        _ = try PeopleNames.load(knownWords: words)
+        #expect(!NSFullUserName().isEmpty)
+    }
+
     /// If this fails, everyday words could be learned as names.
     @MainActor
     @Test func theMacKnowsEverydayWords() {
@@ -18,6 +26,8 @@ struct ContextTests {
             #expect(Spelling.kind(of: word) == .everyday, "\(word)")
         }
         #expect(Spelling.kind(of: "Paris") == .name)
-        #expect(Spelling.kind(of: "koriey") == .unknown)
+        for word in ["koriey", "Koryei", "coriene", "corié"] {
+            #expect(Spelling.kind(of: word) == .unknown, "\(word)")
+        }
     }
 }
