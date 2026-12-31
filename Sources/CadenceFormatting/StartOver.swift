@@ -22,10 +22,20 @@ public enum StartOver {
         return (Fragment.join(fragments), Fragment.join(kept))
     }
 
+    /// Whether a bracket or a quote is still open here. Then the words belong to
+    /// something being told or cited.
+    private static func isInsideAnAside(_ index: Int, in fragments: [Fragment]) -> Bool {
+        let before = fragments[..<index].map(\.text).joined()
+        func count(_ mark: Character) -> Int { before.count { $0 == mark } }
+        return count("(") > count(")") || count("[") > count("]") || count("“") > count("”")
+            || !count("\"").isMultiple(of: 2)
+    }
+
     private static func endsCommand(_ last: Int, in fragments: [Fragment]) -> Bool {
         let first = last - 1
         // With nothing in front of it there is nothing to clear.
         guard first > 0, fragments[first - 1].endsSentence, fragments[first].mark.isEmpty,
+            fragments[first].openingMark.isEmpty, !isInsideAnAside(first, in: fragments),
             commands.contains([fragments[first].key, fragments[last].key])
         else { return false }
         // "Start over?" is a question, not a request.

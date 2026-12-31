@@ -49,6 +49,10 @@ struct WritingStyleTests {
         ("Git commit dash dash amend.", "git commit --amend"),
         ("Get rebase dash i main.", "git rebase -i main"),
         ("Docker build .", "docker build ."),
+        // A mark on its own is an argument, and an option already has its dash.
+        ("ls ?", "ls ?"),
+        ("ls dash -l", "ls dash -l"),
+        ("git push dash dash --force", "git push dash dash --force"),
         // About a command, or no command at all.
         ("Git push is failing again.", "Git push is failing again."),
         ("Make the tests pass.", "Make the tests pass."),

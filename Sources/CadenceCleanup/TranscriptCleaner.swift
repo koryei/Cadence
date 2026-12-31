@@ -22,10 +22,12 @@ public enum TranscriptCleaner {
 
     /// Applies the fixed rules only.
     ///
-    /// - Parameter shapesSentences: false for code, where capitals and full stops
-    ///   are not ours to add.
+    /// - Parameter shapesSentences: false for code, where capitals and marks are
+    ///   not ours to change.
     public static func clean(_ transcript: String, shapesSentences: Bool = true) -> String {
-        let words = repairPunctuation(in: splitIntoWords(transcript))
+        // In "ls ?" the mark is an argument of its own.
+        let split = splitIntoWords(transcript)
+        let words = shapesSentences ? repairPunctuation(in: split) : split
         var cleaned = removeHesitations(from: words)
 
         // If the person only said "um", keep it. Returning nothing would throw

@@ -19,6 +19,10 @@ func clearsByVoice(spoken: String, discarded: String, kept: String) throws {
     "It itches. Scratch that itch.", "We failed, start over, and try again.",
     "It failed. Start over, and use blue.", "Start over.", "Do we start over?",
     "It failed. Start over?",
+    // An aside or a quote is not a request.
+    "Keep the draft. (Start over. Then compare both.)",
+    "Keep the draft. (It is old. Start over. Then compare both.)",
+    "He was clear. “Start over. Then call me.”",
 ])
 func ordinarySpeechClearsNothing(_ text: String) {
     #expect(StartOver.split(text) == nil)
