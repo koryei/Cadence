@@ -26,6 +26,8 @@ public struct HistoryEntry: Codable, Sendable, Equatable, Identifiable {
     public var text: String?
     /// What the engine heard, before tidying. Kept because tidying removes words.
     public var originalText: String?
+    /// What the person cleared by saying "start over". It never reached the cursor.
+    public var discardedText: String?
     /// The engine reached its limit, so words may be missing at the end.
     public var mayBeIncomplete = false
     /// What went wrong, in plain language.
@@ -41,7 +43,8 @@ public struct HistoryEntry: Codable, Sendable, Equatable, Identifiable {
 
     /// The recording is the only full copy of the words until there is a
     /// complete transcript, so until then it stays for as long as its entry.
-    var needsRecording: Bool { text == nil || mayBeIncomplete }
+    /// It also stays if words were cleared by voice, in case that was a mistake.
+    public var needsRecording: Bool { text == nil || mayBeIncomplete || discardedText != nil }
 }
 
 /// How long each step took, in seconds. Stored only in local history.

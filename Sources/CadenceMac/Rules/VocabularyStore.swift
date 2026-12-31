@@ -1,5 +1,6 @@
 import CadenceCleanup
 import CadenceCore
+import CadenceFormatting
 import Foundation
 import Synchronization
 
@@ -102,9 +103,16 @@ public final class VocabularyStore: Sendable {
 
     /// Turns what the engine wrote into the text to insert.
     ///
-    /// - Parameter terms: names that were on the screen at the key press.
-    public func clean(_ transcript: String, using terms: [ScreenTerm] = []) -> String {
-        state.withLock { $0.pipeline }.tidy(transcript, using: terms)
+    /// - Parameters:
+    ///   - terms: names that were on the screen at the key press.
+    ///   - style: how text should look in the app it goes to.
+    ///   - startsLowercase: for the casual style only.
+    public func clean(
+        _ transcript: String, using terms: [ScreenTerm] = [], style: WritingStyle = .plain,
+        startsLowercase: Bool = false
+    ) -> String {
+        state.withLock { $0.pipeline }
+            .tidy(transcript, using: terms, style: style, startsLowercase: startsLowercase)
     }
 
     private func save<Element>(_ elements: [Element], to file: EntryFile<Element>) throws {

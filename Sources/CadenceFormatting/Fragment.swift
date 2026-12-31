@@ -226,6 +226,12 @@ extension Fragment {
     /// A dash or a dot written on its own, which is how a bullet begins.
     var isBulletMarker: Bool { text == "-" || text == "•" }
 
+    /// "1." at the start of a line.
+    var isListNumber: Bool {
+        spacing != .space && mark == "." && openingMark.isEmpty && stem.count == 1
+            && stem.allSatisfy(\.isNumber)
+    }
+
     /// A figure this module wrote: "25", "4,000", "$35", "15%", "March 5" or
     /// "3:30 PM". Used only to tell prose from a file name or a web address.
     var isFigure: Bool { Self.looksLikeFigure(stem) }

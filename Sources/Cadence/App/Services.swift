@@ -1,5 +1,6 @@
 import AppKit
 import CadenceCore
+import CadenceFormatting
 import CadenceMac
 
 /// Creates every part of Cadence and connects them. This is the only place that
@@ -47,12 +48,21 @@ final class Services {
                 try EngineProcess(executable: engine, model: model.url, clock: clock)
             },
             cleanUp: { vocabulary.clean($0) })
+        parts.startOver = { [settings] in
+            settings.current.clearsByVoice ? StartOver.split($0) : nil
+        }
         // Without a matcher nothing would use the names, so the screen stays unread.
         if matcher != nil {
             let screen = ScreenReader()
-            parts.beginCleanUp = {
-                let terms = screen.begin()
-                return { vocabulary.clean($0, using: terms.finish()) }
+            parts.beginCleanUp = { [settings] in
+                let seen = screen.begin()
+                let choices = settings.current
+                return { transcript in
+                    let context = seen.finish()
+                    return vocabulary.clean(
+                        transcript, using: context.terms, style: choices.style(for: context.app),
+                        startsLowercase: choices.startsCasualLowercase)
+                }
             }
         }
         session = DictationSession(parts)
@@ -154,7 +164,7 @@ final class Services {
             title: "Cadence Settings", size: NSSize(width: 520, height: 420)
         ) { [unowned self] in
             SettingsView(
-                general: generalActions, updater: updater, vocabulary: vocabulary,
+                general: generalActions, updater: updater, settings: settings, vocabulary: vocabulary,
                 initialHotkey: monitor.choice)
         }
     }

@@ -38,8 +38,8 @@ struct ScreenTermTests {
         let collector = TermCollector()
         let term = ScreenTerm(spelling: "Whop", source: .windowTitle, isDistinctive: false)
         collector.add([term])
-        #expect(collector.finish() == [term])
+        #expect(collector.finish().terms == [term])
         collector.add([term])
-        #expect(collector.finish().isEmpty)
+        #expect(collector.finish() == ScreenContext())
     }
 }

@@ -41,7 +41,8 @@ let package = Package(
     package.products.append(.executable(name: "Cadence", targets: ["Cadence"]))
     package.targets += [
         .executableTarget(
-            name: "Cadence", dependencies: ["CadenceCleanup", "CadenceCore", "CadenceMac"]),
+            name: "Cadence",
+            dependencies: ["CadenceCleanup", "CadenceCore", "CadenceFormatting", "CadenceMac"]),
         .testTarget(name: "CadenceTests", dependencies: ["Cadence"]),
     ]
 #else

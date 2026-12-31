@@ -64,6 +64,9 @@ Dictations are kept in History on your Mac for 30 days, readable only by your us
 account. Recordings that could not be turned into text stay until you delete them.
 Everything is in `~/Library/Application Support/Cadence`.
 
+If you switch on **Clear text by voice**, what you clear by saying "start over" or "scratch
+that" stays in History as well, with its recording.
+
 If you correct a name within a few seconds of dictating it, Cadence remembers your
 spelling. To do that it looks again at the text it just inserted, for 4 to 6 seconds,
 and keeps only the corrected word. It never reads password fields. What it learned is

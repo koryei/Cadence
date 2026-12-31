@@ -278,6 +278,43 @@ hints that way. Everything above therefore works on the text the model produced,
 the model. It also cannot repair a word heard as a different word; only the four parts
 that decide whether a person edits are ours to win.
 
+### Writing for the app in front
+
+The owner's specification, given 2026-12-30. Tidying a transcript must stay under 2 ms in
+total, cost nothing while idle and use no network. Faithful beats polished here as
+everywhere: when a rule is unsure, the words stay as they were said. Each part is a pull
+request of its own, so that any of them can be taken out again.
+
+1. **Styles by app.** Chosen at the key press from the app in front, or from the tab title
+   in a browser, in under 0.2 ms.
+   - *Code and Terminal:* keep the case and the symbols of code, and write commands as
+     commands. In a terminal nothing we write may contain a line break, because a line
+     break runs the command.
+   - *Email:* the greeting and the sign-off go on lines of their own, with full
+     punctuation.
+   - *Chat:* like everywhere else, unless the person chooses the casual style: no full
+     stop after one short sentence and, as a further choice, a lowercase start.
+   - A simple choice per app in Settings.
+2. **Spoken structure**, in under 0.5 ms. "Number one … number two …" and "First, …
+   Second, … Third, …" become a list, only when it is clearly a list. "New line" and "new
+   paragraph" need a pause on both sides.
+3. **"Start over" and "scratch that"** clear what was dictated so far. Off unless chosen.
+   What is cleared, text and audio, stays in History.
+4. **Learning from corrections** watches for 4 seconds after the text is inserted.
+
+The choice of a style per app, the casual chat style and the "start over" switch are
+settings. The owner approved them as exceptions to principle 6, "One good default beats a
+setting", on 2026-12-30. See `PRINCIPLES.md`.
+
+**Why "start over" works at release and not while the key is held.** The only text we have
+during a recording is the draft made at a pause of 0.3 seconds, and a draft cannot tell a
+command from the beginning of a sentence. "Start over. [pause] with the new design" looks
+exactly like the command until the rest is heard, and by then the words would be gone.
+Drafts also do not exist without a pause, in the first moments while the engine loads, or
+after 60 seconds. The finished transcript has none of these problems, so the decision is
+made there. The result is the same text; what is missing is a sign on screen at the moment
+of speaking.
+
 ### The Zero Edit Rate ruler changed on 2026-12-30
 
 Voice Arena publishes the public test split of the dataset behind its leaderboard: 151
