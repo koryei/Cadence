@@ -58,8 +58,12 @@ jobs:
       # The Voice Arena scorer needs no model, so it is checked like the rest.
       - run: python3 bench/voicearena/test_score.py
       # The check for words nobody said, and the fine-tuning scripts around it.
-      - run: python3 bench/finetune/test_unsaid.py
-      - run: python3 bench/finetune/test_finetune.py
+      # With numpy and torch, because the tests that need them are skipped without.
+      - run: |
+          python3 -m venv "$RUNNER_TEMP/finetune"
+          "$RUNNER_TEMP/finetune/bin/pip" install --quiet numpy torch
+          "$RUNNER_TEMP/finetune/bin/python" bench/finetune/test_unsaid.py
+          "$RUNNER_TEMP/finetune/bin/python" bench/finetune/test_finetune.py
       - run: python3 bench/scripts/smoke_test.py bench/.build/release
         timeout-minutes: 4
       # These two come to the front and type, so only on a build server.

@@ -4,7 +4,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from unsaid import share, unsaid  # noqa: E402
+from unsaid import inserted, share, unsaid  # noqa: E402
 
 
 class LeavingOut(unittest.TestCase):
@@ -51,6 +51,17 @@ class Planted(unittest.TestCase):
         planted = clean[:-1] + [("Can you send the full report to Marta by Friday?", self.SAID)]
         self.assertEqual(share(clean), 0)
         self.assertGreater(share(planted), 0)
+
+
+class Invented(unittest.TestCase):
+    def test_a_mishearing_is_not_an_invention(self):
+        self.assertEqual(inserted("we will meat at noon", "we will meet at noon"), 0)
+        self.assertEqual(inserted("in 1905 we met", "in nineteen oh five we met"), 0)
+
+    def test_a_word_where_nothing_was_said_is_one(self):
+        self.assertEqual(inserted("we will meet at noon honestly", "we will meet at noon"), 1)
+        self.assertEqual(inserted("we will really surely meet", "we will meet"), 2)
+        self.assertEqual(inserted("thank you", ""), 2)
 
 
 class Numbers(unittest.TestCase):

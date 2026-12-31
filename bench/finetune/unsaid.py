@@ -117,29 +117,84 @@ def stands_for(figure, said):
     return digits.rstrip("0").rstrip(".") in ways if digits.endswith(".00") else False
 
 
-def unsaid(text, spoken):
-    """(how many written words nobody said, how many words were said)."""
-    written, said = written_words(text), spoken_words(spoken)
+def align(written, said):
+    """The cheapest way to find the written words among the said ones, in order.
+
+    Returns the cost table and, for every cell, the step that led to it: (row, column, matched).
+    """
     number = [is_number_word(w) or w in BETWEEN for w in said]
-    cost = [[0] * (len(said) + 1)]
+    cost, steps = [[0] * (len(said) + 1)], [[(0, j - 1, False) for j in range(len(said) + 1)]]
     for i, word in enumerate(written):
-        before, row = cost[-1], [i + 1]
+        before, row, how = cost[-1], [i + 1], [(i, 0, False)]
         for j, heard in enumerate(said):
-            best = min(before[j] + (word != heard), before[j + 1] + 1, row[j])
+            # In this order, so that a tie prefers a match, then a swap, then leaving a said word out.
+            best, step = before[j] + (word != heard), (i, j, word == heard)
+            if row[j] < best:
+                best, step = row[j], (i + 1, j, False)
+            if before[j + 1] + 1 < best:
+                best, step = before[j + 1] + 1, (i, j + 1, False)
             # "nursery maid" and "nurserymaid" are the same words, joined or not.
-            if j and word == said[j - 1] + heard:
-                best = min(best, before[j - 1])
-            elif i and isinstance(word, str) and isinstance(written[i - 1], str) and written[i - 1] + word == heard:
-                best = min(best, cost[-2][j])
+            if j and word == said[j - 1] + heard and before[j - 1] <= best:
+                best, step = before[j - 1], (i, j - 1, True)
+            elif i and isinstance(word, str) and isinstance(written[i - 1], str) and written[i - 1] + word == heard and cost[-2][j] <= best:
+                best, step = cost[-2][j], (i - 1, j, True)
             if isinstance(word, tuple):
                 for start in range(j, max(-1, j - LONGEST_NUMBER), -1):
                     if not number[start]:
                         break
                     if before[start] < best and stands_for(word, tuple(said[start:j + 1])):
-                        best = before[start]
+                        best, step = before[start], (i, start, True)
             row.append(best)
+            how.append(step)
         cost.append(row)
-    return cost[-1][-1], len(said)
+        steps.append(how)
+    return cost, steps
+
+
+def unsaid(text, spoken):
+    """(how many written words nobody said, how many words were said)."""
+    said = spoken_words(spoken)
+    return align(written_words(text), said)[0][-1][-1], len(said)
+
+
+def matches(written, said):
+    """Which written words were said, and which said words were written: two lists of booleans."""
+    _, steps = align(written, said)
+    i, j, found, used = len(written), len(said), [False] * len(written), [False] * len(said)
+    while i or j:
+        up, left, matched = steps[i][j]
+        if matched:
+            found[up:i] = [True] * (i - up)
+            used[left:j] = [True] * (j - left)
+        i, j = up, left
+    return found, used
+
+
+def inserted(text, spoken):
+    """Words written where nothing was said that could have been misheard: pure inventions.
+
+    Between two words that were found, each unknown word may be a mishearing of one said word.
+    Those that are left over have nothing to stand for.
+    """
+    written, said = written_words(text), spoken_words(spoken)
+    found, used = matches(written, said)
+    out = unknown = free = 0
+    i = j = 0
+    while i < len(written) or j < len(said):
+        if i < len(written) and not found[i]:
+            unknown, i = unknown + 1, i + 1
+        elif j < len(said) and not used[j]:
+            free, j = free + 1, j + 1
+        else:
+            out, unknown, free = out + max(0, unknown - free), 0, 0
+            while i < len(written) and found[i] and j < len(said) and used[j]:
+                i, j = i + 1, j + 1
+            # Joined words and figures use up different numbers of words on the two sides.
+            while i < len(written) and found[i] and not (j < len(said) and used[j]):
+                i += 1
+            while j < len(said) and used[j] and not (i < len(written) and found[i]):
+                j += 1
+    return out + max(0, unknown - free)
 
 
 def share(pairs):

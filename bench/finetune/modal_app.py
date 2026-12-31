@@ -11,8 +11,9 @@
 
 Four things keep the cost down, and each works without the others:
 
-1. The launcher asks Modal what has been spent, adds the most this run could cost, and
-   refuses to start if that is over the cap.
+1. The launcher takes the higher of what Modal says has been spent and its own ledger, adds the
+   most this run could cost, and refuses to start if that is over the cap. Modal's figure can
+   lag. The ledger holds a run at its highest possible cost until it has answered.
 2. Modal ends the run after TIMEOUT, whatever it is doing.
 3. Training stops by itself when its own clock says the budget is used.
 4. There is one machine at most and no retry. A run that Modal moves to another machine does
@@ -20,6 +21,7 @@ Four things keep the cost down, and each works without the others:
 
 No recording or text of the Voice Arena set is sent. Modal's volume is deleted afterwards.
 """
+import json
 import pathlib
 import re
 import subprocess
@@ -32,6 +34,7 @@ CAP = 15.00                      # dollars, for everything together: the owner's
 CORES, MEMORY_GIB = 4, 24
 DOLLARS_PER_HOUR = 0.99 + CORES * 0.0473 + MEMORY_GIB * 0.008  # `modal billing rates`, 2026-12-31: A10G, processor, memory
 TIMEOUT = 100 * 60               # seconds
+LEDGER = pathlib.Path(__file__).resolve().parent / "../../vendor/finetune/ledger.json"  # not in git
 STARTUP = 10 * 60                # the longest a machine may take to get ready, counted as paid
 
 app = modal.App("cadence-finetune-pilot")
@@ -76,13 +79,26 @@ def already_spent():
     return float(found[1].replace(",", ""))
 
 
+def ledger(change=None):
+    """What our own book says, in dollars, after adding or correcting one run."""
+    book = json.loads(LEDGER.read_text()) if LEDGER.exists() else {}
+    if change:
+        book |= change
+        LEDGER.parent.mkdir(parents=True, exist_ok=True)
+        LEDGER.write_text(json.dumps(book, indent=1))
+    return sum(book.values())
+
+
 @app.local_entrypoint()
-def main(name: str, steps: int = 900, every: int = 150, validate: int = 240, batch: int = 16, dollars: float = 2.0, spent_elsewhere: float = 0.0):
-    """`spent_elsewhere`: dollars that Modal's summary does not show yet, since it can lag."""
-    spent = max(already_spent(), spent_elsewhere)
+def main(name: str, steps: int = 900, every: int = 150, validate: int = 240, batch: int = 16, dollars: float = 2.0):
+    spent = max(already_spent(), ledger())
     worst = (TIMEOUT + STARTUP) / 3600 * DOLLARS_PER_HOUR
     print(f"spent ${spent:.2f}, this run at most ${worst:.2f}, cap ${CAP:.2f}")
     if spent + worst > CAP:
         raise SystemExit("This could go over the cap, so it was not started")
+    ledger({name: worst})
     options = ["--steps", str(steps), "--every", str(every), "--validate", str(validate), "--batch", str(batch)]
-    print(pilot.remote(name, options, dollars))
+    result = pilot.remote(name, options, dollars)
+    if "minutes" in result:  # half as much again, for the time before and after our own clock
+        ledger({name: min(worst, 1.5 * result["minutes"] / 60 * DOLLARS_PER_HOUR + 0.05)})
+    print(result)

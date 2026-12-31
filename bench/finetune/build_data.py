@@ -1,6 +1,6 @@
 """Builds the training and validation windows, on this computer, without spending anything.
 
-    build_data.py ami | libritts | synthetic | check     [--data vendor/finetune]
+    build_data.py ami | libritts | synthetic | pairs | check     [--data vendor/finetune]
 
 A window is up to 30 seconds of sound, as the engine hears it, with what was said, what was
 meant, and the time of each sentence. Three sources, and no others:
@@ -301,6 +301,37 @@ def open_voice(models):
     VOICE = Kokoro.from_session(session, str(models / "voices-v1.0.bin"))
 
 
+def in_sentences(text):
+    # Not after "a.m." or "Mr.", which are followed by more of the same sentence.
+    return re.split(r"(?<=[.?!])(?<!\b[ap]\.m\.)(?<!\bMr\.)(?<!\bDr\.) +(?=[A-Z])", text.strip())
+
+
+def honest(said, meant):
+    """A written pair as [(said, meant)] a sentence each, or None if it may not be used.
+
+    Every sentence must still be there, and may hold only words that were said in it.
+    """
+    pairs = list(zip(in_sentences(said), in_sentences(meant)))
+    if len(in_sentences(said)) != len(in_sentences(meant)):
+        # A dictation is then one stretch of text, but only if it is one sentence that is meant.
+        pairs = [(said.strip(), meant.strip())] if len(in_sentences(meant)) == 1 and len(in_sentences(said)) == 1 else []
+    return pairs if pairs and all(m and not unsaid(m, s)[0] for s, m in pairs) else None
+
+
+def read_pairs(folder, count):
+    """Pairs that were written by hand or by another tool, checked one by one and drawn evenly from each file."""
+    files, refused = [], 0
+    for path in sorted(folder.glob("*.jsonl")):
+        rows = [json.loads(line) for line in path.read_text().splitlines()]
+        good = [pairs for row in rows if (pairs := honest(row["said"], row["meant"]))]
+        refused += len(rows) - len(good)
+        random.Random(path.name).shuffle(good)
+        files.append(good)
+    print(f"{sum(map(len, files))} pairs may be used, {refused} were refused", flush=True)
+    longest = max(map(len, files))
+    return [good[i] for i in range(longest) for good in files if i < len(good)][:count]
+
+
 def speak(job):
     """One dictation: its sound, and its sentences with their times."""
     part, seed, more = job
@@ -308,7 +339,7 @@ def speak(job):
     voice, speed = r.choice(VOICES[part]), r.uniform(0.9, 1.3)
     clips, sentences, at = [np.zeros(int(r.uniform(0.1, 0.5) * RATE), np.int16)], [], 0.0
     at = len(clips[0]) / RATE
-    for said, meant in scripts.dictation(r, part, more):
+    for said, meant in more if isinstance(more, list) else scripts.dictation(r, part, more):
         sound, rate = VOICE.create(said, voice=voice, speed=speed, lang="en-gb" if voice[0] == "b" else "en-us")
         sound = resample(sound, rate)
         pause = np.zeros(int(r.uniform(0.1, 0.8) * RATE), np.int16)
@@ -332,17 +363,37 @@ def build_synthetic(data, first, count, workers, models):
             writer.close()
 
 
+def build_pairs(data, folder, count, workers, models):
+    pairs = read_pairs(folder, count)
+    with multiprocessing.Pool(workers, open_voice, (models,)) as pool:
+        writer = Writer(data / "windows", "synthetic", "train", "-pairs")
+        for voice, sound, sentences in pool.imap(speak, [("train", f"pair-{i}", pair) for i, pair in enumerate(pairs)], chunksize=4):
+            if len(sound) <= WINDOW * RATE:
+                writer.add(voice, sound, sentences)
+        writer.close()
+
+
 # --- Checks -----------------------------------------------------------------
 
-def phrases(text, size=8):
+def runs_of(text, size):
     text = score.words(text)
     return {tuple(text[i:i + size]) for i in range(len(text) - size + 1)}
+
+
+def short_leak(row, known):
+    """A whole sentence of five to seven words that stands in a test clip. Shorter ones, such as
+    "Thank you very much", are everyday phrases and prove nothing."""
+    for sentence in [row["said"], *(text for _, _, text in row["sentences"])]:
+        words = tuple(score.words(sentence))
+        if 5 <= len(words) < 8 and words in known[len(words)]:
+            return " ".join(words)
+    return None
 
 
 def check(data, manifest):
     """Stops if a target holds a word nobody said, if a person is on both sides, or if a test clip leaked."""
     clips = json.loads(manifest.read_text())["clips"]
-    banned = set().union(*(phrases(c[key]) for c in clips for key in ("reference", "spoken")))
+    known = {size: set().union(*(runs_of(c[key], size) for c in clips for key in ("reference", "spoken"))) for size in (5, 6, 7, 8)}
     people, faults = collections.defaultdict(set), []
     for path in sorted((data / "windows").glob("*.jsonl")):
         part = path.name.split(".")[1]
@@ -354,8 +405,10 @@ def check(data, manifest):
                 faults.append(f"{row['id']}: {row['source']} is not an approved source")
             if unsaid(row["meant"], row["said"])[0]:
                 faults.append(f"{row['id']}: the meant text holds a word nobody said")
-            if phrases(row["said"]) & banned or phrases(row["meant"]) & banned:
+            if runs_of(row["said"], 8) & known[8] or runs_of(row["meant"], 8) & known[8]:
                 faults.append(f"{row['id']}: shares eight words in a row with a Voice Arena clip")
+            elif short_leak(row, known):
+                faults.append(f"{row['id']}: a whole sentence stands in a Voice Arena clip")
             left, said = left + len(row["meant"].split()), said + len(row["said"].split())
         hours = sum(row["samples"] for row in rows) / RATE / 3600
         print(f"{path.stem}: {len(rows)} windows, {hours:.2f} h, {len({row['speaker'] for row in rows})} speakers, "
@@ -371,10 +424,11 @@ def check(data, manifest):
 def main():
     root = HERE.parents[1]
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("what", choices=["ami", "libritts", "synthetic", "check"])
+    parser.add_argument("what", choices=["ami", "libritts", "synthetic", "pairs", "check"])
     parser.add_argument("--data", type=pathlib.Path, default=root / "vendor/finetune")
     parser.add_argument("--voicearena", type=pathlib.Path, default=root / "vendor/voicearena/manifest.json")
     parser.add_argument("--voice-models", type=pathlib.Path, help="the folder with kokoro-v1.0.onnx and voices-v1.0.bin")
+    parser.add_argument("--pairs", type=pathlib.Path, help="pairs: a folder of .jsonl files with `said` and `meant`")
     parser.add_argument("--hours", type=float, default=12, help="libritts: hours of training sound")
     parser.add_argument("--count", type=int, default=2600, help="synthetic: training dictations")
     parser.add_argument("--first", type=int, default=0, help="synthetic: a second set from this number on, in files of its own (see scripts.dictation)")
@@ -387,6 +441,8 @@ def main():
         build_libritts(args.data, args.hours)
     elif args.what == "synthetic":
         build_synthetic(args.data, args.first, args.count, args.workers, args.voice_models)
+    elif args.what == "pairs":
+        build_pairs(args.data, args.pairs, args.count, args.workers, args.voice_models)
     elif not check(args.data, args.voicearena):
         sys.exit("The data must not be used.")
 

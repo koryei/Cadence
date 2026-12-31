@@ -77,12 +77,33 @@ class Gate(unittest.TestCase):
         found = self.reasons(after, before)
         self.assertTrue(found[0].startswith("words nobody said clearly rose in ami"), found)
 
+    def test_a_bad_habit_cannot_be_paid_for_with_better_hearing(self):
+        # The starting model mishears a word in every clip. The tuned one hears perfectly.
+        before = self.texts(**{f"{s}{i}": "We will meat at the station at noon." for s in ("ami", "libritts") for i in range(60)})
+        self.assertEqual(self.reasons(self.texts(), before), [])
+        habit = self.texts(**{f"ami{i}": "We will meet at the station at noon, honestly." for i in range(60)})
+        self.assertTrue(any("honestly" in reason for reason in self.reasons(habit, before)))
+        gone = self.texts(**{f"ami{i}": "We will meet." for i in range(3)})
+        self.assertTrue(any("a stretch of words is gone" in reason for reason in self.reasons(gone, before)))
+
+    def test_added_and_lost_words_decide_which_checkpoint_is_best(self):
+        clean = gate.measure(self.RECORDS, self.texts(ami0="We will meet at the station at noon noon."))
+        lossy = gate.measure(self.RECORDS, self.texts(ami0="We will."))
+        self.assertLess(gate.rank(clean), gate.rank(lossy))
+
     def test_the_self_test_runs(self):
         gate.self_test(self.RECORDS, self.texts())
 
 
 @needs_numpy
 class Data(unittest.TestCase):
+    def test_a_written_pair_must_keep_every_sentence(self):
+        from build_data import honest
+        self.assertEqual(honest("Um, send it at nine a m to Mia. Thanks.", "Send it at 9 a.m. to Mia. Thanks."),
+                         [("Um, send it at nine a m to Mia.", "Send it at 9 a.m. to Mia."), ("Thanks.", "Thanks.")])
+        self.assertIsNone(honest("Send it. The old plan. Scratch that.", "Send it."))
+        self.assertIsNone(honest("Send it to Mia.", "Please send it to Mia."))
+
     def test_marks_are_tidied_after_words_are_left_out(self):
         from build_data import tidy
         self.assertEqual(tidy([(",", True), ("so", False), (",", True), (",", True), ("we", False), ("go", False), (",", True), (".", True)]), "So, we go.")

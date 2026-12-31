@@ -6,8 +6,10 @@ It runs the same on a processor and on a rented GPU. In `run`, it leaves:
 
 - `log.jsonl` and `texts-STEP.json`: every checkpoint with its scores, and what it wrote
 - `HALTED.json`: only if the gate stopped the run, with the reasons
-- `lora.pt` and `ggml-tuned-q8_0.bin`: the best checkpoint that passed the gate. If none
-  passed, there are none.
+- `ggml-tuned-q8_0.bin` with `CREDITS.txt`: the best checkpoint that passed the gate, which is
+  the one with the fewest added and lost words. The gate reads this very file, not the finer
+  weights it was made from. If no checkpoint passed, there is no file.
+- `lora-STEP.pt`: the corrections at every checkpoint, passed or not
 
 The Voice Arena clips are never here. They are scored once, afterwards, on our own computer.
 """
@@ -30,6 +32,15 @@ from tuned import MOST_TOKENS, RATE, Tuned, load_pcm, ref  # noqa: E402
 # The approved sources, and how often a training window is drawn from each. Drawn by source
 # and not by window, because AMI has many short windows and would crowd out the others.
 MIX = {"ami": 0.25, "libritts": 0.5, "synthetic": 0.25}
+CREDITS = """This speech model is OpenAI's Whisper small.en (MIT licence), trained further by the Cadence project with:
+
+- The AMI Meeting Corpus, https://groups.inf.ed.ac.uk/ami/corpus/, CC BY 4.0
+- LibriTTS-R by Koizumi et al., from LibriTTS by Zen et al., https://www.openslr.org/141/, CC BY 4.0
+- Sentences written for Cadence and read by Kokoro-82M voices, https://huggingface.co/hexgrad/Kokoro-82M, Apache 2.0
+
+Changes: words that speakers took back were left out, spellings were made American, and noise was added.
+CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+"""
 SILENCE_SHARE = 0.06
 WINDOW = 30.0
 
@@ -78,7 +89,7 @@ def validation(folder, limit):
 
 
 def score_all(model, records, batch):
-    model.on, texts = model.on, {}
+    texts = {}
     order = sorted(records, key=lambda row: len(row["pcm"]))  # similar lengths together finish together
     for at in range(0, len(order), batch):
         some = order[at:at + batch]
@@ -158,26 +169,39 @@ def train(args, spent=lambda: 0.0, saved=lambda: None):
         if step % args.every and step != args.steps and not over:
             continue
 
-        texts = score_all(model, records, args.batch)
+        # First of all, keep what was paid for: an error further down must not lose it.
+        torch.save({"step": step, "scale": model.scale, "lora": model.state()}, args.out / f"lora-{step}.pt")
+        saved()
+        # The 8-bit file is what would ship, so that is what is judged, and not the finer weights.
+        candidate = args.out / "candidate.bin"
+        sha256 = ggml_file.write(args.template, model.merged(), candidate)
+        with model.replaced_by(candidate):
+            texts = score_all(model, records, args.batch)
         keep(step, texts)
         clips = gate.measure(records, texts)
         show(f"step {step}", clips)
-        reasons, now = gate.reasons_to_stop(base, clips), gate.summary(clips)
-        log.write(json.dumps({"step": step, "loss": np.mean(losses[-args.every:]), "dollars": spent(), "stopped_for": reasons, **now}) + "\n")
+        reasons, now, versus = gate.reasons_to_stop(base, clips), gate.summary(clips), gate.comparison(base, clips)
+        print("  clips against the start:", json.dumps(versus), flush=True)
+        log.write(json.dumps({"step": step, "loss": np.mean(losses[-args.every:]), "dollars": spent(), "stopped_for": reasons,
+                              "sha256": sha256, "against_start": versus, **now}) + "\n")
         log.flush()
         if reasons:
             halted = reasons
+            candidate.unlink()
             break
-        if best is None or now["all"]["wer"] < best[0]:
-            best = (now["all"]["wer"], step)
-            torch.save({"step": step, "scale": model.scale, "lora": model.state()}, args.out / "lora.pt")
-            print("saved", ggml_file.write(args.template, model.merged(), args.out / "ggml-tuned-q8_0.bin"), flush=True)
+        if best is None or gate.rank(clips) < best["rank"]:
+            best = {"rank": gate.rank(clips), "step": step, "sha256": sha256}
+            candidate.replace(args.out / "ggml-tuned-q8_0.bin")
+            (args.out / "CREDITS.txt").write_text(CREDITS)
+            print(f"step {step} is the best so far, {sha256}", flush=True)
+        else:
+            candidate.unlink()
         saved()
         if over:
             print(f"stopped at the budget of ${args.dollars}", flush=True)
             break
     if halted:
-        (args.out / "HALTED.json").write_text(json.dumps({"step": step, "reasons": halted, "best_passing_step": best and best[1]}, indent=1))
+        (args.out / "HALTED.json").write_text(json.dumps({"step": step, "reasons": halted, "best_passing_step": best and best["step"]}, indent=1))
         print("HALTED BY THE GATE:\n  " + "\n  ".join(halted), flush=True)
     log.close()
     saved()

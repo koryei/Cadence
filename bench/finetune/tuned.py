@@ -10,6 +10,7 @@ alone: what is wanted here is a change in what gets written down.
 The port is reused so that validation decodes by the engine's own rules, with its time
 stamps and its way of moving through long recordings.
 """
+import contextlib
 import pathlib
 import sys
 
@@ -17,7 +18,9 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "accuracy-lab"))
+import ggml_file  # noqa: E402
 import whisper_ref as ref  # noqa: E402
 
 RATE = 16000
@@ -107,6 +110,17 @@ class Tuned(ref.Model):
             self.choosing = False
         texts = [[self.text(p).strip().decode("utf-8", "replace") for p in s["pieces"]] for s in states]
         return ["\n".join(filter(None, lines)) for lines in texts]
+
+    @contextlib.contextmanager
+    def replaced_by(self, path):
+        """For a while, the model is the one in this file: its rounded weights, without the LoRA."""
+        weights, on = self.w, self.on
+        self.w = {name: torch.tensor(values).reshape(weights[name].shape) for name, values in ggml_file.read(path).items()}
+        self.on = False
+        try:
+            yield self
+        finally:
+            self.w, self.on = weights, on
 
     def state(self):
         return {name: (down.detach().cpu(), up.detach().cpu()) for name, (down, up) in self.lora.items()}
