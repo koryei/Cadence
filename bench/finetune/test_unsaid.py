@@ -12,6 +12,12 @@ class LeavingOut(unittest.TestCase):
         for text in ("Send it on Friday.", "Friday.", ""):
             self.assertEqual(unsaid(text, "um send it on thursday no wait on friday")[0], 0, text)
 
+    def test_the_same_word_may_be_joined_or_split(self):
+        for text, said in (("the nursery maid", "the nurserymaid"), ("a south-west wind", "a southwest wind"), ("the website", "the web site"), ("All right, go", "alright go")):
+            self.assertEqual(unsaid(text, said)[0], 0, (text, said))
+        self.assertEqual(unsaid("the nursery made", "the nurserymaid")[0], 2)
+        self.assertEqual(unsaid("the big maid", "the nurserymaid")[0], 2)
+
     def test_a_stammer_is_not_a_time(self):
         self.assertEqual(unsaid("It's faster with a", "it's faster with a m")[0], 0)
 

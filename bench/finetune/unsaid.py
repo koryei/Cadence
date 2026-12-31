@@ -78,6 +78,7 @@ def figures(said):
 def written_words(text):
     """The words of a transcript. A figure becomes (its digits, may the point be ignored)."""
     text = text.lower().replace("’", "'")
+    text = re.sub(r"\balright\b", "all right", text).replace("per cent", "percent")  # one word, two spellings
     text = re.sub(r"(?<=\d),(?=\d{3})", "", text)
     text = re.sub(r"(\d)(?:st|nd|rd|th|s)\b", r"\1", text)
     text = re.sub(r"\b([ap])\.\s?m\b\.?", r"\1m", text)
@@ -125,6 +126,11 @@ def unsaid(text, spoken):
         before, row = cost[-1], [i + 1]
         for j, heard in enumerate(said):
             best = min(before[j] + (word != heard), before[j + 1] + 1, row[j])
+            # "nursery maid" and "nurserymaid" are the same words, joined or not.
+            if j and word == said[j - 1] + heard:
+                best = min(best, before[j - 1])
+            elif i and isinstance(word, str) and isinstance(written[i - 1], str) and written[i - 1] + word == heard:
+                best = min(best, cost[-2][j])
             if isinstance(word, tuple):
                 for start in range(j, max(-1, j - LONGEST_NUMBER), -1):
                     if not number[start]:

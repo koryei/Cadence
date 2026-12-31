@@ -30,7 +30,7 @@ from tuned import MOST_TOKENS, RATE, Tuned, load_pcm, ref  # noqa: E402
 # The approved sources, and how often a training window is drawn from each. Drawn by source
 # and not by window, because AMI has many short windows and would crowd out the others.
 MIX = {"ami": 0.25, "libritts": 0.5, "synthetic": 0.25}
-SILENCE_SHARE = 0.03
+SILENCE_SHARE = 0.06
 WINDOW = 30.0
 
 

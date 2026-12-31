@@ -145,6 +145,11 @@ def american(word):
     return word if not plain or not word.isascii() else plain.capitalize() if word[0].isupper() else plain
 
 
+def americanised(text):
+    """The spelling Whisper writes, so that the books do not teach it another one."""
+    return re.sub(r"[A-Za-z]+", lambda m: american(m[0]), re.sub(r"\b([Pp])er cent\b", r"\1ercent", text))
+
+
 def tidy(tokens):
     """The meant sentence from [(text, is a mark)]: no stray commas, and a capital to begin with."""
     out = ""
@@ -266,6 +271,7 @@ def build_libritts(data, hours):
                 clips, sentences, at = [], [], 0.0
                 for row in sorted(chapters[speaker, chapter], key=lambda row: row["id"]):
                     said, meant = row["text_normalized"].replace("’", "'"), row["text_original"].replace("’", "'")
+                    meant = americanised(meant)
                     if re.search(r"--|[\[\](){}_\"“”*/:;‘]|\d|\b[A-Z]{2,}\b", said + meant) or has_big_number(said) or unsaid(meant, said)[0]:
                         continue
                     sound = read_pcm(io.BytesIO(row["audio"]["bytes"]))
