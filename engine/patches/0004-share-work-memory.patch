@@ -1,0 +1,288 @@
+diff --git a/gate0/stage_run.blood b/gate0/stage_run.blood
+index 5e49d42ce9f783bb462ec0552fb1b4dd021beb59..617a7cba6391dab9e945c4c5eca3473c31d779d9 100644
+--- a/gate0/stage_run.blood
++++ b/gate0/stage_run.blood
+@@ -85,26 +85,26 @@ pub fn run_stage_enc(model: str, wav: str, first: str, n: str, dir: str) needs {
+     let slot: u32 = 3
+     let en = wb.Encoder.open(g, m, l, 4)?
+     let td = 1500 * m.cfg.d.to_u64() * 4
+-    let layers = m.cfg.n_text_layer.to_u64()
+     // Our mel window.
+     let e = g.begin()?
+     en.enc_window(e, mel, f0, nf)?
+     finish(e)?
+-    dump(en.x1, 0, 3000 * 256 * 4, "$dir/x1_ours.bin")?
++    dump(en.x1.buf, en.x1.off, 3000 * 256 * 4, "$dir/x1_ours.bin")?
+     // Conv stem and encoder output from the reference x1.
+-    en.x1.write(0, read_file(g, "$dir/x1.bin")?)?
++    en.x1.buf.write(en.x1.off, read_file(g, "$dir/x1.bin")?)?
+     let e2 = g.begin()?
+-    en.enc_body(e2, m)?
++    en.enc_conv(e2, m)?
+     finish(e2)?
+-    dump(en.conv, 0, td, "$dir/conv.bin")?
+-    dump(en.y, 0, td, "$dir/enc.bin")?
++    dump(en.conv.buf, en.conv.off, td, "$dir/conv.bin")?
++    let e_blocks = g.begin()?
++    en.enc_blocks(e_blocks, m)?
++    finish(e_blocks)?
++    dump(en.y.buf, en.y.off, td, "$dir/enc.bin")?
+     // Cross K and V from the reference encoder output.
+-    en.y.write(0, read_file(g, "$dir/xenc.bin")?)?
++    en.y.buf.write(en.y.off, read_file(g, "$dir/xenc.bin")?)?
+     let e3 = g.begin()?
+     en.enc_cross(e3, m, slot)?
+     finish(e3)?
+-    dump(en.ck, 0, layers * td, "$dir/ck.bin")?
+-    dump(en.cv, 0, layers * td, "$dir/cv.bin")?
+     let slot_bytes = en.slot_stride.to_u64() * 2
+     dump(en.kc, slot.to_u64() * slot_bytes, slot_bytes, "$dir/ckh.bin")?
+     dump(en.vc, slot.to_u64() * slot_bytes, slot_bytes, "$dir/cvh.bin")?
+diff --git a/src/encoder.blood b/src/encoder.blood
+index 64989fadde46f088d769a48e90b13c1ef97755fe..cd6b005ac4f1b20499912a1380928fc804be9ce6 100644
+--- a/src/encoder.blood
++++ b/src/encoder.blood
+@@ -4,6 +4,8 @@ namespace wb
+ 
+ priv const WIN: u32 = 3000
+ priv const CTX: u32 = 1500
++/// Decoder layers whose cross K and V are made together. Two fit in the memory the blocks need anyway.
++priv const CROSS_GROUP: u64 = 2
+ 
+ pub struct Encoder {
+     pub cfg: Config
+@@ -12,24 +14,26 @@ pub struct Encoder {
+     pub kc: Buf
+     pub vc: Buf
+     pub slot_stride: u32
++    /// The memory behind every field from `x1` to `cv`. See `Encoder.open`.
++    pub work: Buf
+     /// x1 [3000, 256], the conv1 input.
+-    pub x1: Buf
+-    /// gelu of conv2 [1500, d], before positions.
+-    pub conv: Buf
+-    /// The last LayerNorm output [1500, d]: after ln_post, the encoder output.
+-    pub y: Buf
+-    /// Cross K and V before half, f32 [layer][1500][d].
+-    pub ck: Buf
+-    pub cv: Buf
+-    priv h1: Buf
+-    priv x2: Buf
+-    priv h: Buf
+-    priv q: Buf
+-    priv k: Buf
+-    priv v: Buf
+-    priv a: Buf
+-    priv o: Buf
+-    priv g: Buf
++    pub x1: At
++    priv h1: At
++    priv x2: At
++    /// gelu of conv2 [1500, d], before positions. Only valid until `enc_blocks` runs.
++    pub conv: At
++    /// The last LayerNorm output [1500, d]: after ln_post, the encoder output. Inside a block it
++    /// also holds what the block adds to `h`, because the old value is no longer needed then.
++    pub y: At
++    priv h: At
++    priv q: At
++    priv k: At
++    priv v: At
++    priv a: At
++    priv g: At
++    /// Cross K and V before half, f32 [CROSS_GROUP][1500][d].
++    priv ck: At
++    priv cv: At
+     priv slots: Buf
+     priv zero: Buf
+     priv mm: EncMatmulPipes
+@@ -39,6 +43,19 @@ pub struct Encoder {
+ 
+ priv fn at0(b: Buf) -> At { At { buf: b, off: 0 } }
+ 
++/// The intermediate results share one buffer, because most are never needed at the same time. It is
++/// used in columns of one [1500, d] array each. Every row below starts after a barrier, so nothing
++/// in it is overwritten while a kernel still reads it:
++///
++///   column        0    1    2    3    4    5
++///   conv1         x1 . . . . . . . .  h1 . .      (h1 is at the end of the buffer)
++///   unfold        x2 . . . . . .      h1 . .
++///   conv2         x2 . . . . . . conv
++///   q, k, v       y    h    q    k    v
++///   attention          h    q    k    v    a
++///   out           y    h                   a
++///   fc1, fc2      y    h    g  . . . . . . .
++///   cross         y         ck . . .  cv . .
+ pub fn Encoder.open(g: Gpu, m: Model, l: Lanes, n_slots: u32) -> Encoder needs { GpuSys } fails { GpuError } {
+     let c = m.cfg
+     let d = c.d.to_u64()
+@@ -46,6 +63,10 @@ pub fn Encoder.open(g: Gpu, m: Model, l: Lanes, n_slots: u32) -> Encoder needs {
+     let ctx = CTX.to_u64()
+     let slot_stride = layers * c.n_head.to_u64() * ctx * 64
+     let td = ctx * d * 4
++    let x1_bytes = WIN.to_u64() * 256 * 4
++    // Six columns, or more for a model so narrow that x1 and h1 need the room.
++    let work_bytes = if x1_bytes + 2 * td > 6 * td { x1_bytes + 2 * td } else { 6 * td }
++    let work = g.buffer(work_bytes)?
+     let slot_ids: Vec<u8> = []
+     for i in 0u32..MAX_ROWS { slot_ids.push_u32_le(i) }
+     let slots = g.buffer(MAX_ROWS.to_u64() * 4)?
+@@ -56,20 +77,20 @@ pub fn Encoder.open(g: Gpu, m: Model, l: Lanes, n_slots: u32) -> Encoder needs {
+         kc: g.buffer(n_slots.to_u64() * slot_stride * 2)?,
+         vc: g.buffer(n_slots.to_u64() * slot_stride * 2)?,
+         slot_stride: slot_stride.to_u32(),
+-        x1: g.buffer(WIN.to_u64() * 256 * 4)?,
+-        conv: g.buffer(td)?,
+-        y: g.buffer(td)?,
+-        ck: g.buffer(layers * td)?,
+-        cv: g.buffer(layers * td)?,
+-        h1: g.buffer(WIN.to_u64() * d * 4)?,
+-        x2: g.buffer(3 * td)?,
+-        h: g.buffer(td)?,
+-        q: g.buffer(td)?,
+-        k: g.buffer(td)?,
+-        v: g.buffer(td)?,
+-        a: g.buffer(td)?,
+-        o: g.buffer(td)?,
+-        g: g.buffer(4 * td)?,
++        work: work,
++        x1: At { buf: work, off: 0 },
++        h1: At { buf: work, off: work_bytes - 2 * td },
++        x2: At { buf: work, off: 0 },
++        conv: At { buf: work, off: 3 * td },
++        y: At { buf: work, off: 0 },
++        h: At { buf: work, off: td },
++        q: At { buf: work, off: 2 * td },
++        k: At { buf: work, off: 3 * td },
++        v: At { buf: work, off: 4 * td },
++        a: At { buf: work, off: 5 * td },
++        g: At { buf: work, off: 2 * td },
++        ck: At { buf: work, off: 2 * td },
++        cv: At { buf: work, off: (2 + CROSS_GROUP) * td },
+         slots: slots,
+         zero: g.buffer(16)?,
+         mm: EncMatmulPipes.open(g, l)?,
+@@ -99,42 +120,48 @@ pub fn Encoder.enc_window(en: Encoder, e: Enc, mel: Mel, first: u32, n: u32) nee
+     if n == 0 || n > WIN || first.to_u64() + n.to_u64() > mel.n_frames.to_u64() {
+         fail GpuError { message: "window $first + $n is outside the ${mel.n_frames} mel frames" }
+     }
+-    en.ops.enc_mel_window(e, at0(mel.buf), at0(en.x1), first, n, mel.gmax)?
++    en.ops.enc_mel_window(e, at0(mel.buf), en.x1, first, n, mel.gmax)?
+     e.barrier()?
+ }
+ 
+-/// Groups 2 to 12: x1 to the encoder output in `y`.
+-pub fn Encoder.enc_body(en: Encoder, e: Enc, m: Model) needs { GpuSys } fails { GpuError } {
++/// Groups 2 to 4: x1 to the output of the two convolutions in `conv`.
++pub fn Encoder.enc_conv(en: Encoder, e: Enc, m: Model) needs { GpuSys } fails { GpuError } {
+     let w = m.weights
+     let d = en.cfg.d
+-    en.mm.enc(e, w, m.conv1, at0(en.x1), at0(en.h1), WIN, true)?
++    en.mm.enc(e, w, m.conv1, en.x1, en.h1, WIN, true)?
+     e.barrier()?
+-    en.ops.enc_unfold2(e, at0(en.h1), at0(en.x2), WIN, CTX, d, 2)?
++    en.ops.enc_unfold2(e, en.h1, en.x2, WIN, CTX, d, 2)?
+     e.barrier()?
+-    en.mm.enc(e, w, m.conv2, at0(en.x2), at0(en.conv), CTX, true)?
++    en.mm.enc(e, w, m.conv2, en.x2, en.conv, CTX, true)?
+     e.barrier()?
+-    en.ops.enc_add_ln(e, at0(en.conv), At { buf: w, off: m.enc_pos }, w, m.enc[0].self_attn.ln, at0(en.h), at0(en.y), CTX, d, CTX)?
++}
++
++/// Groups 5 to 12: `conv` to the encoder output in `y`.
++pub fn Encoder.enc_blocks(en: Encoder, e: Enc, m: Model) needs { GpuSys } fails { GpuError } {
++    let w = m.weights
++    let d = en.cfg.d
++    en.ops.enc_add_ln(e, en.conv, At { buf: w, off: m.enc_pos }, w, m.enc[0].self_attn.ln, en.h, en.y, CTX, d, CTX)?
+     e.barrier()?
+     let n_layers = m.enc.len()
+     for i in 0u64..n_layers {
+         let b = m.enc[i]
+         let s = b.self_attn
+-        en.mm.enc(e, w, s.q, at0(en.y), at0(en.q), CTX, false)?
+-        en.mm.enc(e, w, s.k, at0(en.y), at0(en.k), CTX, false)?
+-        en.mm.enc(e, w, s.v, at0(en.y), at0(en.v), CTX, false)?
++        en.mm.enc(e, w, s.q, en.y, en.q, CTX, false)?
++        en.mm.enc(e, w, s.k, en.y, en.k, CTX, false)?
++        en.mm.enc(e, w, s.v, en.y, en.v, CTX, false)?
+         e.barrier()?
+-        en.att.enc(e, at0(en.q), at0(en.k), at0(en.v), at0(en.a), CTX, en.cfg.n_head, 1)?
++        en.att.enc(e, en.q, en.k, en.v, en.a, CTX, en.cfg.n_head, 1)?
+         e.barrier()?
+-        en.mm.enc(e, w, s.out, at0(en.a), at0(en.o), CTX, false)?
++        en.mm.enc(e, w, s.out, en.a, en.y, CTX, false)?
+         e.barrier()?
+-        en.ops.enc_add_ln(e, at0(en.h), at0(en.o), w, b.mlp_ln, at0(en.h), at0(en.y), CTX, d, CTX)?
++        en.ops.enc_add_ln(e, en.h, en.y, w, b.mlp_ln, en.h, en.y, CTX, d, CTX)?
+         e.barrier()?
+-        en.mm.enc(e, w, b.fc1, at0(en.y), at0(en.g), CTX, true)?
++        en.mm.enc(e, w, b.fc1, en.y, en.g, CTX, true)?
+         e.barrier()?
+-        en.mm.enc(e, w, b.fc2, at0(en.g), at0(en.o), CTX, false)?
++        en.mm.enc(e, w, b.fc2, en.g, en.y, CTX, false)?
+         e.barrier()?
+         let next = if i + 1 < n_layers { m.enc[i + 1].self_attn.ln } else { m.enc_ln }
+-        en.ops.enc_add_ln(e, at0(en.h), at0(en.o), w, next, at0(en.h), at0(en.y), CTX, d, CTX)?
++        en.ops.enc_add_ln(e, en.h, en.y, w, next, en.h, en.y, CTX, d, CTX)?
+         e.barrier()?
+     }
+ }
+@@ -144,17 +171,25 @@ pub fn Encoder.enc_cross(en: Encoder, e: Enc, m: Model, slot: u32) needs { GpuSy
+     if slot >= en.n_slots { fail GpuError { message: "slot $slot of ${en.n_slots}" } }
+     let w = m.weights
+     let td = CTX.to_u64() * en.cfg.d.to_u64() * 4
+-    for l in 0u64..m.dec.len() {
+-        let .Some(c) = m.dec[l].cross else { fail GpuError { message: "decoder layer $l has no cross attention" } }
+-        en.mm.enc(e, w, c.k, at0(en.y), At { buf: en.ck, off: l * td }, CTX, false)?
+-        en.mm.enc(e, w, c.v, at0(en.y), At { buf: en.cv, off: l * td }, CTX, false)?
+-    }
+-    e.barrier()?
+     let layer = en.cfg.n_head.to_u64() * CTX.to_u64() * 64 * 2
+-    for l in 0u64..m.dec.len() {
+-        let sl = At { buf: en.slots, off: 4 * slot.to_u64() }
+-        en.ops.enc_kv_store(e, At { buf: en.ck, off: l * td }, At { buf: en.kc, off: l * layer }, sl, at0(en.zero), CTX, CTX, en.cfg.n_head, CTX, en.slot_stride)?
+-        en.ops.enc_kv_store(e, At { buf: en.cv, off: l * td }, At { buf: en.vc, off: l * layer }, sl, at0(en.zero), CTX, CTX, en.cfg.n_head, CTX, en.slot_stride)?
++    let sl = At { buf: en.slots, off: 4 * slot.to_u64() }
++    let n_layers = m.dec.len()
++    let first: u64 = 0
++    while first < n_layers {
++        let end = if first + CROSS_GROUP < n_layers { first + CROSS_GROUP } else { n_layers }
++        // The group before this one must be stored before its K and V are overwritten.
++        if first > 0 { e.barrier()? }
++        for l in first..end {
++            let .Some(c) = m.dec[l].cross else { fail GpuError { message: "decoder layer $l has no cross attention" } }
++            en.mm.enc(e, w, c.k, en.y, en.ck.plus((l - first) * td), CTX, false)?
++            en.mm.enc(e, w, c.v, en.y, en.cv.plus((l - first) * td), CTX, false)?
++        }
++        e.barrier()?
++        for l in first..end {
++            en.ops.enc_kv_store(e, en.ck.plus((l - first) * td), At { buf: en.kc, off: l * layer }, sl, at0(en.zero), CTX, CTX, en.cfg.n_head, CTX, en.slot_stride)?
++            en.ops.enc_kv_store(e, en.cv.plus((l - first) * td), At { buf: en.vc, off: l * layer }, sl, at0(en.zero), CTX, CTX, en.cfg.n_head, CTX, en.slot_stride)?
++        }
++        first = end
+     }
+ }
+ 
+@@ -162,7 +197,8 @@ pub fn Encoder.enc_cross(en: Encoder, e: Enc, m: Model, slot: u32) needs { GpuSy
+ pub fn Encoder.run(en: Encoder, g: Gpu, m: Model, mel: Mel, first: u32, n: u32, slot: u32) -> GpuSpan needs { GpuSys } fails { GpuError } {
+     let e = g.begin()?
+     en.enc_window(e, mel, first, n)?
+-    en.enc_body(e, m)?
++    en.enc_conv(e, m)?
++    en.enc_blocks(e, m)?
+     en.enc_cross(e, m, slot)?
+     e.submit()?
+     e.wait()?
+diff --git a/src/kernels/ops.metal b/src/kernels/ops.metal
+index 4593e5218905eb717966d00a84d03993fc51931e..5d46631da0d9f8f179613636d0a7ef302c107a05 100644
+--- a/src/kernels/ops.metal
++++ b/src/kernels/ops.metal
+@@ -10,7 +10,8 @@ kernel void lane_map(device float2 *out [[buffer(0)]], device const float *ramp
+ }
+ 
+ // sum = a + b[row % b_rows] and norm = LayerNorm(sum) * w + bias, per row of n_embd <= 1024.
+-// One threadgroup of 256 threads per row. a and sum may be the same buffer.
++// One threadgroup of 256 threads per row. a and sum may be the same buffer, and so may b and norm
++// when b_rows equals n_rows: a thread reads a[c] and b[c] before it writes the same places.
+ kernel void add_ln(device const float *a [[buffer(0)]], device const float *b [[buffer(1)]],
+                    device const float *w [[buffer(2)]], device const float *bias [[buffer(3)]],
+                    device float *sum [[buffer(4)]], device float *norm [[buffer(5)]],
