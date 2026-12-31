@@ -158,6 +158,12 @@ figure is 13 of 151, 8.6%; those six extra clips differ only by a line break.
 A second full run of all 151 clips came out character for character the same, so
 greedy decoding here is repeatable and these numbers can be checked again.
 
+## Other models on the same clips
+
+[`compare/`](compare/) runs other local speech models over these clips, and over
+the 252 `held-out` LibriSpeech clips, with the same scoring. What it found is in
+[voicearena-models-2026-12-30.md](../results/voicearena-models-2026-12-30.md).
+
 ## What is measured, and what is not
 
 Measured:
