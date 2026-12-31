@@ -48,6 +48,12 @@ enum CorrectionRules {
         return changes.unchanged > 0 && changes.unchanged * 2 >= changes.total
     }
 
+    /// Whether every word is still there and only new ones were added.
+    static func isKept(_ earlier: String, in text: String) -> Bool {
+        let changes = Changes(from: earlier, to: text)
+        return changes.unchanged == changes.total
+    }
+
     private static func correction(
         from old: [String], to written: String, isKnownName: (String) -> Bool,
         kind: (String) -> WordKind
@@ -203,6 +209,9 @@ struct CorrectionWatch {
             guard CorrectionRules.isStillThere(inserted, in: text) else { return false }
             latest = text
             looks = 0
+            // An edit that was taken back or changed again teaches nothing. Going on
+            // with the message leaves it as it is.
+            if let settled, !CorrectionRules.isKept(settled, in: text) { self.settled = nil }
         }
         looks += 1
         if isSettled { settled = text }

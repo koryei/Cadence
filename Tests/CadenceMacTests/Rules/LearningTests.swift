@@ -73,6 +73,19 @@ struct CorrectionTests {
         #expect(learned("Go to the shop now.", "Go to the Whop now.").isEmpty)
     }
 
+    @Test func anEditThatWasTakenBackDoesNotCount() {
+        var watch = CorrectionWatch(inserted: "Ask Zorvax now.")
+        for _ in 1...3 { _ = watch.see("Ask Zorvex now.") }
+        #expect(watch.settled == "Ask Zorvex now.")
+        _ = watch.see("Ask Zorvax now.")
+        #expect(watch.settled == nil)
+
+        // Going on with the message is no reason to forget it.
+        for _ in 1...3 { _ = watch.see("Ask Zorvex now.") }
+        _ = watch.see("Ask Zorvex now. And th")
+        #expect(watch.settled == "Ask Zorvex now.")
+    }
+
     @Test func halfTypedWordsAndSentMessagesDoNotCount() {
         var watch = CorrectionWatch(inserted: "Ask Koriey about it.")
         for text in ["Ask Kor about it.", "Ask Korye about it."] {
@@ -90,6 +103,45 @@ struct CorrectionTests {
         let isStillThere = watch.see("")
         #expect(!isStillThere)
         #expect(watch.settled == "Ask Koryei about it.")
+    }
+}
+
+/// Someone else's text around ours changes as well. None of that is a correction.
+struct InsertedSpanTests {
+    /// What is found of "Zorvax" after the field changed from `before` to `after`.
+    private func found(_ before: String, _ after: String) throws -> String? {
+        func reader(_ field: String) -> (Range<Int>) -> String? {
+            let units = Array(field.utf16)
+            return { $0.upperBound <= units.count ? String(decoding: units[$0], as: UTF16.self) : nil }
+        }
+        let start = try #require(before.range(of: "Zorvax")).lowerBound.utf16Offset(in: before)
+        let span = try #require(
+            InsertedSpan("Zorvax", at: start, fieldLength: before.utf16.count, read: reader(before)))
+        return span.current(fieldLength: after.utf16.count, read: reader(after))
+    }
+
+    @Test func editsOfOurTextAreFound() throws {
+        #expect(try found("Hi Zorvax abc", "Hi Zorvex abc") == "Zorvex")
+        #expect(try found("Hi Zorvax abc", "Hi Zorvaxia abc") == "Zorvaxia")
+        #expect(try found("Hi Zorvax", "Hi Zorvex and more") == "Zorvex and more")
+        #expect(try found("Zorvax", "Zorva") == "Zorva")
+    }
+
+    @Test(arguments: [
+        ("Hi Zorvax abc", "Hi Zorvax ab"), ("Hi Zorvax abc", "Hi Zorvax"),
+        ("Hi Zorvax abc", "Hi Zorvax abc and more"),
+    ])
+    func textAfterOursIsNotOurs(before: String, after: String) throws {
+        #expect(try found(before, after) == "Zorvax")
+    }
+
+    /// Where ours begins or ends is unclear then, so nothing may be learned.
+    @Test(arguments: [
+        ("Hello Zorvax abc", "Hell Zorvax abc"), ("Hello Zorvax abc", "Oh, hello Zorvax abc"),
+        ("Hello Zorvax abc", "Hello Zorvex ab"), ("Hello Zorvax abc", ""),
+    ])
+    func unclearPlacesAreLeftAlone(before: String, after: String) throws {
+        #expect(try found(before, after) == nil)
     }
 }
 
