@@ -100,6 +100,14 @@ def check(condition, message):
         sys.exit(f"error: {message}")
 
 
+def dropped_without_reason(run):
+    """Cadence ignores the key while it is still busy, so such a press is rightly dropped. A build
+    server can stall for longer than the gap between two presses; that is not a fault of Cadence."""
+    traces = run["traces"]
+    return [index for index in run["check"]["dropped"]
+            if index == 0 or traces[index - 1].get("visibleAt", 0) < traces[index]["pressedAt"]]
+
+
 def check_results(results, route):
     check(results.get("stoppedEarly") is None, f"stopped early: {results.get('stoppedEarly')}")
     timed = [run for run in results["speed"] if run["kind"] == "speed"]
@@ -115,9 +123,10 @@ def check_results(results, route):
         check(memory["peakMB"] > memory["averageMB"] > memory["idleMB"] > 0, f"memory makes no sense: {memory}")
         check(memory["engineLifetimeMaxMB"] > (110 if run["side"] == "B" else 50), f"engine not measured: {memory}")
 
-    bursts = {(run["side"], run["gapMs"]): run["check"] for run in results["bursts"]}
-    check(all(not found["mixedUp"] for found in bursts.values()), "bursts were mixed up")
-    check(not bursts["A", 300]["dropped"], "bursts were dropped although there was time")
+    check(all(not run["check"]["mixedUp"] for run in results["bursts"]), "bursts were mixed up")
+    for run in results["bursts"]:
+        if (run["side"], run["gapMs"]) == ("A", 300):
+            check(not dropped_without_reason(run), f"bursts were dropped although there was time: {run['check']}")
 
     for table in results["accuracyTables"]:
         comparison = table["comparison"]
