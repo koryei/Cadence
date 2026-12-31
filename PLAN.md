@@ -394,8 +394,11 @@ failures.
 
 - **Model:** no decision yet. The owner wants to see a comparison of models first.
   Until then "No bigger model" above is under review, and `base.en` stays the default.
-- **Contacts:** Cadence will ask for Contacts access during setup, to learn people's
-  names. Not built yet.
+- **Contacts:** Cadence asks for Contacts access during setup, to learn people's names.
+  It is optional. Built 2026-12-30, together with the name of the Mac account, which needs
+  no permission. Both are only held in memory. A misheard word becomes one of these names
+  only if it is no English word and no real name in `packaging/known-words.txt`, so "Corey"
+  is never changed into "Koryei".
 - **Releases:** work from this push is merged to `main` only. No new release until the
   owner has reviewed it.
 

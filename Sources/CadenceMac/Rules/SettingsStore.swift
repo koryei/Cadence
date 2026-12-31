@@ -10,6 +10,7 @@ public struct Settings: Codable, Sendable, Equatable {
     public var hasStartedSetup = false
     public var hasFinishedSetup = false
     public var updatesAutomatically = true
+    public var hasSkippedContacts = false
     /// Leaves the full stop off one short message in chat apps.
     public var isCasualInChat = false
     /// Starts casual messages with a small letter.
@@ -30,6 +31,7 @@ public struct Settings: Codable, Sendable, Equatable {
         hasFinishedSetup = (try? values.decode(Bool.self, forKey: .hasFinishedSetup)) ?? false
         updatesAutomatically =
             (try? values.decode(Bool.self, forKey: .updatesAutomatically)) ?? true
+        hasSkippedContacts = (try? values.decode(Bool.self, forKey: .hasSkippedContacts)) ?? false
         isCasualInChat = (try? values.decode(Bool.self, forKey: .isCasualInChat)) ?? false
         startsCasualLowercase =
             (try? values.decode(Bool.self, forKey: .startsCasualLowercase)) ?? false
