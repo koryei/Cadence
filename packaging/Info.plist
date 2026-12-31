@@ -26,6 +26,8 @@
 	<string>15.0</string>
 	<key>LSUIElement</key>
 	<true/>
+	<key>NSContactsUsageDescription</key>
+	<string>Cadence reads the names in your contacts to spell them right. They stay on this Mac and are never saved or sent.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Cadence listens while you dictate and turns your speech into text on this Mac.</string>
 </dict>

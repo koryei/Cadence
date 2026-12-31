@@ -21,8 +21,13 @@ public enum TranscriptCleaner {
     }
 
     /// Applies the fixed rules only.
-    public static func clean(_ transcript: String) -> String {
-        let words = repairPunctuation(in: splitIntoWords(transcript))
+    ///
+    /// - Parameter shapesSentences: false for code, where capitals and marks are
+    ///   not ours to change.
+    public static func clean(_ transcript: String, shapesSentences: Bool = true) -> String {
+        // In "ls ?" the mark is an argument of its own.
+        let split = splitIntoWords(transcript)
+        let words = shapesSentences ? repairPunctuation(in: split) : split
         var cleaned = removeHesitations(from: words)
 
         // If the person only said "um", keep it. Returning nothing would throw
@@ -30,8 +35,10 @@ public enum TranscriptCleaner {
         // words" outranks tidiness. Only silence (empty input) returns nothing.
         guard cleaned.contains(where: \.hasLetterOrNumber) else { return join(words) }
 
-        capitaliseSentences(in: &cleaned)
-        addFinalFullStop(to: &cleaned)
+        if shapesSentences {
+            capitaliseSentences(in: &cleaned)
+            addFinalFullStop(to: &cleaned)
+        }
         return join(cleaned)
     }
 

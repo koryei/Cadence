@@ -32,6 +32,16 @@
       "network": "REPLACE ME: region and connection",
       "hotkey": "cmd+shift+space",
       "style": "toggle"
+    },
+    {
+      "id": "fluidvoice",
+      "name": "FluidVoice",
+      "version": "REPLACE ME: the version you are measuring",
+      "bundleIdentifier": "com.FluidApp.app",
+      "processing": "local",
+      "network": "REPLACE ME: region and connection",
+      "hotkey": "right-option",
+      "style": "hold"
     }
   ]
 }

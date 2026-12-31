@@ -54,6 +54,9 @@ jobs:
       - run: swift build --package-path bench -c release
       - run: swift test --package-path bench
       - run: python3 bench/scripts/test_prepare_perf_clips.py
+      - run: python3 bench/scripts/test_unquantize.py
+      # The Voice Arena scorer needs no model, so it is checked like the rest.
+      - run: python3 bench/voicearena/test_score.py
       - run: python3 bench/scripts/smoke_test.py bench/.build/release
         timeout-minutes: 4
       # These two come to the front and type, so only on a build server.
@@ -80,6 +83,19 @@ jobs:
           name: app-screenshots
           path: ${{ runner.temp }}/screenshots
           retention-days: 7
+
+  # The steps that make a release disk image, signed with a certificate made on the spot
+  # and deleted afterwards. The real one is kept offline and never on a build server, so
+  # this is the only place the image itself is ever opened.
+  packaging:
+    name: Check the release disk image on Mac
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/check_packaging.sh
 
   installer:
     name: Install the published app on Mac
