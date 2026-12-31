@@ -37,7 +37,9 @@ enum SpokenLists {
 
     private struct Marker {
         let style: Style
-        /// Nil for "finally", which can stand for any number after the second.
+        /// Nil for "finally", which can stand for any number after the second. It
+        /// also tells that something took a while, so it only counts if a list was
+        /// announced.
         let value: Int?
         let words: Range<Int>
         /// Where the text before it ends, without an "and" that belongs to it.
@@ -52,11 +54,12 @@ enum SpokenLists {
 
     private static func list(startingAt first: Int, in fragments: [Fragment]) -> List? {
         guard let opening = marker(at: first, in: fragments), opening.value == 1 else { return nil }
+        let isAnnounced = announcesAList(before: opening.start, in: fragments)
         var markers = [opening]
         var index = opening.words.upperBound
         while index < fragments.count {
             if let next = marker(at: index, in: fragments), next.style == opening.style {
-                if next.value == markers.count + 1 || (next.value == nil && markers.count >= 2) {
+                if next.value == markers.count + 1 || (next.value == nil && markers.count >= 2 && isAnnounced) {
                     markers.append(next)
                     index = next.words.upperBound
                     if next.value == nil { break }
@@ -68,7 +71,6 @@ enum SpokenLists {
             index += 1
         }
 
-        let isAnnounced = announcesAList(before: opening.start, in: fragments)
         let fewest = opening.style == .number || isAnnounced ? 2 : 3
         guard markers.count >= fewest else { return nil }
 

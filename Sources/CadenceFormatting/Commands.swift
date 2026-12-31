@@ -23,7 +23,7 @@ enum Commands {
         while index + 2 < fragments.count {
             if fragments[index].text.asciiLowercase == "dash",
                 fragments[index + 1].text.asciiLowercase == "dash",
-                fragments[index + 2].isPlainWord
+                fragments[index + 2].isPlainWord, fragments[index + 2].openingMark.isEmpty
             {
                 fragments[index + 2].text = "--" + fragments[index + 2].text
                 fragments[index + 2].spacing = fragments[index].spacing
@@ -83,7 +83,10 @@ enum Commands {
         }
         var index = 1
         while index + 1 < fragments.count {
-            if fragments[index].key == "dash", fragments[index + 1].stem.count == 1 {
+            // Not "-l", which has its dash already.
+            if fragments[index].key == "dash", fragments[index + 1].stem.count == 1,
+                fragments[index + 1].openingMark.isEmpty
+            {
                 fragments[index + 1].text = "-" + fragments[index + 1].text
                 fragments.remove(at: index)
             }

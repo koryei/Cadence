@@ -9,8 +9,11 @@ private let lists = [
         "Number 1, call Sam. Number 2, book the room. Thanks for your help.",
         "1. Call Sam.\n2. Book the room.\n\nThanks for your help."),
     Example(
-        "First, open the lid. Second, press start. Finally, wait a minute.",
+        "First, open the lid. Second, press start. Third, wait a minute.",
         "1. Open the lid.\n2. Press start.\n3. Wait a minute."),
+    Example(
+        "Three steps. First, open the lid. Second, press start. Finally, wait a minute.",
+        "Three steps:\n1. Open the lid.\n2. Press start.\n3. Wait a minute."),
     Example(
         "There are two reasons. First, it is slow, second, it is loud.",
         "There are two reasons:\n1. It is slow\n2. It is loud"),
@@ -24,6 +27,8 @@ private let prose = [
     Example.unchanged("First, second, and third place get a prize."),
     Example.unchanged("Number one, milk, number three, bread."),
     Example.unchanged("I came in first, and second, there was cake."),
+    // A story, where "finally" says that it took a while.
+    Example.unchanged("First, we waited. Second, we called. Finally, the bus arrived."),
     Example.unchanged("The first item is late. The second one is not."),
     Example.unchanged(
         "First, we met in May. It rained a lot. Second, we moved. Third, we married."),

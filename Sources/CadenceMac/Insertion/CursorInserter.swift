@@ -17,9 +17,13 @@ public final class CursorInserter: TextInserter, @unchecked Sendable {
     private static let longestDescription = Duration.seconds(1)
     /// Apps read the clipboard some time after Command-V.
     private static let clipboardLoan = 1.0
+    /// Nearly as long as the loan: a paste reported as failed must not still arrive,
+    /// or trying again would insert the text twice.
+    private static let longestPaste = Duration.milliseconds(900)
 
     private let queue = DispatchQueue(label: "Cadence insertion", qos: .userInteractive)
-    private let pasteboard: any PasteboardAccess = SystemPasteboard()
+    private let pasteboard: any PasteboardAccess
+    private let frontApp: @Sendable () -> pid_t?
     private var swap = PasteboardSwap()
     /// Apps that claimed to insert text but did not, so that only the first
     /// dictation into them pays for finding out.
@@ -33,9 +37,18 @@ public final class CursorInserter: TextInserter, @unchecked Sendable {
         self.init(alwaysPastes: false, corrections: corrections)
     }
 
-    /// Tests use this to check pasting in an app that would not need it.
-    init(alwaysPastes: Bool, corrections: CorrectionWatcher? = nil) {
+    /// Tests use this to check pasting in an app that would not need it, and to
+    /// stand in for the clipboard and the app in front.
+    init(
+        alwaysPastes: Bool, corrections: CorrectionWatcher? = nil,
+        pasteboard: any PasteboardAccess = SystemPasteboard(),
+        frontApp: @escaping @Sendable () -> pid_t? = {
+            NSWorkspace.shared.frontmostApplication?.processIdentifier
+        }
+    ) {
         self.alwaysPastes = alwaysPastes
+        self.pasteboard = pasteboard
+        self.frontApp = frontApp
         self.corrections = corrections
     }
 
@@ -141,18 +154,20 @@ public final class CursorInserter: TextInserter, @unchecked Sendable {
         case .paste:
             break
         }
-        let result = paste(text, key: pasteKey, element: element, field: field, attempt: attempt)
+        let result = paste(
+            text, into: app, key: pasteKey, element: element, field: field, attempt: attempt)
         if learns, result == .inserted { watch(text, in: element, at: field) }
         return result
     }
 
     private func paste(
-        _ text: String, key: CGKeyCode, element: FocusedElement?, field: FocusedField?,
+        _ text: String, into app: pid_t, key: CGKeyCode, element: FocusedElement?, field: FocusedField?,
         attempt: InsertionAttempt
     ) -> InsertionResult {
         let original = swap.original(on: pasteboard)
-        // Reading the clipboard can take a while, so look again.
-        guard !IsSecureEventInputEnabled(), attempt.commit() else {
+        // Reading the clipboard can take a while, so look again. Command-V goes to
+        // whichever app is in front by now, and that may be another one.
+        guard frontApp() == app, !IsSecureEventInputEnabled(), attempt.commit() else {
             return .notInserted(.rejectedByApp)
         }
         let loan = swap.place(text, keeping: original, on: pasteboard)
@@ -163,7 +178,7 @@ public final class CursorInserter: TextInserter, @unchecked Sendable {
         guard wasPressed else { return .notInserted(.rejectedByApp) }
 
         if let element, let field, InsertionRules.shouldCheckPaste(into: field),
-            !waitForChange(in: element, from: field.content, upTo: .milliseconds(400))
+            !waitForChange(in: element, from: field.content, upTo: Self.longestPaste)
         {
             return .notInserted(.rejectedByApp)
         }

@@ -1,9 +1,23 @@
 import AppKit
 import CadenceCore
 import Carbon.HIToolbox
+import Synchronization
 import Testing
 
 @testable import CadenceMac
+
+/// Counts what is done to it.
+private final class UntouchedPasteboard: PasteboardAccess {
+    let reads = Mutex(0)
+    let writes = Mutex(0)
+    var changeCount: Int { 0 }
+    func read() -> PasteboardContents {
+        reads.withLock { $0 += 1 }
+        return PasteboardContents()
+    }
+    func write(_ contents: PasteboardContents) { writes.withLock { $0 += 1 } }
+    func writePrivately(_ text: String) { writes.withLock { $0 += 1 } }
+}
 
 /// Uses real apps, the real clipboard and the real microphone of a build server.
 /// Runs only when `CADENCE_DESKTOP_TESTS` is set, because it takes over the
@@ -32,6 +46,22 @@ struct DesktopTests {
         // The cursor starts at the beginning of the document.
         #expect(text(of: app) == "Héllo 👋 world.Before. ")
         #expect(NSPasteboard.general.string(forType: .string) == "the user's own text")
+    }
+
+    /// Someone can switch apps while a slow clipboard is being read.
+    @Test func nothingIsPastedIntoAnotherApp() async throws {
+        let folder = try ScratchFolder()
+        try folder.write("Before. ", to: "note.txt")
+        let app = try open("com.apple.TextEdit", [folder.file("note.txt").path])
+        defer { app.forceTerminate() }
+        let clipboard = UntouchedPasteboard()
+        let inserter = CursorInserter(
+            alwaysPastes: true, pasteboard: clipboard, frontApp: { getpid() })
+        #expect(await insert("private notes", with: inserter) == .notInserted(.rejectedByApp))
+        #expect(clipboard.reads.withLock { $0 } == 1)
+        #expect(clipboard.writes.withLock { $0 } == 0)
+        pause(1)
+        #expect(text(of: app) == "Before. ")
     }
 
     /// Chromium is the reason for checking every insertion.
