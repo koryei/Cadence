@@ -215,29 +215,73 @@ should be argued for openly, not smuggled in.
 
 ### What ships in 2.0
 
-Each item names the figure it must move. An item that moves nothing is cut.
+Locked by the owner on 2026-12-30. Nothing joins this list unless it directly wins on
+speed, Zero Edit Rate or resource use.
 
-Accuracy, in service of Zero Edit Rate:
-- A gold clip set in the owner's own dictation style, with references a person approved.
-- Casing, punctuation and paragraph breaks that match what people expect to send.
-- Numbers, money, times and dates written the way people write them.
-- Names: the personal dictionary already exists; make it learn from corrections.
-- Spoken commands: "new paragraph", "comma", "scratch that".
-- Snippets, already built, surfaced where people will find them.
+**1. Engine, speed and Live Stream Mode**
 
-Speed:
-- Encode only the audio that was spoken (PR #25).
-- Queue the next decoder step (PR #24).
-- A warm engine across dictations, and the GPU kept from going cold.
-- Streaming text while the person is still speaking, if it does not cost accuracy.
+- The speech model the measurements favour, with the speed and memory changes that hold
+  up on the M4 Pro and M5. The 500 ms audio trimming is dropped: on the M4 Pro it made
+  the engine slower and less accurate.
+- Targets: under 80 ms at the 95th percentile for a short burst, 200 to 250 MB of memory
+  at peak, about 22 MB idle.
+- Hold the dictation key (Right Option by default): the whole text is inserted at release.
+- Double-tap it for Live Stream Mode: a phrase is typed at the cursor after a 0.7 s pause,
+  while the person is still speaking. The owner chose 0.7 s on 2026-12-30 over the 1.5 to
+  2.5 s phrases first asked for: phrases come out around 8 s long (median), and shorter
+  ones made more wrong words and left far more wrong full stops. A second tap or a
+  stretch of silence ends it. **Each phrase is finished and formatted before it is typed,
+  and typed text is never rewritten** (owner, 2026-12-30), so Cadence never deletes
+  anything in another app.
+- Finished audio is dropped at once and the GPU rests between phrases, so memory does not
+  grow with the length of a session.
 
-Weight:
-- Half the memory (PR #21), then under 200 MB peak and under 50 MB idle.
+**2. Zero-setup Zero Edit Rate, tidying under 2 ms**
 
-Reach:
-- Onboarding that gets a first sentence dictated inside thirty seconds.
-- Apps that refuse Accessibility, which already fall back to pasting.
-- Polished mode, as step 5 above.
+- Names on screen, read when the key is pressed.
+- The bundled tech and developer words, guarded by context.
+- Learning from a manual correction made within 4 seconds. Everyday words are never
+  learned.
+- The person's own name and their contacts' names, with Contacts access as an optional
+  step.
+- Styles by app, and spoken lists.
+
+**3. First run**
+
+- One screen for permissions and the model, then straight to a "Try it now" box for a
+  first sentence. A quiet link to star the project on GitHub when it is done.
+
+**Also in:** dropping an audio file on the menu bar to transcribe it.
+
+**Not yet measured or settled**
+
+- The 143 MB peak seen on the M4 Pro is `base.en`, Cadence's dictation code and engine
+  only. `small.en` peaked at 824 MB without the in-place change, so the 250 MB target is
+  unproven for it.
+- The short-burst figure is 79 ms median and 85 ms at the 95th percentile (`base.en`,
+  1.5 s clips, no text inserted), so the 80 ms target is not met yet.
+- How long a silence ends Live Stream Mode. Principle 6 argues for one good default
+  and no setting.
+
+### After the benchmarks: four engine and context changes
+
+The owner's list of 2026-12-30. Start once the M4 Pro and M5 runs are done. Each must
+show its gain without breaking the targets: under 80 ms burst p95, at most 200 MB peak
+memory (tighter than the 250 MB above), about 22 MB idle, and no worse word error rate.
+
+1. **Keep the GPU awake while the key is held.** PR #43 adds the engine request; nothing
+   sends it yet. One ping at key press is not enough: the engine already runs on silence
+   then, and the GPU rests again while the person speaks. Measure repeated warming.
+2. **Choose the next token on the GPU** instead of copying the scores back each step.
+   Profile first: the 16% overhead figure has not been measured. PR #24 touches the same
+   loop.
+3. **8-bit or 5-bit weights** for the model the comparison favours. The engine cannot
+   load them today, so this needs new GPU kernels. The converter in PR #42 turns them into
+   16-bit weights, which keeps their errors but saves no memory.
+4. **Use the text before the cursor to fit the insertion** (capital or not, spacing, list
+   position). Cadence already reads up to 1,000 characters around the cursor for names,
+   off the path to insertion and never in password fields; what is new is using the last
+   200 for shape. It must never delay the text.
 
 ### Zero setup: how 2.0 gets names right
 
@@ -259,11 +303,61 @@ must stay inside:
 4. **Sentence shape and spoken commands.** Full stops, capitals and paragraph breaks
    that match what people send, plus "new line", "bullet point" and "scratch that".
 
+Built 2026-12-30, not yet tried on a person's Mac: all four parts. `TextPipeline.swift`
+sets their order. Whenever a rule is unsure, the words stay as they were said.
+
+- **Screen:** a name on the screen only confirms a name in the built-in list. It does not
+  add new ones, so a colleague's name is not fixed this way yet.
+- **Corrections:** learned only if the new word is not an everyday word and resembles
+  what was heard, in spelling or, for names no dictionary knows, in sound. If the word that was heard is a real name, such as "Paris", it takes
+  two corrections.
+- **Line breaks:** the engine starts a line for every segment, which says nothing about
+  what the person meant. Only a spoken "new line" or "new paragraph" makes a break.
+- **Measured** on the 151 Voice Arena clips, from saved transcripts: see
+  [bench/results/pipeline-2026-12-30.md](bench/results/pipeline-2026-12-30.md).
+
 The precedent matters: the personal dictionary fed to the model as an initial prompt
 made accuracy worse by 1.62 points and cost 580 ms, because the model does not take
 hints that way. Everything above therefore works on the text the model produced, not on
 the model. It also cannot repair a word heard as a different word; only the four parts
 that decide whether a person edits are ours to win.
+
+### Writing for the app in front
+
+The owner's specification, given 2026-12-30. Tidying a transcript must stay under 2 ms in
+total, cost nothing while idle and use no network. Faithful beats polished here as
+everywhere: when a rule is unsure, the words stay as they were said. Each part is a pull
+request of its own, so that any of them can be taken out again.
+
+1. **Styles by app.** Chosen at the key press from the app in front, or from the tab title
+   in a browser, in under 0.2 ms.
+   - *Code and Terminal:* keep the case and the symbols of code, and write commands as
+     commands. In a terminal nothing we write may contain a line break, because a line
+     break runs the command.
+   - *Email:* the greeting and the sign-off go on lines of their own, with full
+     punctuation.
+   - *Chat:* like everywhere else, unless the person chooses the casual style: no full
+     stop after one short sentence and, as a further choice, a lowercase start.
+   - A simple choice per app in Settings.
+2. **Spoken structure**, in under 0.5 ms. "Number one … number two …" and "First, …
+   Second, … Third, …" become a list, only when it is clearly a list. "New line" and "new
+   paragraph" need a pause on both sides.
+3. **"Start over" and "scratch that"** clear what was dictated so far. Off unless chosen.
+   What is cleared, text and audio, stays in History.
+4. **Learning from corrections** watches for 4 seconds after the text is inserted.
+
+The choice of a style per app, the casual chat style and the "start over" switch are
+settings. The owner approved them as exceptions to principle 6, "One good default beats a
+setting", on 2026-12-30. See `PRINCIPLES.md`.
+
+**Why "start over" works at release and not while the key is held.** The only text we have
+during a recording is the draft made at a pause of 0.3 seconds, and a draft cannot tell a
+command from the beginning of a sentence. "Start over. [pause] with the new design" looks
+exactly like the command until the rest is heard, and by then the words would be gone.
+Drafts also do not exist without a pause, in the first moments while the engine loads, or
+after 60 seconds. The finished transcript has none of these problems, so the decision is
+made there. The result is the same text; what is missing is a sign on screen at the moment
+of speaking.
 
 ### The Zero Edit Rate ruler changed on 2026-12-30
 
@@ -286,7 +380,8 @@ produce a number that flatters us.
 
 ### Not in 2.0
 
-Cloud models, telemetry, Electron or a web wrapper, Intel Macs, an account system, and
+Cloud models, telemetry, Electron or a web wrapper, Intel Macs, an account system,
+rewriting selected text by voice, other languages and platforms, and
 any claim that needs our own ruler to look good.
 
 ### Order
@@ -334,3 +429,63 @@ and a green pull request, as CLAUDE.md requires.
 - **Accuracy:** win Zero Edit Rate with formatting, numbers and casing, self-corrections,
   the personal dictionary and voice commands, while staying under 200 MB peak. No
   bigger model.
+
+### Decisions on the first dictation score (2026-12-30)
+
+`base.en` scored 4.6% exact Zero Edit Rate and 10.3% word error rate on the 151-clip
+public dictation split, on a Linux stand-in for the engine
+([PR #36](https://github.com/koryei/Cadence/pull/36)). Misheard words are most of the
+failures.
+
+- **Model:** no decision yet. The owner wants to see a comparison of models first.
+  Until then "No bigger model" above is under review, and `base.en` stays the default.
+- **Contacts:** Cadence asks for Contacts access during setup, to learn people's names.
+  It is optional. Built 2026-12-30, together with the name of the Mac account, which needs
+  no permission. Both are only held in memory. A misheard word becomes one of these names
+  only if it is no English word and no real name in `packaging/known-words.txt`, so "Corey"
+  is never changed into "Koryei".
+- **Releases:** work from this push is merged to `main` only. No new release until the
+  owner has reviewed it.
+
+### North star for 2.0 (owner, 2026-12-30)
+
+First on all three axes on Apple silicon. These are targets, none is met yet.
+
+| Axis | Target |
+|---|---|
+| Speed | burst latency under 80 ms |
+| Accuracy | Zero Edit Rate above 83.5% out of the box, ahead of Wispr Flow, Superwhisper and FluidVoice |
+| Efficiency | idle under 50 MB (about 22 MB today), 0% idle CPU and GPU, no telemetry, peak within 1.8 GB |
+
+The stronger model may use memory up to the existing 1.8 GB guardrail in
+[GOALS.md](GOALS.md). This replaces "No bigger model" and the 200 MB peak above.
+Which model ships is still decided from the measurements.
+
+### Feasibility and plan for the three goals (2026-12-30)
+
+First results on the 151-clip public dictation split, on a Linux CPU port, not on a Mac:
+
+| Model | Clips needing no edit (exact) | Words wrong | Best case with perfect formatting |
+|---|---|---|---|
+| `base.en` | 4.6% | 10.3% | 18.5% |
+| `small.en` | 4.6% | 8.3% | 26.5% |
+
+| Goal | Verdict |
+|---|---|
+| Efficiency | Reachable. About 22 MB idle and no telemetry today. Peak with a stronger model still needs a Mac figure |
+| Speed, bursts under 80 ms | Plausible with `base.en` and a trimmed encoder. Doubtful with `small.en`. Unmeasured |
+| Accuracy, above 83.5% exact | Not reachable with these models. The published 83.5% is scored by AI judges, so it is also not the same ruler |
+
+**Accuracy goal, approved by the owner on 2026-12-30:** beat Wispr Flow,
+Superwhisper and FluidVoice on the same clips, the same Mac and the same scoring.
+This replaces "above 83.5%". A second engine for a non-Whisper model is not yet
+approved: show the owner the numbers and ask first.
+
+Order of work. Each step ends in numbers that decide the next:
+
+1. Measure the speed and memory changes on the M5 (#21, #24, #25) and merge what holds up.
+2. Connect name matching and formatting (#41, #44, #45) and measure again.
+3. Compare more models (Parakeet, Distil-Whisper, large-v3-turbo), then time the best on a Mac.
+4. If a non-Whisper model wins, run it in a new engine behind the same interface.
+5. Measure the rivals on the same clips.
+6. Real microphone and real app testing by the owner, then 2.0.

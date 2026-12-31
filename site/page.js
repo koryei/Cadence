@@ -46,9 +46,13 @@ function setLetters(text) {
 function keepClear(page) {
   const box = (selector) => find(selector).getBoundingClientRect();
   if (page.width <= 860) {
-    // Text fills a narrow page, and boxes around it would show. Whole bands do not.
+    // Text fills a narrow page, so whole bands around it are what keeps it readable.
+    // The logo gets a box of its own rather than a band from the top edge: the space
+    // above and beside it is nearly all the room a phone leaves for the liquid.
+    const logo = box(".logo");
     return [
-      [-1e4, -1e4, 1e4, box(".actions").bottom - page.top + 4],
+      [logo.left - 10, logo.top - page.top - 8, logo.right + 10, logo.bottom - page.top + 8],
+      [-1e4, box("h1").top - page.top - 10, 1e4, box(".actions").bottom - page.top + 4],
       [-1e4, box("footer p").top - page.top - 4, 1e4, 1e4],
     ];
   }
@@ -73,6 +77,12 @@ function measure() {
     swing: Math.min(110, page.width * 0.09,
       (page.bottom - find(".hero").getBoundingClientRect().bottom) * 0.3),
     calm: keepClear(page),
+    // A phone or a held tablet has no room beside the words, so the liquid underneath
+    // them is kept dim rather than black, and the folds are counted down the page
+    // instead of across. `keepClear` switches to bands at the same width, so the two
+    // have to agree.
+    portrait: page.height > page.width * 1.1 ? 1 : 0,
+    calmFloor: page.width <= 860 ? 0.10 : 0,
   };
   ribbon.width = Math.round(view.width * density);
   ribbon.height = Math.round(view.height * density);
@@ -235,6 +245,8 @@ function draw(now) {
     voice: pointer.stir * 0.8,
     source: [pointer.x, pointer.y],
     calm: view.calm,
+    portrait: view.portrait,
+    calmFloor: view.calmFloor,
     // The picture is soft, so fewer pixels look the same and save power.
     scale: 0.6,
   });

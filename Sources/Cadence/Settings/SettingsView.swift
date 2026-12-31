@@ -4,12 +4,14 @@ import SwiftUI
 struct SettingsView: View {
     enum Page: String, CaseIterable {
         case general = "General"
+        case writing = "Writing"
         case dictionary = "Dictionary"
         case snippets = "Snippets"
     }
 
     let general: GeneralSettings.Actions
     let updater: Updater
+    let settings: SettingsStore
     let vocabulary: VocabularyStore
     let initialHotkey: HotkeyChoice
     @State var page = Page.general
@@ -25,6 +27,7 @@ struct SettingsView: View {
                     GeneralSettings(
                         actions: general, updater: updater,
                         damagedFiles: vocabulary.damagedCopies, hotkey: initialHotkey)
+                case .writing: WritingSettings(store: settings)
                 case .dictionary: DictionarySettings(store: vocabulary)
                 case .snippets: SnippetSettings(store: vocabulary)
                 }
@@ -39,7 +42,7 @@ struct SettingsView: View {
     }
 }
 
-/// The three pages, with a marker that slides to the chosen one.
+/// The pages, with a marker that slides to the chosen one.
 private struct PageTabs: View {
     @Binding var page: SettingsView.Page
     @Namespace private var marker

@@ -18,6 +18,8 @@ final class SetupModel {
         var markStarted: @MainActor () -> Void
         var requestMicrophone: @MainActor () async -> Void
         var requestAccessibility: @MainActor () -> Void
+        var requestContacts: @MainActor () async -> Void
+        var skipContacts: @MainActor () -> Void
         var openSettings: @MainActor (Permissions.SettingsPage) -> Void
         var download: @Sendable (@escaping @Sendable (Double) -> Void) async throws -> Void
         var factsChanged: @MainActor () -> Void
@@ -86,6 +88,18 @@ final class SetupModel {
             isWaitingForAccessibility = true
             actions.requestAccessibility()
         }
+    }
+
+    func allowContacts() {
+        Task {
+            await actions.requestContacts()
+            refresh()
+        }
+    }
+
+    func skipContacts() {
+        actions.skipContacts()
+        refresh()
     }
 
     func startDownload() {

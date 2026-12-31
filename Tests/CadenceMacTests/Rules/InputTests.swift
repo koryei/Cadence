@@ -45,16 +45,23 @@ struct InputTests {
 
     @Test func setupResumesAtTheFirstMissingPiece() {
         var facts = SetupStep.Facts(
-            hasStarted: false, hasMicrophone: false, hasAccessibility: false, hasModel: false,
-            hasFinished: false)
+            hasStarted: false, hasMicrophone: false, hasAccessibility: false,
+            hasAnsweredContacts: false, hasModel: false, hasFinished: false)
         #expect(SetupStep.next(for: facts) == .welcome)
         facts.hasStarted = true
         facts.hasMicrophone = true
         #expect(SetupStep.next(for: facts) == .accessibility)
         facts.hasAccessibility = true
         facts.hasModel = true
+        #expect(SetupStep.next(for: facts) == .contacts)
+        // Optional, so dictation works without an answer.
+        #expect(facts.isReady)
+        facts.hasAnsweredContacts = true
         #expect(SetupStep.next(for: facts) == .tryIt)
         facts.hasFinished = true
+        #expect(SetupStep.next(for: facts) == nil)
+        // People who finished setup in an older version are left in peace.
+        facts.hasAnsweredContacts = false
         #expect(SetupStep.next(for: facts) == nil)
         // Permission withdrawn later.
         facts.hasMicrophone = false
