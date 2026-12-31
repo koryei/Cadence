@@ -26,6 +26,7 @@ jobs:
       # The optimised build is what people run, and the speed test needs it.
       - run: swift test -c release
       - run: swift test --package-path bench
+      - run: scripts/check_publish_manifest.sh
 
   # Parts of the code differ between Linux and the Mac, so both must pass.
   mac:
