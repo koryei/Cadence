@@ -76,7 +76,9 @@ def build(name, engines):
 
 def steps(block, engines, results):
     """(name, command) in order. Block 1 also prepares everything."""
-    run = lambda name: (name, ["bench/10wh/run.sh", name, str(engines), str(results)])
+    run = lambda name, *part: ("-".join([name, *part]), ["bench/10wh/run.sh", name, str(engines), str(results), *part])
+    # In halves, so that an interruption costs ten minutes and not half an hour.
+    halves = lambda *names: [run(name, part) for name in names for part in ("speed", "accuracy")]
     if block == 1:
         # The tests of #21 also cover prepared weights, which the stack has too.
         tests = {name: "memory" if name == "stack" else name for name in COMMITS}
@@ -87,15 +89,13 @@ def steps(block, engines, results):
                 + [(f"session-{name}", ["python3", str(engines / f"src-{tests[name]}/engine/test_session.py"),
                                         str(engines / name), BASE, *clips(5.0, 2)]) for name in COMMITS]
                 + [run(f"smoke-{name}") for name in COMMITS if name != "main"]
-                + [run("memory"), run("queue")])
+                + halves("memory", "queue"))
     if block == 2:
-        return [run("trim"), run("stack"), run("untrimmed-stack")]
-    # The engine-stack script, made by the run "stack", adds the trimmed window.
-    warm = lambda model: ["python3", "engine/diagnostics/warm.py", str(results / "engine-stack"), model,
+        return halves("untrimmed-stack", "prepared", "untrimmed-small", "prepared-small")
+    # On an M4 Pro the trimmed window was slower and less accurate (#59), so it comes last.
+    warm = lambda model: ["python3", "engine/diagnostics/warm.py", str(engines / "stack"), model,
                           *clips(1.5, 4), "--rounds", "12"]
-    return [run("small"), run("small-q8"), run("small-q5"),
-            run("untrimmed-small"), ("warm-base", warm(BASE)), ("warm-small", warm(SMALL)),
-            run("prepared"), run("prepared-small")]
+    return [("warm-base", warm(BASE)), ("warm-small", warm(SMALL)), run("small-q8"), run("small-q5"), *halves("trim")]
 
 
 class Queue:
@@ -164,8 +164,9 @@ class Queue:
                 marker.write_text(outcome + "\n")
                 if not light:
                     time.sleep(30)  # lets the Mac cool down a little
-            if marker.read_text().strip() == "failed" and light:
-                self.say(f"stopped, because everything after {name} needs it")
+            if marker.read_text().strip() == "failed" and (light or name.startswith("smoke")):
+                marker.unlink()  # so that the step runs again once its cause is fixed
+                self.say(f"stopped, because what follows needs {name}")
                 sys.exit(1)
         self.say(f"block {self.block} is finished")
 

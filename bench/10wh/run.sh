@@ -3,7 +3,9 @@
 # while someone is using the Mac. Changes no settings and opens no window.
 #
 #   bench/10wh/run.sh check                   may a run start now?
-#   bench/10wh/run.sh NAME ENGINES OUTPUT     NAME is one of the cases below
+#   bench/10wh/run.sh NAME ENGINES OUTPUT [PART]     NAME is one of the cases below
+#
+# PART is speed or accuracy, to do only half of a long run at a time.
 #
 # ENGINES holds main, memory, queue, trim and stack, each a built engine.
 # OUTPUT is the folder for the results.
@@ -25,8 +27,8 @@ may_start() {
 }
 
 [ "${1:-}" = check ] && { may_start; exit; }
-[ $# -eq 3 ] || { sed -n '2,11p' "$0"; exit 2; }
-name=$1 engines=$(cd "$2" && pwd)
+[ $# -eq 3 ] || [ $# -eq 4 ] || { sed -n '2,13p' "$0"; exit 2; }
+name=$1 part=${4:-} engines=$(cd "$2" && pwd)
 mkdir -p "$3"; output=$(cd "$3" && pwd)
 
 # The app has no option for a trimmed window yet, so a tiny script adds it. The
@@ -51,7 +53,7 @@ case "$name" in
   untrimmed-stack) b=$(wrapper untrimmed-stack stack); mode=full; what="$short --sets clean,quiet20" ;;
   # The stronger model. Every side after this uses the engine with all changes.
   small)   b=$(wrapper stack stack --trim-ms 500); model_b=$small; mode=full; what="--sets clean,quiet20,noise5" ;;
-  untrimmed-small) b=$(wrapper untrimmed-stack stack); model_b=$small; mode=full; what="$short --sets clean,quiet20" ;;
+  untrimmed-small) b=$(wrapper untrimmed-stack stack); model_b=$small; mode=full; what="--sets clean,quiet20,noise5" ;;
   # Accuracy only: expanded models have the speed and memory of small.en itself.
   small-q5|small-q8)
     a=$(wrapper untrimmed-stack stack); b=$a; model_a=$small; mode=accuracy; what="--sets clean,noise5"
@@ -64,7 +66,14 @@ case "$name" in
     a=$(wrapper untrimmed-stack stack); b=$(wrapper "$name" stack "$weights"); mode=full; what="$short --sets clean" ;;
   *) echo "unknown run $name" >&2; exit 2 ;;
 esac
-[ "$mode" = full ] && what="--parts speed,bursts,accuracy --rounds 1 --gaps 100 $what"
+result=$name
+case "$part" in
+  "") parts=speed,bursts,accuracy ;;
+  speed) parts=speed,bursts; result=$name-speed ;;
+  accuracy) parts=accuracy; result=$name-accuracy ;;
+  *) echo "unknown part $part" >&2; exit 2 ;;
+esac
+[ "$mode" = full ] && what="--parts $parts --rounds 1 --gaps 100 $what"
 [ "$mode" = accuracy ] && mode=full && what="--parts accuracy $what"
 
 may_start
@@ -72,9 +81,9 @@ started=$(date +%s)
 # caffeinate only keeps the Mac from falling asleep until this run ends.
 # shellcheck disable=SC2086
 caffeinate -i bench/.build/release/PerfBench "$mode" --engine "A=$a" --engine "B=$b" \
-  --model "A=$model_a" --model "B=$model_b" --insert none $what --output "$output/$name"
+  --model "A=$model_a" --model "B=$model_b" --insert none $what --output "$output/$result"
 took=$(( $(date +%s) - started ))
 if [ "$(idle_seconds)" -lt "$took" ]; then
   echo "DISTURBED: someone used the Mac during this run, so its times are not a result"
 fi
-python3 bench/10wh/compare.py "$output/$name.json"
+python3 bench/10wh/compare.py "$output/$result.json"
