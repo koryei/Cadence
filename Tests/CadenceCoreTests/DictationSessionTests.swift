@@ -257,6 +257,9 @@ struct DictationSessionTests {
         rig.microphone.hear(speech(1))
         rig.session.release()
         await rig.nextRequest().fail(.exited)
+        // The engine is replaced after a death, so a second failure is what ends the
+        // attempt; one alone leaves the session waiting for the new engine.
+        await rig.nextRequest().fail(.timedOut)
         #expect(await rig.result() == .failed(.notTranscribed))
         let entry = try await onlyEntry(rig.history)
 
