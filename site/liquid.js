@@ -9,6 +9,8 @@ uniform vec2 source;    // where the voice comes from, in the same pixels
 uniform float time;     // seconds of flow
 uniform float voice;    // 0 when silent, 1 when loud
 uniform float poster;   // 1 for the tall brand sheet, 0 for the page
+uniform float portrait; // 1 when the page is taller than it is wide
+uniform float calmFloor; // how much of the liquid shows inside the boxes around text
 uniform vec4 calm[5];   // boxes around text (left, top, right, bottom), kept black
 
 const vec3 ink = vec3(7., 8., 15.) / 255.;
@@ -33,7 +35,12 @@ vec3 metal(float t) {
 
 void main() {
   vec2 at = vec2(gl_FragCoord.x, size.y - gl_FragCoord.y);
-  float unit = poster > .5 ? size.x * .62 : max(size.y * .62, size.x * .36);
+  // A phone is mostly height, so the folds are measured against a shorter ruler: the
+  // same liquid then shows two or three of its colours down the page instead of a
+  // single slow slope, which reads as black.
+  float unit = poster > .5 ? size.x * .62
+    : portrait > .5 ? max(size.y * .40, size.x * .36)
+    : max(size.y * .62, size.x * .36);
   vec2 p = at / unit;
 
   float away = distance(at, source) / unit;
@@ -44,7 +51,9 @@ void main() {
   // The page is wide, so its folds lean and bend more. Level ones would look like stripes.
   float folds = poster > .5
     ? p.y * .55 + .34 * wave(q * .72, time * .6)
-    : p.y * .34 + p.x * .26 + .44 * wave(q * .8, time * .6);
+    : portrait > .5
+      ? p.y * .52 + p.x * .18 + .42 * wave(q * .8, time * .6)
+      : p.y * .34 + p.x * .26 + .44 * wave(q * .8, time * .6);
   folds += ripple * .22;
   float t = fract(folds * .92 + time * .012);
 
@@ -61,6 +70,8 @@ void main() {
     // Fades to black around the text, however the page is laid out.
     // Adding up the boxes this way melts them into one round shape, which is never
     // closer to the text than the nearest box.
+    // A phone has no room beside the words, so the boxes are only dimmed there:
+    // calmFloor is the share of the liquid left showing under the text.
     float reach = min(size.y * .17, size.x * .12);
     float near = 0.;
     for (int i = 0; i < 5; i++) {
@@ -70,6 +81,7 @@ void main() {
     float gap = -log(max(near, 1e-6)) / 2.5;
     light = (.55 + .45 * light) * smoothstep(0., 1., gap
       + .16 * (sin(at.y / unit * 7. + time * .4) * sin(at.x / unit * 5. - time * .3) - 1.));
+    light = mix(calmFloor, 1., light);
   }
   c = mix(ink, c, light);
 
@@ -104,11 +116,13 @@ export function createLiquid(canvas) {
   gl.vertexAttribPointer(gl.getAttribLocation(program, "p"), 2, gl.FLOAT, false, 0, 0);
   const input = (name) => gl.getUniformLocation(program, name);
   const inputs = Object.fromEntries(
-    ["size", "source", "time", "voice", "poster", "calm"].map((name) => [name, input(name)]));
+    ["size", "source", "time", "voice", "poster", "portrait", "calmFloor", "calm"]
+      .map((name) => [name, input(name)]));
 
   return {
     /// `scale` is canvas pixels per CSS pixel. The picture is soft, so 1 is plenty.
-    draw({ time, voice = 0, source = [0, 0], poster = 0, calm = [], scale = 1 }) {
+    draw({ time, voice = 0, source = [0, 0], poster = 0, portrait = 0, calmFloor = 0,
+      calm = [], scale = 1 }) {
       const width = Math.round(canvas.clientWidth * scale);
       const height = Math.round(canvas.clientHeight * scale);
       if (canvas.width !== width || canvas.height !== height) {
@@ -121,6 +135,8 @@ export function createLiquid(canvas) {
       gl.uniform1f(inputs.time, time);
       gl.uniform1f(inputs.voice, voice);
       gl.uniform1f(inputs.poster, poster);
+      gl.uniform1f(inputs.portrait, portrait);
+      gl.uniform1f(inputs.calmFloor, calmFloor);
       // Unused boxes sit far outside the picture.
       const boxes = [0, 1, 2, 3, 4].flatMap((i) => calm[i] ?? [-1e5, -1e5, -1e5, -1e5]);
       gl.uniform4fv(inputs.calm, boxes.map((value) => value * scale));
