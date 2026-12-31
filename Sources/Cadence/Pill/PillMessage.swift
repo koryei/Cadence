@@ -50,6 +50,11 @@ struct PillMessage: Equatable {
         }
     }
 
+    /// About a dropped file rather than a dictation.
+    static func file(_ tone: Tone, _ title: String, _ detail: String? = nil) -> PillMessage {
+        PillMessage(tone, title, detail)
+    }
+
     private init(_ tone: Tone, _ title: String, _ detail: String? = nil) {
         self.tone = tone
         self.title = title

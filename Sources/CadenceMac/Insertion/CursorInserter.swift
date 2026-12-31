@@ -15,10 +15,10 @@ public final class CursorInserter: TextInserter, @unchecked Sendable {
     /// An app that needs this long just to describe its text field would also be
     /// late to paste, when the clipboard already holds something else again.
     private static let longestDescription = Duration.seconds(1)
-    /// Apps read the clipboard some time after Command-V.
-    private static let clipboardLoan = 1.0
-    /// Nearly as long as the loan: a paste reported as failed must not still arrive,
-    /// or trying again would insert the text twice.
+    /// Apps read the clipboard some time after Command-V. One that takes longer gets
+    /// nothing any more, and the text stays in history.
+    private static let longestWait = Duration.seconds(3)
+    /// From reading the clipboard until the text shows up in the field.
     private static let longestPaste = Duration.milliseconds(900)
 
     private let queue = DispatchQueue(label: "Cadence insertion", qos: .userInteractive)
@@ -59,8 +59,9 @@ public final class CursorInserter: TextInserter, @unchecked Sendable {
     public func insertPhrase(
         _ text: String, into app: Int32, permit: TypingPermit
     ) async -> PhraseResult {
-        // The app may not have read the previous phrase from the clipboard yet, and
-        // would then paste this one twice.
+        // The previous phrase may still be borrowing the clipboard. A paste is only
+        // reported once the text was read, but an app can read it more than once, so
+        // the loan gets its full time before this phrase takes the clipboard.
         await returnClipboard()
         let attempt = InsertionAttempt(permit: permit)
         // Learning compares a text with what became of it. That says nothing while
@@ -90,8 +91,12 @@ public final class CursorInserter: TextInserter, @unchecked Sendable {
     public func returnClipboard() async {
         await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
             queue.async { [self] in
-                let wait = swap.isActive ? Self.clipboardLoan : 0
-                queue.asyncAfter(deadline: .now() + wait) { done.resume() }
+                let wait = swap.isActive ? 1.0 : 0
+                queue.asyncAfter(deadline: .now() + wait) { [self] in
+                    // Promised text would be gone with Cadence, and the user's own too.
+                    swap.giveBackNow(on: pasteboard)
+                    done.resume()
+                }
             }
         }
     }
@@ -171,12 +176,14 @@ public final class CursorInserter: TextInserter, @unchecked Sendable {
         guard frontApp() == app, !IsSecureEventInputEnabled(), attempt.commit() else {
             return .notInserted(.rejectedByApp)
         }
-        let loan = swap.place(text, keeping: original, on: pasteboard)
-        let wasPressed = PasteShortcut.press(key: key)
-        queue.asyncAfter(deadline: .now() + (wasPressed ? Self.clipboardLoan : 0)) { [self] in
+        let offer = OfferedText(text)
+        let loan = swap.place(offer, keeping: original, on: pasteboard)
+        guard PasteShortcut.press(key: key) else {
             swap.giveBack(loan, on: pasteboard)
+            return .notInserted(.rejectedByApp)
         }
-        guard wasPressed else { return .notInserted(.rejectedByApp) }
+        giveBack(loan, after: offer, since: .now)
+        guard waitUntilTaken(offer) else { return .notInserted(.rejectedByApp) }
 
         if let element, let field, InsertionRules.shouldCheckPaste(into: field),
             !waitForChange(in: element, from: field.content, upTo: Self.longestPaste)
@@ -184,6 +191,29 @@ public final class CursorInserter: TextInserter, @unchecked Sendable {
             return .notInserted(.rejectedByApp)
         }
         return .inserted
+    }
+
+    /// Returns the clipboard once the other app has had its chance to read the text.
+    private func giveBack(_ loan: Int, after offer: OfferedText, since placed: ContinuousClock.Instant) {
+        queue.asyncAfter(deadline: .now() + 0.1) { [self] in
+            guard swap.isCurrent(loan) else { return }
+            let now = ContinuousClock.now
+            if ClipboardLoan.isOver(age: now - placed, sinceTaken: offer.takenAt.map { now - $0 }) {
+                swap.giveBack(loan, on: pasteboard)
+            } else {
+                giveBack(loan, after: offer, since: placed)
+            }
+        }
+    }
+
+    /// Returns false if the app did not read the text in time. It never will then.
+    private func waitUntilTaken(_ offer: OfferedText) -> Bool {
+        let deadline = ContinuousClock.now + Self.longestWait
+        while offer.takenAt == nil {
+            guard ContinuousClock.now < deadline else { return !offer.withdraw() }
+            usleep(2_000)
+        }
+        return true
     }
 
     /// Only where the app says where the cursor was, so that nothing but the

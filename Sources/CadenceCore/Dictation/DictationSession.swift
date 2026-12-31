@@ -62,6 +62,17 @@ public actor DictationSession {
 
     public enum RetryError: Error { case recordingNotFound, stillRecording }
 
+    /// Another file is still being transcribed.
+    public struct FileInProgress: Error {}
+
+    /// The one dropped file being transcribed.
+    private final class FileJob {
+        var engine = EngineSlot()
+        var isCancelled = false
+        /// A dictation started, so this attempt is given up and made again later.
+        var isInterrupted = false
+    }
+
     private enum Phase {
         case idle
         case recording(Dictation)
@@ -82,6 +93,8 @@ public actor DictationSession {
     private var phase = Phase.idle
     private var isClosed = false
     private var retries = 0
+    private var fileJob: FileJob?
+    private var waitingForIdle: [CheckedContinuation<Void, Never>] = []
     /// Every running engine, including retries from history, so that quitting
     /// can stop them all.
     private var engines: [ObjectIdentifier: any SpeechEngine] = [:]
@@ -135,7 +148,76 @@ public actor DictationSession {
 
     /// Nothing is being recorded, transcribed or inserted, also not from history.
     public var isIdle: Bool {
-        if case .idle = phase { retries == 0 } else { false }
+        if case .idle = phase { retries == 0 && fileJob == nil } else { false }
+    }
+
+    /// Returns once nothing is being recorded, transcribed or inserted for a
+    /// dictation.
+    public func waitForDictation() async {
+        while true {
+            if case .idle = phase { return }
+            await withCheckedContinuation { waitingForIdle.append($0) }
+        }
+    }
+
+    /// Transcribes a whole audio file, already in Cadence's own WAV format, and
+    /// saves the text to history. Returns nil if it holds no words.
+    ///
+    /// Dictation goes first: a key press stops the file's engine at once, and
+    /// the file is started over when the dictation is done. So two engines never
+    /// compete for the GPU while someone is waiting for their words.
+    public func transcribeFile(_ recording: URL) async throws -> HistoryEntry? {
+        guard fileJob == nil else { throw FileInProgress() }
+        let job = FileJob()
+        fileJob = job
+        defer {
+            stopEngine(job.engine)
+            fileJob = nil
+        }
+        let sampleCount = try RecordingFile.repair(recording)
+
+        var finished: Transcript?
+        while finished == nil {
+            await waitForDictation()
+            guard !job.isCancelled, !isClosed else { throw CancellationError() }
+            job.engine = EngineSlot()
+            job.isInterrupted = false
+            do {
+                finished = try await transcribe(
+                    recording, sampleCount: sampleCount, with: job.engine)
+            } catch {
+                guard job.isInterrupted || job.isCancelled else { throw error }
+            }
+        }
+        guard let transcript = finished, !transcript.isBlank else {
+            guard !job.isCancelled, !isClosed else { throw CancellationError() }
+            return nil
+        }
+        // Tidying an hour of text takes long enough to delay a key press, so it
+        // is done away from the session.
+        let tidy = use.cleanUp
+        let original = transcript.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleaned = await Task.detached { tidy(original) }.value
+        guard !job.isCancelled, !isClosed else { throw CancellationError() }
+
+        var entry = HistoryEntry(
+            id: UUID(), date: use.clock.date, duration: AudioFormat.seconds(sampleCount),
+            outcome: .saved)
+        fill(&entry, with: transcript, cleanUp: { _, _ in cleaned })
+        try await use.history.save(entry)
+        return entry
+    }
+
+    /// Gives up on the file being transcribed, if there is one.
+    public func cancelFile() {
+        guard let job = fileJob else { return }
+        job.isCancelled = true
+        abandon(job.engine)
+    }
+
+    private func abandon(_ slot: EngineSlot) {
+        slot.isAbandoned = true
+        stopEngine(slot)
     }
 
     /// Transcribes a kept recording again. The text goes to history only, since
@@ -210,6 +292,10 @@ public actor DictationSession {
         let dictation = Dictation(id: id, date: use.clock.date, pressed: pressed, file: file)
         phase = .recording(dictation)
         publisher.yield(.listening(level: 0))
+        if let job = fileJob {
+            job.isInterrupted = true
+            abandon(job.engine)
+        }
         dictation.recording = Task { await self.record(audio, into: dictation) }
         // Only now, so that a slow or broken engine cannot delay the recording.
         prepareEngine(for: dictation)
@@ -317,6 +403,8 @@ public actor DictationSession {
         stopEngine(dictation.engine)
         phase = .idle
         publisher.yield(result)
+        waitingForIdle.forEach { $0.resume() }
+        waitingForIdle = []
         await use.history.removeExpiredDaily()
     }
 
