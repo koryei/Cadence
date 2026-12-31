@@ -16,9 +16,21 @@ Everything runs on a Mac with Apple silicon. Nothing is published automatically.
    Homebrew offers the new version. Do this last, because it needs the published
    file.
 
-The site needs no work. Publishing the release installs it on a Mac at GitHub and then
-points the download page and the one-line command at it. If that test fails, the site
-keeps offering the version before.
+The site and the updates need no work. Publishing the release installs it on a Mac at
+GitHub and then points the download page, the one-line command and the two copies of
+`latest.json` at it. If that test fails, they keep offering the version before.
+
+The app reads `latest.json` from GitHub, so updates do not depend on the website's domain:
+
+<https://raw.githubusercontent.com/koryei/Cadence/refs/heads/updates/latest.json>
+
+After publishing, open that address and check that it names the new version. GitHub may
+show the old one for about five minutes. The site workflow creates and writes the
+`updates` branch, so never delete or edit it by hand.
+
+The site keeps publishing its own copy at `https://cadence.aarav.wtf/latest.json`,
+because versions 1.0.3 to 1.0.5 only look there. Keep the domain until those copies have
+updated: once one has installed a release that reads from GitHub, it stops asking the domain.
 
 From then on, every copy of Cadence that updates automatically installs the new version
 within about a day, without asking. So do step 4 with care: a release that does not

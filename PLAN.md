@@ -96,6 +96,7 @@ When its input closes, including when the app crashes, the engine exits.
 | Start the engine at key press and transcribe during pauses | A source study found that loading and transcribing after release cannot get far below today's speed. The work has to start earlier |
 | No paid Apple Developer membership | Owner's decision. See how people install Cadence, below |
 | Update automatically, about once a day, with a switch to turn it off | Owner's decision on 2026-12-30. Apart from the model download it is the only use of the network |
+| Updates use GitHub only, and the domain is only the website | Owner's decision on 2026-12-31: shipped copies must keep updating if the domain is lost. Versions 1.0.3 to 1.0.5 still ask the domain, so the site publishes `latest.json` too |
 | Trust the signature, not the site | An update is installed only if it is signed with the certificate of the running app, so taking over the site or the downloads is not enough |
 | Sign every release with the same free, self-made certificate | Intended to keep Accessibility permission across updates. Must be tested |
 
@@ -167,7 +168,7 @@ not signed with our certificate, and the site says that Apple has not checked th
 app. We do not remove the mark from apps that have it.
 
 Once installed, Cadence updates itself, starting with the first release after 1.0.2.
-It asks `latest.json` on the site for the newest version, downloads it from GitHub,
+It asks `latest.json` on GitHub for the newest version, downloads it from GitHub,
 checks it and copies it next to the installed app. Settings then offers **Update Now**,
 which installs it at once and restarts. Open windows do not stand in the way, since
 Cadence closes its own, but a dictation still in progress is allowed to finish first so
@@ -188,7 +189,7 @@ macOS. A real update through Homebrew has not been tried yet.
 | A quiet last word is mistaken for silence and dropped | Strict silence check, whole-recording fallback, and tests with quiet endings |
 | Speed varies between Macs | Name the Mac in every result and test an M1 before claiming support |
 | Some apps reject inserted text | Fall back to pasting, then to history |
-| A stolen signing certificate would let someone else publish an update that installs itself | They would also need the site or the GitHub account. Keep the certificate offline and never on a build server |
+| A stolen signing certificate would let someone else publish an update that installs itself | They would also need the GitHub account (or, for versions 1.0.3 to 1.0.5, the domain). Keep the certificate offline and never on a build server |
 | macOS may stop an app without an Apple membership from replacing itself (App Management) | The old version keeps working and Settings explains it. Must be tried on a real Mac |
 | A lost signing certificate would reset users' permissions | Keep a secure backup outside this repository |
 
