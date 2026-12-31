@@ -172,6 +172,57 @@ struct LiveStreamTests {
         #expect(rig.folder.files("wav").count == 1)
     }
 
+    /// Typed after a hole, "send it" and "do not send it" can look the same.
+    @Test(arguments: [("", false), ("two", true)])
+    func nothingIsTypedAfterMissingWords(answer: String, hitLimit: Bool) async throws {
+        let rig = try Rig()
+        await rig.goLive()
+        rig.microphone.hear(phrase)
+        await rig.nextRequest().reply("one")
+        rig.microphone.hear(phrase + phrase)
+        await rig.nextRequest().reply(answer, hitLimit: hitLimit)
+        rig.session.release()
+        // Without a gap, or while it is not yet known, the third phrase is asked for.
+        if hitLimit { await rig.nextRequest().reply("three") }
+        #expect(await rig.result() == .failed(.notTranscribed))
+        #expect(rig.inserted == (hitLimit ? ["one", " two"] : ["one"]))
+        #expect(try await onlyEntry(rig.history).mayBeIncomplete)
+        #expect(rig.folder.files("wav").count == 1)
+    }
+
+    @Test func aMicrophoneThatFailsIsReported() async throws {
+        let rig = try Rig()
+        await rig.goLive()
+        rig.microphone.hear(phrase)
+        await rig.nextRequest().reply("one")
+        rig.microphone.hear(speech(0.5))
+        rig.microphone.fail()
+        await rig.nextRequest().reply("two")
+        #expect(await rig.result() == .failed(.microphoneUnavailable))
+        #expect(rig.inserted == ["one", " two"])
+        #expect(try await onlyEntry(rig.history).mayBeIncomplete)
+    }
+
+    @Test func aLostEndDoesNotHoldUpPhrasesBeforeIt() async throws {
+        let rig = try Rig()
+        await rig.goLive()
+        rig.microphone.hear(phrase)
+        let first = await rig.nextRequest()
+        rig.microphone.hear(phrase + speech(0.5))
+        await rig.state { _ in rig.folder.files("draft").count == 2 }
+        // The third phrase cannot be written: something is in its place.
+        let recording = try #require(rig.folder.files("wav").first)
+        let id = try #require(UUID(uuidString: recording.deletingPathExtension().lastPathComponent))
+        try FileManager.default.createDirectory(
+            at: rig.history.phraseURL(id, number: 3), withIntermediateDirectories: true)
+        rig.session.release()
+        await rig.state { $0 == .processing }
+        first.reply("one")
+        await rig.nextRequest().reply("two")
+        #expect(await rig.result() == .failed(.notTranscribed))
+        #expect(rig.inserted == ["one", " two"])
+    }
+
     // MARK: - Noise
 
     /// For a click, the engine writes "Okay. Okay. Okay." and says it is unsure.
@@ -192,9 +243,9 @@ struct LiveStreamTests {
         #expect(rig.folder.files("wav").count == (isPlausible ? 1 : 0))
     }
 
-    /// Only a longer pause is likely to be the end of a sentence.
-    @Test(arguments: [(2.0, 0.5, false), (2.0, 0.8, true), (25.0, 0.4, true)])
-    func aShortPauseOnlyEndsALongPhrase(spoken: Double, pause: Double, ends: Bool) {
+    /// A click is not a phrase. It stays with the words that follow.
+    @Test(arguments: [(2.0, 0.5, false), (2.0, 0.8, true), (0.4, 0.8, true), (26.0, 0.4, false), (0.1, 2.0, false)])
+    func onlyThePauseEndsAPhrase(spoken: Double, pause: Double, ends: Bool) {
         var silence = SilenceTracker()
         silence.append(room(0.1) + speech(spoken) + room(pause))
         #expect(PhrasePolicy().endsPhrase(silence, from: 0) == ends)
