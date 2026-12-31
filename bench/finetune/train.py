@@ -31,6 +31,7 @@ from tuned import MOST_TOKENS, RATE, Tuned, load_pcm, ref  # noqa: E402
 # and not by window, because AMI has many short windows and would crowd out the others.
 MIX = {"ami": 0.25, "libritts": 0.5, "synthetic": 0.25}
 SILENCE_SHARE = 0.03
+WINDOW = 30.0
 
 
 def load(folder, part):
@@ -100,6 +101,9 @@ def train(args, spent=lambda: 0.0, saved=lambda: None):
     records, rows = validation(args.data, args.validate), load(args.data, "train")
     for row in rows:
         row["target"] = model.target(row["sentences"], row["cut"])
+        if row["sentences"] and row["sentences"][-1][1] > WINDOW + 0.05:
+            raise SystemExit(f"{row['id']}: a sentence goes past the end of the window")
+        row["pcm"] = row["pcm"][:int(WINDOW * RATE)]  # only silence can be behind it
     usable = [row for row in rows if len(row["target"]) <= MOST_TOKENS and row["sentences"]]
     if args.plant:  # for the test: teach it to add a word, and see whether the gate notices
         for row in usable:

@@ -90,7 +90,8 @@ def windows(sentences, r, part):
             yield begin, begin + WINDOW, sentences[i:j], sentences[j].start - begin
         elif j > i:
             after = sentences[j].start if j < len(sentences) else sentences[j - 1].end + 0.6
-            yield begin, min(sentences[j - 1].end + r.uniform(0.1, 0.6), max(after, sentences[j - 1].end + 0.05)), sentences[i:j], None
+            end = min(sentences[j - 1].end + r.uniform(0.1, 0.6), max(after, sentences[j - 1].end + 0.05))
+            yield begin, end if long else min(end, begin + WINDOW), sentences[i:j], None
         i = max(j, i + 1)
 
 
