@@ -107,6 +107,20 @@ recordings of speech (WAV, 16-bit, mono, 16 kHz):
 python3 engine/test_session.py build/engine/whisper_blood MODEL.bin FIRST.wav SECOND.wav
 ```
 
+## Check it without your own Mac
+
+Every pull request that changes this folder is built and tested on one of GitHub's Macs, by
+[`.github/workflows/engine.yml`](../.github/workflows/engine.yml). The same check runs on any
+Mac with Apple silicon. It downloads about 210 MB into the folder you name:
+
+```sh
+scripts/check_engine.sh /tmp/cadence-engine
+```
+
+It builds the engine, checks that it hears the right words in one recording, and runs the
+session test above. It uses `tiny.en`, the smallest English model, and not the `base.en` that
+Cadence uses. It does not measure speed or accuracy, or run the engine's own unit tests.
+
 ## Measure it
 
 [diagnostics/README.md](diagnostics/README.md) explains how to build a separate copy of the

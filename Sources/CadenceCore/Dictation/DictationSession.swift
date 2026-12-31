@@ -26,6 +26,13 @@ public actor DictationSession {
         public var startEngine: @Sendable () throws -> any SpeechEngine
         /// Tidies a transcript with fixed rules.
         public var cleanUp: @Sendable (String) -> String
+        /// Called at each key press, after recording has started, and gives the
+        /// tidying for that dictation alone. It must return at once. Without it,
+        /// and for retries from history, `cleanUp` is used.
+        public var beginCleanUp: (@Sendable () -> @Sendable (String) -> String)?
+        /// Splits a finished transcript where the person said to start over. Nil if
+        /// they did not. What is discarded stays in history, with its recording.
+        public var startOver: (@Sendable (String) -> (discarded: String, kept: String)?)?
         public var draftPolicy = DraftPolicy()
 
         public init(
@@ -130,11 +137,13 @@ public actor DictationSession {
         defer { stopEngine(engine) }
         let transcript = try await transcribe(recording, sampleCount: sampleCount, with: engine)
         entry.detail = nil
-        if transcript.isBlank {
+        if transcript.isBlank || transcript.isPhantom {
             // Never replace text from an earlier attempt with nothing.
             if entry.text == nil { entry.outcome = .noWords }
         } else {
+            // Everything that was said, so nothing is discarded any more.
             fill(&entry, with: transcript)
+            entry.discardedText = nil
             entry.outcome = .saved
         }
         try await use.history.update(entry)
@@ -185,6 +194,7 @@ public actor DictationSession {
         dictation.recording = Task { await self.record(audio, into: dictation) }
         // Only now, so that a slow or broken engine cannot delay the recording.
         prepareEngine(for: dictation)
+        dictation.cleanUp = use.beginCleanUp?()
     }
 
     private func record(
@@ -272,7 +282,9 @@ public actor DictationSession {
     }
 
     private func finish(_ dictation: Dictation) async -> DictationState {
-        if dictation.silence.isOnlySilence(since: 0) {
+        let isOnlySilence = dictation.silence.isOnlySilence(since: 0)
+        let isShort = dictation.file.sampleCount < Self.shortestDictation
+        if isOnlySilence, isShort || dictation.silence.isInaudible {
             try? FileManager.default.removeItem(at: dictation.file.url)
             return .failed(dictation.problem == nil ? .noSpeech : .microphoneUnavailable)
         }
@@ -283,7 +295,16 @@ public actor DictationSession {
         }
         dictation.timings.finishRecording = secondsSince(dictation.released)
 
-        if dictation.ending == nil, dictation.file.sampleCount < Self.shortestDictation {
+        if isOnlySilence {
+            // Probably an empty room, but it may be a very quiet voice. The engine
+            // tends to invent words for a room, so nothing is inserted. The person
+            // can still have the recording transcribed from History.
+            let kept = await keepRecording(dictation, .noWords)
+            let isMicrophoneBroken = dictation.problem != nil
+            return isMicrophoneBroken && kept == .savedToHistoryOnly(.noWords)
+                ? .failed(.microphoneUnavailable) : kept
+        }
+        if dictation.ending == nil, isShort {
             return await keepRecording(dictation, .tooShort)
         }
         let transcribing = use.clock.now
@@ -296,7 +317,9 @@ public actor DictationSession {
         // Free the model's memory now instead of after the insertion.
         stopEngine(dictation.engine)
         dictation.timings.transcribe = secondsSince(transcribing)
-        if transcript.isBlank { return await keepRecording(dictation, .noWords) }
+        if transcript.isBlank || transcript.isPhantom {
+            return await keepRecording(dictation, .noWords)
+        }
         return await deliver(transcript, of: dictation)
     }
 
@@ -318,7 +341,11 @@ public actor DictationSession {
     private func deliver(_ transcript: Transcript, of dictation: Dictation) async -> DictationState {
         var entry = dictation.entry(.saved)
         let cleaning = use.clock.now
-        fill(&entry, with: transcript)
+        let split = dictation.ending == nil ? use.startOver?(transcript.text) : nil
+        fill(&entry, with: transcript, keeping: split?.kept, cleanUp: dictation.cleanUp)
+        entry.discardedText = split?.discarded
+        // "Never mind, scratch that": everything was taken back.
+        let isAllDiscarded = split?.kept.isBlank == true
         entry.timings.cleanUp = secondsSince(cleaning)
 
         let saving = use.clock.now
@@ -332,8 +359,8 @@ public actor DictationSession {
         entry.timings.save = secondsSince(saving)
 
         let result: DictationState
-        if dictation.ending != nil {
-            if dictation.ending == .cancelled { entry.outcome = .cancelled }
+        if dictation.ending != nil || isAllDiscarded {
+            if dictation.ending == .cancelled || isAllDiscarded { entry.outcome = .cancelled }
             result = .savedToHistoryOnly(.cancelled)
         } else {
             let inserting = use.clock.now
@@ -386,12 +413,17 @@ public actor DictationSession {
         }
     }
 
-    private func fill(_ entry: inout HistoryEntry, with transcript: Transcript) {
+    private func fill(
+        _ entry: inout HistoryEntry, with transcript: Transcript, keeping kept: String? = nil,
+        cleanUp: (@Sendable (String) -> String)? = nil
+    ) {
         let original = transcript.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        let cleaned = use.cleanUp(original)
+        // If nothing is left, the entry shows all of it, like a cancelled one.
+        let wanted = kept.flatMap { $0.isBlank ? nil : $0 } ?? original
+        let cleaned = (cleanUp ?? use.cleanUp)(wanted)
         entry.originalText = original
         // Tidying must never make a whole dictation disappear.
-        entry.text = cleaned.isBlank ? original : cleaned
+        entry.text = cleaned.isBlank ? wanted : cleaned
         entry.mayBeIncomplete = transcript.hitLimit
     }
 
@@ -492,6 +524,8 @@ private final class Dictation {
     var silence = SilenceTracker()
     var recording: Task<Void, Never>?
     var processing: Task<Void, Never>?
+    /// Tidies this dictation only, using what was on screen at the key press.
+    var cleanUp: (@Sendable (String) -> String)?
     var draft: Draft?
     var draftInFlight = false
     var draftsDisabled = false

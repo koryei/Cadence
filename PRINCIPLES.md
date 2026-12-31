@@ -58,6 +58,11 @@ The "Update automatically" switch is a second approved exception. It is on by
 default. People who chose Cadence for its privacy can use it to stop every network
 call after setup.
 
+The writing switches are a third group of approved exceptions: the choice of a style
+per app, the casual chat style with its lowercase start, and clearing text by voice
+("start over"). Each changes what someone's words look like, or removes them, which
+only that person can decide. The defaults need no setup, and clearing by voice is off.
+
 ## 7. A finished core beats wide coverage
 
 **Rule:** When covering more cases conflicts with finishing the main dictation
@@ -75,3 +80,5 @@ the main loop is solid.
 - 2026-12-30: Recorded the "Update automatically" switch as a second exception to
   principle 6. The owner approved it so that people can switch off all network use
   after setup.
+- 2026-12-30: Recorded the writing switches as exceptions to principle 6, approved by
+  the owner.

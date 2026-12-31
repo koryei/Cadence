@@ -15,6 +15,14 @@ released="${3:-}"
 data="$HOME/Library/Application Support/Cadence"
 [[ ! -e "$data" ]] || { echo "error: Cadence has been used on this Mac" >&2; exit 1; }
 
+# Without any one of these, names from Contacts would silently never work.
+if [[ "$released" != --released ]]; then
+    /usr/libexec/PlistBuddy -c "Print :NSContactsUsageDescription" "$app/Contents/Info.plist" >/dev/null
+    [[ "$(codesign -d --entitlements - --xml "$app" 2>/dev/null)" == *personal-information.addressbook* ]] ||
+        { echo "error: the app is not signed for Contacts" >&2; exit 1; }
+    [[ -s "$app/Contents/Resources/known-words.txt" ]] || { echo "error: the word list is missing" >&2; exit 1; }
+fi
+
 open -n "$app"
 sleep 6
 pid="$(pgrep -x Cadence)" || { echo "error: Cadence is not running" >&2; exit 1; }
