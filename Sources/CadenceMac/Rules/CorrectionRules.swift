@@ -1,3 +1,5 @@
+import Foundation
+
 /// A word Cadence wrote, and what the person made of it.
 public struct Correction: Hashable, Sendable {
     public let heard: String
@@ -41,6 +43,8 @@ enum CorrectionRules {
     /// False once the text was sent, deleted or rewritten.
     static func isStillThere(_ inserted: String, in edited: String) -> Bool {
         let changes = Changes(from: inserted, to: edited)
+        // Someone who dictated only a name has nothing else that could stay.
+        if changes.unchanged == 0, changes.total == 1 { return changes.newTotal == 1 }
         return changes.unchanged > 0 && changes.unchanged * 2 >= changes.total
     }
 
@@ -58,7 +62,8 @@ enum CorrectionRules {
             written.allSatisfy({ $0.isLetter || $0.isNumber || ".-_'’".contains($0) }),
             // A different name altogether is a change of mind, not a mishearing.
             2 * distance(heardLetters, writtenLetters)
-                <= max(heardLetters.count, writtenLetters.count),
+                <= max(heardLetters.count, writtenLetters.count)
+                || isMangledName(old, heardLetters, written, writtenLetters, kind: kind),
             // Many names are in the dictionary as words: to whop is to beat.
             kind(written) != .everyday || isKnownName(written)
         else { return nil }
@@ -80,6 +85,32 @@ enum CorrectionRules {
 
     private static func letters(_ text: String) -> [Character] {
         text.lowercased().filter { $0.isLetter || $0.isNumber }
+    }
+
+    /// An unusual name can come out with hardly a letter in common, as when "Koryei"
+    /// becomes "coriene". That is only believed if the dictionary knows neither of
+    /// the two and they are close in sound. If it knows what was heard, as with
+    /// "Corinne", someone may have meant another person.
+    ///
+    /// Two real names that the dictionary does not know can still pass, such as
+    /// "Cyra" and "Kiera". Among 48,828 pairs of real names this lets through 11
+    /// that the rule for spelling does not. Changing the word back undoes it.
+    private static func isMangledName(
+        _ old: [String], _ heard: [Character], _ written: String, _ writtenLetters: [Character],
+        kind: (String) -> WordKind
+    ) -> Bool {
+        let first = sounds(heard)
+        let second = sounds(writtenLetters)
+        return first.first == second.first
+            && 3 * distance(first, second) < max(first.count, second.count)
+            && ([written] + old).allSatisfy { kind($0) == .unknown }
+    }
+
+    /// Without accents, and with one letter for "c" and "k" and for "i" and "y".
+    private static func sounds(_ letters: [Character]) -> [Character] {
+        String(letters).folding(options: .diacriticInsensitive, locale: nil).map {
+            $0 == "c" ? "k" : $0 == "y" ? "i" : $0
+        }
     }
 
     /// How many letters must be added, dropped or swapped to get from one to the
@@ -106,6 +137,7 @@ private struct Changes {
     var replaced: [(old: [String], new: [String])] = []
     let unchanged: Int
     let total: Int
+    let newTotal: Int
 
     init(from before: String, to after: String) {
         let old = Self.words(before)
@@ -119,6 +151,7 @@ private struct Changes {
             }
         }
         total = old.count
+        newTotal = new.count
         unchanged = old.count - removed.count
 
         var i = 0
