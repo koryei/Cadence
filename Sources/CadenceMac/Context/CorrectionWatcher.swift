@@ -49,28 +49,31 @@ public final class CorrectionWatcher: Sendable {
 
     private static func follow(_ inserted: InsertedText) async -> String? {
         var watch = CorrectionWatch(inserted: inserted.text)
-        /// The length of everything in the field once our text had arrived.
-        var arrivedLength: Int?
+        var span: InsertedSpan?
         for look in 1...mostLooks {
             try? await Task.sleep(for: pause)
             // While secure input is on, someone is typing a password somewhere.
-            guard !Task.isCancelled, !IsSecureEventInputEnabled(),
-                let length = inserted.element.content().length
+            guard !IsSecureEventInputEnabled(), let length = inserted.element.content().length
             else { break }
 
-            guard let arrivedLength else {
-                if inserted.read(longerBy: 0) == inserted.text {
-                    arrivedLength = length
-                } else if look >= looksUntilArrival {
-                    // Not where we expect it, so we cannot tell what is ours.
-                    return nil
+            if let span {
+                // Nil means that it is unclear which part is ours right now.
+                if let text = span.current(fieldLength: length, read: inserted.element.text(in:)),
+                    !watch.see(text)
+                {
+                    break
                 }
-                continue
+                if look >= usualLooks, watch.isSettled { break }
+            } else {
+                span = InsertedSpan(
+                    inserted.text, at: inserted.start, fieldLength: length,
+                    read: inserted.element.text(in:))
+                // Not where we expect it, so we cannot tell what is ours.
+                if span == nil, look >= looksUntilArrival { return nil }
             }
-            guard let text = inserted.read(longerBy: length - arrivedLength), watch.see(text) else {
-                break
-            }
-            if look >= usualLooks, watch.isSettled { break }
+            // The next dictation ends the wait, but not before this last look: the
+            // person may just have taken the edit back.
+            if Task.isCancelled { break }
         }
         return watch.settled
     }
@@ -81,17 +84,9 @@ public final class CorrectionWatcher: Sendable {
 /// `@unchecked Sendable`: nothing here changes, and Accessibility questions may be
 /// asked from any thread.
 struct InsertedText: @unchecked Sendable {
-    /// Room for a longer spelling, not for whatever is written afterwards.
-    private static let mostExtra = 60
-
     let text: String
     let element: FocusedElement
     let start: Int
-
-    func read(longerBy extra: Int) -> String? {
-        let length = max(0, text.utf16.count + min(extra, Self.mostExtra))
-        return element.text(in: start..<(start + length))
-    }
 }
 
 /// The Mac's own English dictionary. It is part of macOS and works offline.
