@@ -104,7 +104,7 @@ struct GeneralSettings: View {
     }
 
     private var keyHelp: String {
-        let help = "Hold to talk, or tap twice for hands-free. Esc cancels."
+        let help = "Hold to talk, or tap twice to have words typed as you speak. Esc cancels."
         guard hotkey == .globe else { return help }
         return help + " In System Settings, under Keyboard, set the Globe key to Do Nothing."
     }

@@ -117,6 +117,15 @@ public final class VocabularyStore: Sendable {
             .tidy(transcript, using: terms, style: style, startsLowercase: startsLowercase)
     }
 
+    /// Whether a text opens with a snippet or a dictionary spelling, whose capital
+    /// is the person's own choice.
+    public func beginsWithSavedText(_ text: String) -> Bool {
+        state.withLock { state in
+            state.snippets.snippets.contains { text.hasPrefix($0.expansion) }
+                || state.dictionary.entries.contains { text.hasPrefix($0.written) }
+        }
+    }
+
     /// The names of the person and the people they know. Only ever kept in memory.
     public func setNames(_ names: PersonalNames) {
         state.withLock {

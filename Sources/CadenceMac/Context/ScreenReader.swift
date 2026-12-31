@@ -1,12 +1,13 @@
 import AppKit
 import Carbon.HIToolbox
 
-/// Collects names from around the cursor while the person speaks.
+/// Collects names from around the cursor while the person speaks, and what stands
+/// right before it.
 ///
 /// Everything happens on its own queue with a hard time limit, so neither the
 /// dictation key nor the inserted text ever waits for another app. Nothing is
-/// stored or logged: the text becomes a list of names, which is dropped after
-/// the dictation.
+/// stored or logged: the text becomes a list of names and the last few words
+/// before the cursor, which are dropped after the dictation.
 public final class ScreenReader: Sendable {
     private static let timeLimit = Duration.milliseconds(250)
     private let queue = DispatchQueue(label: "Cadence screen terms", qos: .userInitiated)
@@ -76,8 +77,9 @@ private struct ScreenVisit {
             collector.add(TermRules.terms(inDocument: document))
         }
         guard hasTime, let focus else { return }
-        if let text = focus.textAroundCursor(reach: Self.reach) {
-            collector.add(TermRules.terms(in: text, source: .nearbyText))
+        if let nearby = focus.textAroundCursor(reach: Self.reach) {
+            collector.note(nearby.cursor)
+            collector.add(TermRules.terms(in: nearby.text, source: .nearbyText))
         }
         windowFrame = window.frame
         readSurroundings(of: focus)
@@ -185,13 +187,17 @@ private struct ScreenElement {
         return (children as? [AnyObject] ?? []).reversed().compactMap(Self.wrap)
     }
 
-    func textAroundCursor(reach: Int) -> String? {
+    func textAroundCursor(reach: Int) -> (text: String, cursor: CursorSnapshot?)? {
         let field = FocusedElement(element: reference)
         let content = field.content()
         guard let length = content.length, let cursor = content.selection?.lowerBound,
             cursor <= length
         else { return nil }
-        return field.text(in: max(0, cursor - reach)..<min(length, cursor + reach))
+        let start = max(0, cursor - reach)
+        guard let text = field.text(in: start..<min(length, cursor + reach)) else { return nil }
+        let snapshot = CursorSnapshot(
+            field: field.identity, content: content, around: text, from: start)
+        return (text, snapshot)
     }
 
     private func value(_ attribute: String) -> CFTypeRef? {

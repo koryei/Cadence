@@ -2,7 +2,7 @@ import CryptoKit
 import Foundation
 import os
 
-/// Asks the site for the newest version and downloads it.
+/// Asks GitHub for the newest version and downloads it.
 struct UpdateDownload: Sendable {
     var configuration: @Sendable () -> URLSessionConfiguration = { .ephemeral }
     /// Waits for a connection instead of giving up at once. For automatic checks,
@@ -55,8 +55,9 @@ struct UpdateDownload: Sendable {
     }
 }
 
-/// Follows redirects, but never to an unencrypted address.
-private final class SecureRedirects: NSObject, URLSessionTaskDelegate {
+/// Follows redirects, also to another host, but never to an unencrypted address. GitHub
+/// sends every download of a release file on to a second host.
+final class SecureRedirects: NSObject, URLSessionTaskDelegate {
     func urlSession(
         _ session: URLSession, task: URLSessionTask,
         willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,

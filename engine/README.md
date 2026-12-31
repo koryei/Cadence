@@ -104,7 +104,7 @@ Details worth knowing:
 GPU about 0.6 ms of work for each count, 1 to 100, and has no answer. After three seconds
 without work the GPU clocks down, and in our first measurements on the M5 a request then
 took 20 to 40 ms longer. The app asks for one such piece every 500 ms while the dictation key is
-held. It stops when the key is released, and never asks while idle, during a hands-free recording
+held. It stops when the key is released, and never asks while idle, in Live Stream Mode
 or while the engine is loading or busy. On the M5 this saved about 9 ms with `base.en`, measured
 with the engine alone; more work or a faster pace did not help. **Its effect on the battery has
 not been measured.** To measure the engine alone, in about a minute:

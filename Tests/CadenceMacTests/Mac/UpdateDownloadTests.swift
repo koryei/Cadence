@@ -78,6 +78,28 @@ struct UpdateDownloadTests {
         }
     }
 
+    /// GitHub sends a release download on to another host, which has to be allowed.
+    @Test(arguments: [
+        ("https://release-assets.githubusercontent.com/file?signature=1", true),
+        ("http://release-assets.githubusercontent.com/file", false),
+        ("file:///tmp/Cadence.dmg", false),
+    ])
+    func redirectsAreFollowedOnlyWhenEncrypted(address: String, isFollowed: Bool) async throws {
+        let session = URLSession(configuration: .ephemeral)
+        defer { session.invalidateAndCancel() }
+        let url = try #require(URL(string: "https://github.com/koryei/Cadence"))
+        let response = try #require(
+            HTTPURLResponse(url: url, statusCode: 302, httpVersion: nil, headerFields: nil))
+        let next = URLRequest(url: try #require(URL(string: address)))
+        let followed = await withCheckedContinuation { answer in
+            SecureRedirects().urlSession(
+                session, task: session.dataTask(with: url), willPerformHTTPRedirection: response,
+                newRequest: next
+            ) { answer.resume(returning: $0) }
+        }
+        #expect((followed?.url == next.url) == isFollowed)
+    }
+
     @Test func problemsAreToldApart() async throws {
         serve(Data(), on: site) { $0.status = 503 }
         await #expect(throws: UpdateFailure.badAnswer) { try await download.newest(after: current) }

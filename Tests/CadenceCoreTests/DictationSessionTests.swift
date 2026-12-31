@@ -5,7 +5,7 @@ import Testing
 @testable import CadenceCore
 
 /// A session with stand-ins around it, and real files on disk.
-private final class Rig: Sendable {
+final class Rig: Sendable {
     let folder: TemporaryFolder
     let clock = ManualClock()
     let microphone: FakeMicrophone
@@ -19,7 +19,7 @@ private final class Rig: Sendable {
         microphone: FakeMicrophone = FakeMicrophone(), inserter: FakeInserter = FakeInserter(),
         folder: TemporaryFolder? = nil,
         startEngine: (@Sendable () throws -> any SpeechEngine)? = nil,
-        beginCleanUp: (@Sendable () -> @Sendable (String) -> String)? = nil,
+        beginCleanUp: (@Sendable () -> DictationSession.Dependencies.CleanUp)? = nil,
         startOver: (@Sendable (String) -> (discarded: String, kept: String)?)? = nil,
         cleanUp: @escaping @Sendable (String) -> String = { $0 }
     ) throws {
@@ -48,6 +48,13 @@ private final class Rig: Sendable {
         await state { if case .listening = $0 { true } else { false } }
     }
 
+    /// Presses twice, as far as the session can tell.
+    func goLive(in app: Int32? = 7) async {
+        await press()
+        session.goLive(in: app)
+        await session.waitUntilLive()
+    }
+
     func nextRequest() async -> FakeEngine.Request {
         for await request in requests { return request }
         fatalError("The session went away")
@@ -73,8 +80,12 @@ private final class Rig: Sendable {
     }
 }
 
+extension DictationSession {
+    func waitUntilLive() async { while !isLive { await Task.yield() } }
+}
+
 /// A lock that can be captured by a closure.
-private final class Locked<Value: Sendable>: Sendable {
+final class Locked<Value: Sendable>: Sendable {
     let value: Mutex<Value>
     init(_ value: Value) { self.value = Mutex(value) }
 }
@@ -101,11 +112,11 @@ struct DictationSessionTests {
         #expect(rig.warmed == 2)
     }
 
-    @Test func doesNotWarmDuringHandsFreeRecordings() async throws {
+    @Test func doesNotWarmInLiveStreamMode() async throws {
         let rig = try Rig()
         await rig.press()
         await rig.hearPiece()
-        rig.session.handsFree()
+        rig.session.goLive(in: 1)
         // Nothing is published for this, so give the session a moment to hear it.
         try await Task.sleep(for: .milliseconds(100))
         rig.clock.advance(by: .seconds(1))
@@ -148,7 +159,7 @@ struct DictationSessionTests {
         let presses = Locked(0)
         let rig = try Rig(beginCleanUp: {
             let number = presses.value.withLock { $0 += 1; return $0 }
-            return { "\($0) \(number)" }
+            return { text, _ in "\(text) \(number)" }
         })
         for _ in 1...2 {
             await rig.press()

@@ -59,6 +59,15 @@ public final class RecordingFile {
         return sampleCount
     }
 
+    /// Reads back everything recorded so far.
+    public func samples() throws -> [Int16] {
+        let bytes = try Data(contentsOf: url).dropFirst(Self.headerSize).prefix(sampleCount * 2)
+        guard bytes.count == sampleCount * 2 else { throw CocoaError(.fileReadCorruptFile) }
+        return [Int16](unsafeUninitializedCapacity: sampleCount) { buffer, count in
+            count = bytes.copyBytes(to: buffer) / 2
+        }
+    }
+
     /// Records the final length, making this a complete WAV file.
     public func finish() throws {
         try handle.seek(toOffset: 0)

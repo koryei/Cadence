@@ -23,7 +23,7 @@ struct PillMessage: Equatable {
         case (_, .typing):
             return nil
         case (_, .singleTap):
-            self.init(.neutral, "Hold to talk", "Or tap twice for hands-free")
+            self.init(.neutral, "Hold to talk", "Or tap twice to type as you speak")
         case (.failed(.noSpeech), .byUser):
             self.init(.neutral, "Cancelled")
 
@@ -36,6 +36,8 @@ struct PillMessage: Equatable {
                 self.init(.neutral, "Saved to History", "No text field was selected")
             case .insertionFailed(.rejectedByApp):
                 self.init(.neutral, "Saved to History", "This app didn't take the text")
+            case .insertionFailed(.otherAppInFront):
+                self.init(.neutral, "Saved to History", "You had switched to another app")
             case .insertionFailed(.permissionMissing):
                 self.init(.problem, "Saved to History", "Accessibility access is off")
             }
