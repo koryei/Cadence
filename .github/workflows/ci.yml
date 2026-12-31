@@ -57,6 +57,9 @@ jobs:
       - run: python3 bench/scripts/test_unquantize.py
       # The Voice Arena scorer needs no model, so it is checked like the rest.
       - run: python3 bench/voicearena/test_score.py
+      # The check for words nobody said, and the fine-tuning scripts around it.
+      - run: python3 bench/finetune/test_unsaid.py
+      - run: python3 bench/finetune/test_finetune.py
       - run: python3 bench/scripts/smoke_test.py bench/.build/release
         timeout-minutes: 4
       # These two come to the front and type, so only on a build server.

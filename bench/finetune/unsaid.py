@@ -1,0 +1,134 @@
+"""Finds words that a transcript contains but the person never said.
+
+Cadence may leave words out: a false start, an "um", something the person took back. It
+may never add or swap one. So leaving out costs nothing here, and every written word must
+have a spoken word to stand for it, in the same order.
+
+Writing a spoken number or symbol as a figure is allowed, but only if the value is the
+one that was said. "nineteen oh five" may become 1905 and "four point three percent" may
+become 4.3%. If "fifteen" becomes 50, that is a word nobody said.
+"""
+import functools
+import pathlib
+import re
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "voicearena"))
+import score  # noqa: E402
+
+UNITS = {word: value for value, word in enumerate(score.SMALL)} | {"oh": 0, "o": 0}
+TENS = {word: 10 * value for value, word in enumerate(score.TENS) if word}
+SCALES = {"hundred": 100, "thousand": 1000, "million": 10**6, "billion": 10**9}
+# Said inside a number without being a figure themselves.
+BETWEEN = {"and", "dollar", "dollars", "cent", "cents", "euro", "euros", "pound", "pounds", "dash", "hyphen", "slash",
+           "colon", "to", "percent", "dot", "comma"}
+LONGEST_NUMBER = 16  # spoken words that one figure may stand for: enough for a phone number
+
+
+def singular(word):
+    """The number word behind an ordinal or a plural: sixth -> six, nineties -> ninety."""
+    if word in score.AS_CARDINAL:
+        return score.AS_CARDINAL[word]
+    if word.endswith("ies") and word[:-3] + "y" in TENS:
+        return word[:-3] + "y"
+    return word[:-1] if word.endswith("s") and word[:-1] in {**UNITS, **SCALES} else word
+
+
+def is_number_word(word):
+    word = singular(word)
+    return word in UNITS or word in TENS or word in SCALES or word == "point" or word.isdigit()
+
+
+@functools.lru_cache(maxsize=200_000)
+def figures(said):
+    """Every way these spoken words can be written in figures, as digits with at most a point."""
+    said = [singular(w) for w in said]
+    if "point" in said:
+        at = said.index("point")
+        after = figures(tuple(said[at + 1:]))
+        return frozenset(f"{a}.{b}" for a in figures(tuple(said[:at])) or {"0"} for b in after if "." not in b)
+    said = [w for w in said if w not in BETWEEN]
+    if not said or not all(w in UNITS or w in TENS or w in SCALES or w.isdigit() for w in said):
+        return frozenset()
+    # As one amount: "one hundred and forty thousand".
+    total = group = 0
+    for word in said:
+        if word == "hundred":
+            group = max(group, 1) * 100
+        elif word in SCALES:
+            total, group = total + max(group, 1) * SCALES[word], 0
+        else:
+            group += UNITS.get(word, TENS.get(word, 0)) if not word.isdigit() else int(word)
+    ways = {str(total + group)}
+    # As parts read one after the other: "nineteen oh five", "four thirty", "five five five".
+    parts, i = [], 0
+    while i < len(said):
+        word = said[i]
+        if word in SCALES:
+            return frozenset(ways | ({"".join(parts[:-1]) + str(int(parts[-1]) * SCALES[word])} if parts and i == len(said) - 1 else set()))
+        if word in TENS and i + 1 < len(said) and 0 < UNITS.get(said[i + 1], 0) < 10:
+            parts.append(str(TENS[word] + UNITS[said[i + 1]]))
+            i += 1
+        else:
+            parts.append(word if word.isdigit() else str(UNITS.get(word, TENS.get(word))))
+        i += 1
+    return frozenset(ways | {"".join(parts)})
+
+
+def written_words(text):
+    """The words of a transcript. A figure becomes (its digits, may the point be ignored)."""
+    text = text.lower().replace("’", "'")
+    text = re.sub(r"(?<=\d),(?=\d{3})", "", text)
+    text = re.sub(r"(\d)(?:st|nd|rd|th|s)\b", r"\1", text)
+    text = re.sub(r"\b([ap])\.?\s?m\b\.?", r"\1m", text)  # p.m., p m
+    out = []
+    for match in re.finditer(r"([$€£]?)(\d+(?:[.:]\d+)*)|[^\W\d_]+(?:'[^\W\d_]+)*", text):
+        if not match[2]:
+            word = match[0].replace("'", "")
+            out.append(score.ABBREVIATIONS.get(word, score.SPELLING.get(word, word)))
+        elif match[2].count(".") > 1:  # a version or an address: each part is its own number
+            out += [(part, False) for part in match[2].split(".")]
+        else:
+            out.append((match[2].replace(":", ""), bool(match[1])))
+    return out
+
+
+def spoken_words(text):
+    return [w if isinstance(w, str) else w[0] for w in written_words(re.sub(r"[-_]", " ", text))]
+
+
+def stands_for(figure, said):
+    digits, money = figure
+    ways = figures(said)
+    if digits in ways:
+        return True
+    # "$4.30" may be said "four thirty" or "four dollars and thirty cents", and "0.5" "point five".
+    if "." in digits and (money and digits.replace(".", "") in ways):
+        return True
+    return digits.rstrip("0").rstrip(".") in ways if digits.endswith(".00") else False
+
+
+def unsaid(text, spoken):
+    """(how many written words nobody said, how many words were written)."""
+    written, said = written_words(text), spoken_words(spoken)
+    number = [is_number_word(w) or w in BETWEEN for w in said]
+    cost = [[0] * (len(said) + 1)]
+    for i, word in enumerate(written):
+        before, row = cost[-1], [i + 1]
+        for j, heard in enumerate(said):
+            best = min(before[j] + (word != heard), before[j + 1] + 1, row[j])
+            if isinstance(word, tuple):
+                for start in range(j, max(-1, j - LONGEST_NUMBER), -1):
+                    if not number[start]:
+                        break
+                    if before[start] < best and stands_for(word, tuple(said[start:j + 1])):
+                        best = before[start]
+            row.append(best)
+        cost.append(row)
+    return cost[-1][-1], len(written)
+
+
+def share(pairs):
+    """The share of written words nobody said, over many (text, spoken) pairs."""
+    counts = [unsaid(text, spoken) for text, spoken in pairs]
+    return sum(c[0] for c in counts) / max(1, sum(c[1] for c in counts))
