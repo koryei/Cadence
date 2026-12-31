@@ -27,7 +27,9 @@ import gate  # noqa: E402
 import ggml_file  # noqa: E402
 from tuned import MOST_TOKENS, RATE, Tuned, load_pcm, ref  # noqa: E402
 
-APPROVED = {"ami", "libritts", "synthetic"}
+# The approved sources, and how often a training window is drawn from each. Drawn by source
+# and not by window, because AMI has many short windows and would crowd out the others.
+MIX = {"ami": 0.25, "libritts": 0.5, "synthetic": 0.25}
 SILENCE_SHARE = 0.03
 
 
@@ -36,7 +38,7 @@ def load(folder, part):
     for path in sorted(folder.glob(f"*.{part}.jsonl")):
         sound = load_pcm(path.with_suffix(".pcm"))
         for row in map(json.loads, path.read_text().splitlines()):
-            if row["source"] not in APPROVED:
+            if row["source"] not in MIX:
                 raise SystemExit(f"{path}: {row['source']} is not approved for training")
             row["pcm"] = sound[row["at"]:row["at"] + row["samples"]]
             rows.append(row)
@@ -117,7 +119,8 @@ def train(args, spent=lambda: 0.0, saved=lambda: None):
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=0.01)
     schedule = torch.optim.lr_scheduler.LambdaLR(optimizer, lambda step: min(
         (step + 1) / args.warmup, 0.1 + 0.45 * (1 + math.cos(math.pi * min(1, step / args.steps)))))
-    order, r, noise, best, losses = [], random.Random(0), np.random.default_rng(1), None, []
+    sources = sorted({row["source"] for row in usable})
+    order, r, noise, best, losses = {s: [] for s in sources}, random.Random(0), np.random.default_rng(1), None, []
     halted, began = None, time.time()
     for step in range(1, args.steps + 1):
         pcms, targets = [], []
@@ -126,9 +129,11 @@ def train(args, spent=lambda: 0.0, saved=lambda: None):
                 pcms.append(hiss(noise, r.uniform(1, 20)))
                 targets.append(model.target([], None))
                 continue
-            if not order:
-                order = r.sample(usable, len(usable))
-            row = order.pop()
+            source, = r.choices(sources, [MIX[s] for s in sources])
+            if not order[source]:  # every window of a source is used once before any is used again
+                some = [row for row in usable if row["source"] == source]
+                order[source] = r.sample(some, len(some))
+            row = order[source].pop()
             pcms.append(roughen(noise, row["pcm"]))
             targets.append(row["target"])
         loss = model.loss(pcms, targets)
