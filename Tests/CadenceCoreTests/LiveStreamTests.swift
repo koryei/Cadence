@@ -7,7 +7,7 @@ import Testing
 @Suite(.timeLimit(.minutes(1)))
 struct LiveStreamTests {
     /// Long enough to be typed on its own, with the pause that ends it.
-    private let phrase = speech(1.5) + room(0.4)
+    private let phrase = speech(1.5) + room(0.8)
 
     private func onlyEntry(_ store: HistoryStore) async throws -> HistoryEntry {
         let entries = await store.entries()
@@ -27,7 +27,7 @@ struct LiveStreamTests {
         rig.microphone.hear(speech(0.5))
         rig.session.goLive()
         await rig.inserter.waitUntilLive()
-        rig.microphone.hear(speech(1) + room(0.4))
+        rig.microphone.hear(speech(1) + room(0.8))
         let first = await rig.nextRequest()
         #expect(first.sampleCount >= 24_000)
         first.reply("one")
@@ -189,6 +189,14 @@ struct LiveStreamTests {
         await rig.nextRequest().reply("of course", noSpeech: 0.7)
         #expect(await finished(rig) == .inserted)
         #expect(rig.inserted == ["yes", " of course"])
+    }
+
+    /// Only a longer pause is likely to be the end of a sentence.
+    @Test(arguments: [(2.0, 0.5, false), (2.0, 0.8, true), (25.0, 0.4, true)])
+    func aShortPauseOnlyEndsALongPhrase(spoken: Double, pause: Double, ends: Bool) {
+        var silence = SilenceTracker()
+        silence.append(room(0.1) + speech(spoken) + room(pause))
+        #expect(PhrasePolicy().endsPhrase(silence, from: 0) == ends)
     }
 
     @Test func forgettingOldSoundKeepsTheStrictAnswerStrict() {

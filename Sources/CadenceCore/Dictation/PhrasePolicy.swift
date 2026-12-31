@@ -5,8 +5,13 @@
 public struct PhrasePolicy: Sendable, Equatable {
     /// The engine makes noticeably more mistakes on less sound than this.
     public var shortestPhrase = AudioFormat.sampleRate * 3 / 2
-    /// How long a pause ends a phrase.
-    public var pauseLength = AudioFormat.sampleRate * 3 / 10
+    /// How long a pause ends a phrase. People also pause in the middle of a sentence,
+    /// and the engine then writes a full stop that can never be taken back. Measured in
+    /// bench/results/live-stream-2026-12-30.md: 0.3 seconds did that at most cuts.
+    public var pauseLength = AudioFormat.sampleRate * 7 / 10
+    /// The engine hears 30 seconds at a time, so before that a short pause will do.
+    public var longPhrase = AudioFormat.sampleRate * 25
+    public var pauseInLongPhrase = AudioFormat.sampleRate * 3 / 10
 
     /// Silence that ends the session. Ending too early loses the next words,
     /// because the person speaks on to a microphone that is off. So this leaves
@@ -26,8 +31,9 @@ public struct PhrasePolicy: Sendable, Equatable {
     /// - Parameter start: where the phrase begins.
     func endsPhrase(_ silence: SilenceTracker, from start: Int) -> Bool {
         guard let lastSpeechEnd = silence.lastSpeechEnd, lastSpeechEnd > start else { return false }
-        return silence.sampleCount - start >= shortestPhrase
-            && silence.hasPause(ofSamples: pauseLength)
+        let length = silence.sampleCount - start
+        return length >= shortestPhrase
+            && silence.hasPause(ofSamples: length < longPhrase ? pauseLength : pauseInLongPhrase)
     }
 
     /// - Parameter start: where the session began.
