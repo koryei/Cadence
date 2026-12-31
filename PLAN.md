@@ -464,6 +464,35 @@ failures.
 - **Releases:** work from this push is merged to `main` only. No new release until the
   owner has reviewed it.
 
+### Model direction and overnight work (owner, 2026-12-30)
+
+- **Parakeet is dropped for 2.0.** It returned no text for one 23.6-second clip in two
+  of three runtimes, which breaks "never lose words", and it needs a second engine.
+- **`small.en` is the candidate for the 2.0 default.** `base.en` stays the default until
+  `small.en` is measured on a Mac with the memory and decoder changes stacked. The
+  standard mode still has to meet 500 ms; Live Stream Mode's phrase-by-phrase typing
+  does not help someone who holds the key.
+- **Order:** fix the Mac checks on #21 and #43, merge #21, rebuild #24 on it, then #43,
+  then #50 (its engine patch must be renumbered and rebuilt on the others).
+- **Overnight merges:** #21, #43, #24, #50 and #71 may merge once green and after a
+  second-opinion review, with at most two fix attempts per branch. Anything else,
+  including #63, waits for the owner.
+
+### Next after the overnight benchmarks (owner, 2026-12-30, after trying Live Stream Mode)
+
+The owner tried Live Stream Mode on the M5 and found it works well. Queued, not started:
+
+1. **Hear whispers, ignore the background.** Try Apple's voice processing
+   (`setVoiceProcessingEnabled`) and judge speech by the engine's speech probability as
+   well as loudness. Goal: distant voices, TV and room hum are not typed, and quiet
+   close-microphone whispering is. Measure whispered words lost before and after: a
+   filter that drops them breaks principle 1. Apps cannot switch on macOS Voice
+   Isolation themselves; the user picks the microphone mode.
+2. **Show phrases sooner in Live Stream Mode** without more full stops in mid-sentence.
+   A shorter pause alone will not do it: on 51 clips, 0.5 s left a wrong full stop at 21
+   of 40 cuts, against 5 of 16 at 0.7 s (`bench/results/live-stream-2026-12-30.md`, on
+   PR #63). It needs a better sign that a phrase has ended.
+
 ### North star for 2.0 (owner, 2026-12-30)
 
 First on all three axes on Apple silicon. These are targets, none is met yet.
