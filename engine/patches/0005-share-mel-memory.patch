@@ -1,0 +1,111 @@
+diff --git a/src/encoder.blood b/src/encoder.blood
+index cd6b005ac4f1b20499912a1380928fc804be9ce6..00343e2885c39cfaa18199dcf4bf491bddcd86c9 100644
+--- a/src/encoder.blood
++++ b/src/encoder.blood
+@@ -14,7 +14,8 @@ pub struct Encoder {
+     pub kc: Buf
+     pub vc: Buf
+     pub slot_stride: u32
+-    /// The memory behind every field from `x1` to `cv`. See `Encoder.open`.
++    /// The memory behind every field from `x1` to `cv`. See `Encoder.open`. Between two windows
++    /// it holds nothing of value, and it has room for the scratch memory of the mel step.
+     pub work: Buf
+     /// x1 [3000, 256], the conv1 input.
+     pub x1: At
+@@ -64,8 +65,9 @@ pub fn Encoder.open(g: Gpu, m: Model, l: Lanes, n_slots: u32) -> Encoder needs {
+     let slot_stride = layers * c.n_head.to_u64() * ctx * 64
+     let td = ctx * d * 4
+     let x1_bytes = WIN.to_u64() * 256 * 4
+-    // Six columns, or more for a model so narrow that x1 and h1 need the room.
+-    let work_bytes = if x1_bytes + 2 * td > 6 * td { x1_bytes + 2 * td } else { 6 * td }
++    // Six columns, or more for a model so narrow that x1 and h1 or the mel step need the room.
++    let work_bytes: u64 = MEL_SCRATCH
++    for need in [6 * td, x1_bytes + 2 * td] { if need > work_bytes { work_bytes = need } }
+     let work = g.buffer(work_bytes)?
+     let slot_ids: Vec<u8> = []
+     for i in 0u32..MAX_ROWS { slot_ids.push_u32_le(i) }
+diff --git a/src/mel.blood b/src/mel.blood
+index f85b34b9db1025a33fbda9d413b2d24a5ff7024c..37e5f7f3e01810dafa9778397e7cc74bc1abe3ad 100644
+--- a/src/mel.blood
++++ b/src/mel.blood
+@@ -2,8 +2,13 @@
+ /// padding=480000) up to the global maximum `gmax`.
+ namespace wb
+ 
+-/// Frames per dispatch group, so the scratch buffers stay near 5 MB.
++/// Frames per dispatch group, so that the scratch memory stays under 10 MB.
+ priv const MEL_GROUP: u32 = 3000
++/// Bytes per frame of x [416] and spec [402], the two scratch arrays.
++priv const X_ROW: u64 = 1664
++priv const SPEC_ROW: u64 = 1608
++/// Scratch memory that is enough for a recording of any length.
++pub const MEL_SCRATCH: u64 = 3000 * (X_ROW + SPEC_ROW)
+ 
+ /// `buf` holds log10 mel values [n_frames + 2, 80] before normalizing; `energy` is per frame.
+ pub struct Mel { pub buf: Buf, pub n_frames: u32, pub gmax: f32, pub energy: Vec<u64>, pub span: GpuSpan }
+@@ -17,11 +22,13 @@ pub fn MelPipes.open(g: Gpu, l: Lanes) -> MelPipes needs { GpuSys } fails { GpuE
+ }
+ 
+ pub fn Mel.run(g: Gpu, m: Model, w: Wav, l: Lanes) -> Mel needs { GpuSys } fails { GpuError } {
+-    Mel.run_with(g, m, w, MelPipes.open(g, l)?)?
++    let scratch = g.buffer(MEL_SCRATCH)?
++    defer scratch.free()
++    Mel.run_with(g, m, w, MelPipes.open(g, l)?, scratch)?
+ }
+ 
+-/// Frees its scratch buffers. The caller owns `buf` of the result.
+-pub fn Mel.run_with(g: Gpu, m: Model, w: Wav, p: MelPipes) -> Mel needs { GpuSys } fails { GpuError } {
++/// Overwrites the first `MEL_SCRATCH` bytes of `scratch`. The caller owns `buf` of the result.
++pub fn Mel.run_with(g: Gpu, m: Model, w: Wav, p: MelPipes, scratch: Buf) -> Mel needs { GpuSys } fails { GpuError } {
+     let n = w.n_samples / 160
+     // Frames n and n + 1 can still overlap the last samples; OpenAI's maximum includes them.
+     // Frame t overlaps the audio while 160 t - 200 <= n_samples - 1.
+@@ -32,21 +39,18 @@ pub fn Mel.run_with(g: Gpu, m: Model, w: Wav, p: MelPipes) -> Mel needs { GpuSys
+     defer energy.free()
+     let fmax = g.buffer(n_ext.to_u64() * 4)?
+     defer fmax.free()
+-    let rows = if n_ext < MEL_GROUP { n_ext } else { MEL_GROUP }
+-    let x = g.buffer(rows.to_u64() * 416 * 4)?
+-    defer x.free()
+-    let spec = g.buffer(rows.to_u64() * 402 * 4)?
+-    defer spec.free()
++    let x = At { buf: scratch, off: 0 }
++    let spec = At { buf: scratch, off: MEL_GROUP.to_u64() * X_ROW }
+     let pcm = At { buf: w.buf, off: w.data_off }
+     let e = g.begin()?
+     let first: u32 = 0
+     while first < n_ext {
+         let k = if n_ext - first < MEL_GROUP { n_ext - first } else { MEL_GROUP }
+-        p.audio.enc_unfold(e, pcm, At { buf: x, off: 0 }, At { buf: energy, off: 0 }, first, k, w.n_samples)?
++        p.audio.enc_unfold(e, pcm, x, At { buf: energy, off: 0 }, first, k, w.n_samples)?
+         e.barrier()?
+-        p.mm.enc_f32(e, m.weights, m.dft, At { buf: x, off: 0 }, At { buf: spec, off: 0 }, k)?
++        p.mm.enc_f32(e, m.weights, m.dft, x, spec, k)?
+         e.barrier()?
+-        p.audio.enc_mel_log(e, At { buf: spec, off: 0 }, At { buf: m.weights, off: m.filters }, At { buf: logmel, off: 0 }, At { buf: fmax, off: 0 }, first, k)?
++        p.audio.enc_mel_log(e, spec, At { buf: m.weights, off: m.filters }, At { buf: logmel, off: 0 }, At { buf: fmax, off: 0 }, first, k)?
+         e.barrier()?
+         first += k
+     }
+diff --git a/src/session.blood b/src/session.blood
+index 916181e288f01ea393974ce41e09e7a9b8784c75..ecfc2e1ed565e69ed217824e1138e9d4ddded8aa 100644
+--- a/src/session.blood
++++ b/src/session.blood
+@@ -73,7 +73,7 @@ priv fn Session.open(path: str) -> Session needs { GpuSys } fails { GpuError } {
+     // New Metal buffers start zeroed, so this is silence.
+     let pcm = g.buffer(WARM_SAMPLES.to_u64() * 2)?
+     defer pcm.free()
+-    let quiet = Mel.run_with(g, m, Wav { buf: pcm, data_off: 0, n_samples: WARM_SAMPLES }, mel)?
++    let quiet = Mel.run_with(g, m, Wav { buf: pcm, data_off: 0, n_samples: WARM_SAMPLES }, mel, en.work)?
+     defer quiet.buf.free()
+     let _span = en.run(g, m, quiet, 0, quiet.n_frames, 0)?
+     // One step, not a whole decode: on silence that could run to the token limit.
+@@ -88,7 +88,7 @@ priv fn Session.run(mut s: Session, req: Request) -> str needs { GpuSys } fails
+     let w = Wav.open(s.g, req.path)?
+     defer w.buf.free()
+     let t1 = std.perf.now_ns()
+-    let mel = Mel.run_with(s.g, s.m, w, s.mel)?
++    let mel = Mel.run_with(s.g, s.m, w, s.mel, s.en.work)?
+     defer mel.buf.free()
+     let t2 = std.perf.now_ns()
+     let cuts = plan_cuts(mel.energy, SESSION_LANES)

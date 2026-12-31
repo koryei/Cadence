@@ -8,8 +8,10 @@ It needs a Mac with Apple silicon, a built engine, a speech model and two differ
 """
 import argparse
 import json
+import os
 import queue
 import re
+import resource
 import shutil
 import subprocess
 import sys
@@ -48,8 +50,8 @@ def memory_mb(pid):
 class Session:
     """One running engine. A thread reads its output, so a silent engine cannot hang the test."""
 
-    def __init__(self):
-        self.process = subprocess.Popen([options.engine, "session", options.model],
+    def __init__(self, *prepared):
+        self.process = subprocess.Popen([options.engine, "session", options.model, *prepared],
                                         stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         self.lines = queue.Queue()
         self.reader = threading.Thread(target=self._read, daemon=True)
@@ -198,6 +200,64 @@ class SessionTest(unittest.TestCase):
             self.assert_result(session.ask(number, self.long), number, self.long)
         growth = memory_mb(session.process.pid) - before
         self.assertLess(growth, MEMORY_LIMIT_MB, f"{MEMORY_REQUESTS} requests added {growth:.0f} MB")
+
+
+class PreparedWeightsTest(unittest.TestCase):
+    """The file from `prepare` saves memory. Nothing that happens to it may cost anyone their text."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.file = Path(folder.name) / "weights with spaces"
+        self.partial = Path(f"{self.file}.partial")
+
+    def prepare(self, **settings):
+        return subprocess.run([options.engine, "prepare", options.model, str(self.file)],
+                              capture_output=True, text=True, timeout=TIMEOUT, **settings)
+
+    def assert_session_uses(self, source):
+        session = Session(str(self.file))
+        self.addCleanup(session.kill)
+        self.assertEqual(session.event(), {"event": "ready", "weights": source})
+        self.assertEqual(session.ask(1, options.first)["text"], one_shot(options.first))
+
+    def test_same_text_from_the_prepared_file(self):
+        self.assertEqual(self.prepare().stdout, "prepared\n")
+        self.assert_session_uses("mapped")
+        self.assertEqual(self.prepare().stdout, "already prepared\n")
+
+    def test_missing_short_or_foreign_file_is_ignored(self):
+        self.assert_session_uses("copied")
+        self.prepare()
+        whole = self.file.stat().st_size
+        for size in (0, whole // 2, whole - 1):
+            os.truncate(self.file, size)
+            self.assert_session_uses("copied")
+        # Right size, but the last part, which names the model it belongs to, is all zeros.
+        os.truncate(self.file, whole)
+        self.assert_session_uses("copied")
+
+    def test_prepare_repairs_a_changed_file_and_ignores_leftovers(self):
+        self.partial.write_bytes(b"left by a crash")
+        self.prepare()
+        good = self.file.read_bytes()
+        with self.file.open("r+b") as file:
+            file.seek(len(good) // 2)
+            file.write(bytes([good[len(good) // 2] ^ 1]))
+        self.assertEqual(self.prepare().stdout, "prepared\n")
+        self.assertEqual(self.file.read_bytes(), good)
+        self.assertFalse(self.partial.exists())
+
+    def test_running_out_of_space_leaves_everything_as_it_was(self):
+        def allow_only_1_mb():  # Python ignores the signal, so writing fails as on a full disk.
+            resource.setrlimit(resource.RLIMIT_FSIZE, (1 << 20, 1 << 20))
+
+        self.file.write_bytes(b"older file")
+        run = self.prepare(preexec_fn=allow_only_1_mb, restore_signals=False)
+        self.assertEqual(run.returncode, 1)
+        self.assertIn("cannot write", run.stderr)
+        self.assertEqual(self.file.read_bytes(), b"older file")
+        self.assertFalse(self.partial.exists())
 
 
 if __name__ == "__main__":
