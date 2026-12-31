@@ -34,6 +34,8 @@ public actor DictationSession {
         /// they did not. What is discarded stays in history, with its recording.
         public var startOver: (@Sendable (String) -> (discarded: String, kept: String)?)?
         public var draftPolicy = DraftPolicy()
+        /// Work for the engine while the key is held. Nil, the default, means none.
+        public var warming: Warming?
 
         public init(
             microphone: any AudioSource, inserter: any TextInserter, history: HistoryStore,
@@ -58,7 +60,7 @@ public actor DictationSession {
         case processing(Dictation)
     }
 
-    private enum KeyEvent { case press, release, cancel }
+    private enum KeyEvent { case press, release, cancel, handsFree }
 
     /// A shorter press is almost certainly accidental, and the engine tends to
     /// invent words for such short clips.
@@ -97,6 +99,8 @@ public actor DictationSession {
 
     public nonisolated func press() { keys.yield(.press) }
     public nonisolated func release() { keys.yield(.release) }
+    /// Recording now goes on without the key being held.
+    public nonisolated func handsFree() { keys.yield(.handsFree) }
     /// Stops without inserting. The dictation stays in history.
     public nonisolated func cancel() { keys.yield(.cancel) }
 
@@ -163,6 +167,8 @@ public actor DictationSession {
             endRecording(dictation, early: .cancelled)
         case (.cancel, .processing(let dictation)):
             abandon(dictation, .cancelled)
+        case (.handsFree, .recording(let dictation)):
+            dictation.isHandsFree = true
         default:
             break
         }
@@ -205,6 +211,7 @@ public actor DictationSession {
                 try dictation.file.append(samples)
                 dictation.silence.append(samples)
                 guard isRecording(dictation) else { continue }
+                keepEngineWarm(for: dictation)
                 publisher.yield(.listening(level: dictation.silence.inputLevel))
                 draftIfUseful(dictation)
             }
@@ -235,6 +242,22 @@ public actor DictationSession {
         dictation.ending = ending
         dictation.engine.isAbandoned = true
         stopEngine(dictation.engine)
+    }
+
+    /// Paced by the audio that arrives, so there is no timer, and it ends with
+    /// the recording. Hands-free recordings can last minutes, so they get none.
+    private func keepEngineWarm(for dictation: Dictation) {
+        guard let warming = use.warming, !dictation.isHandsFree,
+            let engine = dictation.engine.current
+        else { return }
+        let now = use.clock.now
+        if let last = dictation.lastWarmed,
+            now - last < .milliseconds(warming.everyMilliseconds)
+        {
+            return
+        }
+        dictation.lastWarmed = now
+        engine.keepWarm(count: warming.count)
     }
 
     // MARK: - Drafts
@@ -530,6 +553,8 @@ private final class Dictation {
     var draftInFlight = false
     var draftsDisabled = false
     var engineReplaced = false
+    var isHandsFree = false
+    var lastWarmed: Duration?
     var ending: Ending?
     /// Why recording stopped before the user let go.
     var problem: String?

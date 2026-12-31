@@ -19,6 +19,8 @@ public struct Settings: Codable, Sendable, Equatable {
     public var clearsByVoice = false
     /// The person's own choices, which outrank what we know about an app.
     public var styleChoices: [StyleChoice] = []
+    /// An experiment with no switch in Settings, off until it has been measured.
+    public var gpuWarming: Warming?
 
     public init() {}
 
@@ -37,6 +39,7 @@ public struct Settings: Codable, Sendable, Equatable {
             (try? values.decode(Bool.self, forKey: .startsCasualLowercase)) ?? false
         clearsByVoice = (try? values.decode(Bool.self, forKey: .clearsByVoice)) ?? false
         styleChoices = (try? values.decode([StyleChoice].self, forKey: .styleChoices)) ?? []
+        gpuWarming = try? values.decode(Warming.self, forKey: .gpuWarming)
     }
 }
 

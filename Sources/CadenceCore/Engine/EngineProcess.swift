@@ -113,6 +113,16 @@ public final class EngineProcess: SpeechEngine, @unchecked Sendable {
         }
     }
 
+    public func keepWarm(count: Int) {
+        state.withLock { state in
+            // A loading or working engine is busy already, and more work would
+            // only make a real request wait.
+            guard state.isReady, state.ending == nil, state.requests.isEmpty else { return }
+            // It only saves time, so a failure is left for a real request to find.
+            _ = send("warm \(count)\n")
+        }
+    }
+
     // MARK: - Talking to the process
 
     /// Never waits. Commands are tiny and rarely more than two are pending, so a

@@ -272,6 +272,12 @@ memory (tighter than the 250 MB above), about 22 MB idle, and no worse word erro
 1. **Keep the GPU awake while the key is held.** PR #43 adds the engine request; nothing
    sends it yet. One ping at key press is not enough: the engine already runs on silence
    then, and the GPU rests again while the person speaks. Measure repeated warming.
+   The app can now send it while the key is held, paced by the incoming audio and only to
+   an idle engine. It is off unless `gpuWarming` is added to `settings.json`, because
+   nothing is measured. Before turning it on: the patterns in `engine/diagnostics/warm.py`
+   on the M5, then release-to-text time through the app with the best one (median and p95,
+   including short bursts), peak memory, energy use while the key is held, and word error
+   rate. If it wins too little to notice, take it out again.
 2. **Choose the next token on the GPU** instead of copying the scores back each step.
    Profile first: the 16% overhead figure has not been measured. PR #24 touches the same
    loop.

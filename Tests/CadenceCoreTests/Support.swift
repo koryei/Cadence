@@ -134,6 +134,7 @@ final class FakeEngine: SpeechEngine {
     private let requests: AsyncStream<Request>.Continuation
     private let pending = Mutex<[AsyncStream<Result<Transcript, EngineError>>.Continuation]>([])
     private let stopped = Mutex(false)
+    let warmed = Mutex<[Int]>([])
     var isStopped: Bool { stopped.withLock { $0 } }
 
     init(requests: AsyncStream<Request>.Continuation) { self.requests = requests }
@@ -150,6 +151,8 @@ final class FakeEngine: SpeechEngine {
         for await result in answers { return try result.get() }
         throw EngineError.stopped
     }
+
+    func keepWarm(count: Int) { warmed.withLock { $0.append(count) } }
 
     func stop() {
         stopped.withLock { $0 = true }
