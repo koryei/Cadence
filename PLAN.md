@@ -226,8 +226,10 @@ speed, Zero Edit Rate or resource use.
 - Targets: under 80 ms at the 95th percentile for a short burst, 200 to 250 MB of memory
   at peak, about 22 MB idle.
 - Hold the dictation key (Right Option by default): the whole text is inserted at release.
-- Double-tap it for Live Stream Mode: phrases of roughly 1.5 to 2.5 seconds, found by the
-  pauses, are typed at the cursor while the person is still speaking. A second tap or a
+- Double-tap it for Live Stream Mode: a phrase is typed at the cursor after a 0.7 s pause,
+  while the person is still speaking. The owner chose 0.7 s on 2026-12-30 over the 1.5 to
+  2.5 s phrases first asked for: phrases come out around 8 s long (median), and shorter
+  ones made more wrong words and left far more wrong full stops. A second tap or a
   stretch of silence ends it. **Each phrase is finished and formatted before it is typed,
   and typed text is never rewritten** (owner, 2026-12-30), so Cadence never deletes
   anything in another app.
