@@ -65,6 +65,15 @@ public struct SilenceTracker: Sendable {
         return levels.dropFirst(firstSlice).allSatisfy { $0 <= limit } && current.level <= limit
     }
 
+    /// True if there is nothing to hear at all, as from a muted microphone.
+    ///
+    /// `isOnlySilence` compares with the quietest moment. If a voice is no louder
+    /// than the hiss of the microphone, there is no such moment, and the voice
+    /// itself is taken for silence. So this decides what may be thrown away.
+    public var isInaudible: Bool {
+        levels.allSatisfy { $0 <= Self.inaudible } && current.level <= Self.inaudible
+    }
+
     /// The latest loudness from 0 to 1, for the waveform.
     public var inputLevel: Float {
         guard let latest = levels.last else { return 0 }

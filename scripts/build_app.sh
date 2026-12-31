@@ -75,6 +75,7 @@ plutil -replace CFBundleShortVersionString -string "$version" "$app/Contents/Inf
 plutil -replace CFBundleVersion -string "$version" "$app/Contents/Info.plist"
 cp -R packaging/fonts "$app/Contents/Resources/Fonts"
 cp -R packaging/licences "$app/Contents/Resources/Licences"
+cp packaging/known-words.txt "$app/Contents/Resources/known-words.txt"
 mkdir "$work/Cadence.iconset"
 for size in 16 32 128 256 512; do
     sips -z $size $size packaging/icon.png --out "$work/Cadence.iconset/icon_${size}x$size.png" >/dev/null

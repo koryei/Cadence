@@ -96,6 +96,11 @@ private struct HistoryRow: View {
                 } else {
                     Text(entry.outcome.missingText).foregroundStyle(Brand.quiet)
                 }
+                if let cleared {
+                    Text("Cleared by voice: \(cleared)")
+                        .font(Brand.small).foregroundStyle(Brand.quiet)
+                        .lineLimit(2).textSelection(.enabled)
+                }
                 Text(caption).font(Brand.small).foregroundStyle(Brand.quiet)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -104,6 +109,7 @@ private struct HistoryRow: View {
         .padding(.vertical, 6)
         .contextMenu {
             if let text = entry.text { Button("Copy") { Clipboard.copy(text) } }
+            if let cleared { Button("Copy Cleared Text") { Clipboard.copy(cleared) } }
             if item.hasRecording { Button("Transcribe", action: transcribe).disabled(!canTranscribe) }
             Button("Delete…", action: delete)
         }
@@ -137,6 +143,9 @@ private struct HistoryRow: View {
         .buttonStyle(.borderless)
         .help(name)
     }
+
+    /// Not shown when everything was cleared, because it is the text above then.
+    private var cleared: String? { entry.outcome == .cancelled ? nil : entry.discardedText }
 
     private var caption: String {
         let date = entry.date.formatted(.dateTime.day().month().hour().minute())
