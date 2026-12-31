@@ -42,8 +42,11 @@ struct SystemPasteboardTests {
 
         var swap = PasteboardSwap()
         let original = swap.original(on: access)
-        let loan = swap.place("Hello", keeping: original, on: access)
+        let offer = OfferedText("Hello")
+        let loan = swap.place(offer, keeping: original, on: access)
+        #expect(offer.takenAt == nil, "something read the text before it was asked for")
         #expect(pasteboard.string(forType: .string) == "Hello")
+        #expect(offer.takenAt != nil)
         let types = pasteboard.types?.map(\.rawValue) ?? []
         #expect(SystemPasteboard.privacyMarks.allSatisfy(types.contains))
         swap.giveBack(loan, on: access)

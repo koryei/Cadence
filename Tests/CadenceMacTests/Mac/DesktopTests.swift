@@ -16,7 +16,7 @@ private final class UntouchedPasteboard: PasteboardAccess {
         return PasteboardContents()
     }
     func write(_ contents: PasteboardContents) { writes.withLock { $0 += 1 } }
-    func writePrivately(_ text: String) { writes.withLock { $0 += 1 } }
+    func writePrivately(_ offer: OfferedText) { writes.withLock { $0 += 1 } }
 }
 
 /// Uses real apps, the real clipboard and the real microphone of a build server.
@@ -81,6 +81,30 @@ struct DesktopTests {
             #expect(windowTitle(of: app)?.contains("got:\(expected):end") == true,
                 "title: \(windowTitle(of: app) ?? "none")")
         }
+        #expect(NSPasteboard.general.string(forType: .string) == "the user's own text")
+    }
+
+    /// A busy page reads the clipboard late. It used to get what the user had copied
+    /// before, while Cadence reported success.
+    @Test(arguments: [(1.6, true), (5.0, false)])
+    func aSlowPageNeverGetsTheUsersClipboard(busyFor seconds: Double, arrives: Bool) async throws {
+        let page = """
+            <title>empty</title><textarea autofocus
+            onkeydown="if (event.metaKey) { const end = Date.now() + \(seconds * 1000); while (Date.now() < end); }"
+            oninput="document.title = 'got:' + this.value + ':end'"></textarea>
+            """
+        let (app, folder) = try openInChrome(page)
+        defer { withExtendedLifetime(folder) { _ = app.forceTerminate() } }
+        putOnClipboard("the user's own text")
+
+        let result = await insert("One.", with: CursorInserter(alwaysPastes: true))
+        #expect(result == (arrives ? .inserted : .notInserted(.rejectedByApp)))
+        pause(arrives ? 1.5 : 3.5)
+        let title = windowTitle(of: app) ?? "none"
+        #expect(title.contains("got:One.:end") == arrives, "title: \(title)")
+        #expect(!title.contains("the user's own text"), "title: \(title)")
+        // Given back in the end, whatever the page did.
+        waitFor { NSPasteboard.general.string(forType: .string) == "the user's own text" }
         #expect(NSPasteboard.general.string(forType: .string) == "the user's own text")
     }
 
