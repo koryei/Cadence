@@ -1,0 +1,142 @@
+diff --git a/src/decoder.blood b/src/decoder.blood
+index b62377f..f31c8c9 100644
+--- a/src/decoder.blood
++++ b/src/decoder.blood
+@@ -274,6 +274,8 @@ priv fn Decoder.greedy_one(mut dc: Decoder, g: Gpu, m: Model, slot: u32, mut ste
+     state.push_u32_le(TS_BEGIN)
+     dc.state.write(0, state)?
+     let toks: Vec<u32> = []
++    let said: Vec<u32> = []
++    let looped = false
+     let sum: f64 = 0.0
+     let no_speech: f32 = 0.0
+     let n_queued: u32 = 0
+@@ -294,9 +296,17 @@ priv fn Decoder.greedy_one(mut dc: Decoder, g: Gpu, m: Model, slot: u32, mut ste
+         sum += p.logprob.to_f64()
+         if p.token == EOT { break }
+         toks.push(p.token)
++        if p.token < EOT {
++            said.push(p.token)
++            if is_looping(said) {
++                looped = true
++                break
++            }
++        }
+     }
+     let k = toks.len()
+-    Decoded { tokens: toks, avg_logprob: avg_logprob(sum, k), no_speech: no_speech, hit_limit: k == SAMPLE_LEN.to_u64() }
++    // A stopped loop may have cut off words that were still to come, like the token limit does.
++    Decoded { tokens: toks, avg_logprob: avg_logprob(sum, k), no_speech: no_speech, hit_limit: looped || k == SAMPLE_LEN.to_u64() }
+ }
+ 
+ /// Greedy decoding of every slot in `slots` together, each from the start token, until each row
+@@ -307,11 +317,15 @@ pub fn Decoder.greedy(mut dc: Decoder, g: Gpu, m: Model, slots: [u32], mut step_
+     if n == 1 { return [dc.greedy_one(g, m, slots[0], mut step_ns)?] }
+     dc.settle()
+     let toks: Vec<Vec<u32>> = []
++    let said: Vec<Vec<u32>> = []
++    let looped: Vec<bool> = []
+     let sums: Vec<f64> = []
+     let ns: Vec<f32> = []
+     let done: Vec<bool> = []
+     for _i in 0u64..n {
+         toks.push([])
++        said.push([])
++        looped.push(false)
+         sums.push(0.0)
+         ns.push(0.0)
+         done.push(false)
+@@ -342,7 +356,11 @@ pub fn Decoder.greedy(mut dc: Decoder, g: Gpu, m: Model, slots: [u32], mut step_
+                 active -= 1
+             } else {
+                 toks[i].push(p.token)
+-                if toks[i].len() == SAMPLE_LEN.to_u64() {
++                if p.token < EOT {
++                    said[i].push(p.token)
++                    looped[i] = is_looping(said[i])
++                }
++                if looped[i] || toks[i].len() == SAMPLE_LEN.to_u64() {
+                     done[i] = true
+                     active -= 1
+                 }
+@@ -353,7 +371,7 @@ pub fn Decoder.greedy(mut dc: Decoder, g: Gpu, m: Model, slots: [u32], mut step_
+     let out: Vec<Decoded> = []
+     for i in 0u64..n {
+         let k = toks[i].len()
+-        out.push(Decoded { tokens: toks[i].clone(), avg_logprob: avg_logprob(sums[i], k), no_speech: ns[i], hit_limit: k == SAMPLE_LEN.to_u64() })
++        out.push(Decoded { tokens: toks[i].clone(), avg_logprob: avg_logprob(sums[i], k), no_speech: ns[i], hit_limit: looped[i] || k == SAMPLE_LEN.to_u64() })
+     }
+     out
+ }
+diff --git a/src/token_rules.blood b/src/token_rules.blood
+index 6f85053..2815a86 100644
+--- a/src/token_rules.blood
++++ b/src/token_rules.blood
+@@ -42,5 +42,27 @@ pub fn next_ranges(sampled: [u32]) -> [u32; 4] {
+     [0, TS_BEGIN, ts_lo, N_VOCAB]
+ }
+ 
++/// The longest repeated phrase, in tokens, that `is_looping` looks for.
++priv const LONGEST_LOOP: u64 = 64
++
++/// Whether the decoder is stuck, writing the same text again and again. `said` holds the text
++/// tokens so far, without timestamps, so that a timestamp between two copies cannot hide them.
++///
++/// The limits are far above anything a person says on purpose, because what follows a stop is
++/// lost: a word or short phrase must come 10 times in a row, and one of 6 tokens or more 4 times.
++/// Cadence's own text rules deal with shorter repeats.
++pub fn is_looping(said: [u32]) -> bool {
++    let n = said.len()
++    for period in 1u64..(LONGEST_LOOP + 1) {
++        let copies: u64 = if period <= 5 { 10 } else { 4 }
++        if period * copies > n { continue }
++        // Every token after the first copy must match the one a period before it.
++        let i = n - period * copies + period
++        while i < n && said[i] == said[i - period] { i += 1 }
++        if i == n { return true }
++    }
++    false
++}
++
+ /// The sum of all log-probabilities, the end token's included, over the token count plus 1.
+ pub fn avg_logprob(sum: f64, n_tokens: u64) -> f32 { (sum / (n_tokens + 1).to_f64()).to_f32() }
+diff --git a/src/token_rules_tests.blood b/src/token_rules_tests.blood
+index 4221a34..6b817ee 100644
+--- a/src/token_rules_tests.blood
++++ b/src/token_rules_tests.blood
+@@ -40,3 +40,35 @@ test "the suppress mask has 91 bits and covers the special tokens" {
+ test "avg_logprob divides by the token count plus 1" {
+     assert avg_logprob(-6.0, 2) == -2.0f32
+ }
++
++priv fn repeated(phrase: [u32], times: u32) -> Vec<u32> {
++    let out: Vec<u32> = [7, 8]
++    for _i in 0u32..times {
++        for t in phrase { out.push(t) }
++    }
++    out
++}
++
++test "a word written again and again is a loop" {
++    // " Form", "atic", ".", as when the live engine wrote "Formatic." 28 times.
++    assert is_looping(repeated([5178, 1512, 13], 28))
++    assert is_looping(repeated([5178, 1512, 13], 10))
++    assert is_looping(repeated([11], 10))
++}
++
++test "a sentence written four times is a loop" {
++    assert is_looping(repeated([1, 2, 3, 4, 5, 6, 13], 4))
++    assert !is_looping(repeated([1, 2, 3, 4, 5, 6, 13], 3))
++}
++
++test "repeats that a person makes on purpose are not a loop" {
++    assert !is_looping(repeated([645, 11], 3))
++    assert !is_looping(repeated([645], 9))
++    assert !is_looping([])
++}
++
++test "a loop that has ended is not one any more" {
++    let said = repeated([11], 12)
++    said.push(12)
++    assert !is_looping(said)
++}

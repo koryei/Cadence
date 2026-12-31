@@ -164,6 +164,19 @@ greedy decoding here is repeatable and these numbers can be checked again.
 the 252 `held-out` LibriSpeech clips, with the same scoring. What it found is in
 [voicearena-models-2026-12-30.md](../results/voicearena-models-2026-12-30.md).
 
+## How much is hearing, and how much is editing
+
+```sh
+python3 bench/voicearena/gap.py small.en=vendor/voicearena/raw/small.en.jsonl
+```
+
+The references hold what the person meant, not what was said, so even a perfect
+transcript scores 8.97% word errors here. [`gap.py`](gap.py) splits a run's errors into
+numbers, words that only need leaving out, and the rest. It also gives the limit of an
+editor that may only leave words out, and the share of words the person never said, which
+is how rewording would show up. Results for larger models are in
+[voicearena-turbo-2026-12-31.md](../results/voicearena-turbo-2026-12-31.md).
+
 ## What is measured, and what is not
 
 Measured:

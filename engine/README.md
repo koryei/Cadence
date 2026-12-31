@@ -127,6 +127,14 @@ real pause. Otherwise the two parts stay together. Every word is then decoded in
 piece; a recording without any pause is slower, because it is decoded from start to end.
 The `transcribe` command is unchanged.
 
+**`patches/0010-stop-repetition-loops.patch`** stops a decoder that is stuck. A speech model
+can write the same word or sentence again and again until it reaches its limit of 224 tokens.
+The engine now stops a window once a word or short phrase has come 10 times in a row, or a
+longer one 4 times, and reports `hit_limit`, because words after the loop may be missing. The
+limits are far above deliberate repetition. Cadence's text rules then keep one copy. To run
+the unit tests for this without a Mac, run `blood test --engine vm -k loop` in the patched
+source.
+
 ## Build it
 
 You need git, a Mac with Apple silicon, Apple's Xcode or its command line tools, and

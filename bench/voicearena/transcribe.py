@@ -64,8 +64,9 @@ def transcribe(job):
         piece = mel[seek:seek + ref.FULL_FRAMES]
         context = OPTIONS.context(len(piece))
         sound = MODEL.encode(piece, silence if OPTIONS.fill == "silence" else 0.0, context)
-        result = ref.decode(MODEL, [sound], OPTIONS, [OPTIONS.last_start(len(piece))])[0]
-        found, move = ref.apply_window(result.tokens, result.logprob, result.no_speech, len(piece))
+        result = ref.decode(MODEL, [sound], OPTIONS, [OPTIONS.last_start(len(piece), MODEL.pieces)])[0]
+        found, move = ref.apply_window(result.tokens, result.logprob, result.no_speech, len(piece),
+                                       MODEL.pieces.ts_begin)
         pieces += found
         windows.append({"first": seek, "frames": len(piece), "context": context,
                         "no_speech": round(result.no_speech, 3), "steps": result.steps})

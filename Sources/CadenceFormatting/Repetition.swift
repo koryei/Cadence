@@ -14,7 +14,16 @@ enum Repetition {
     /// twice is usually a person insisting, not a slip.
     private static let longestRun = 4
 
+    /// The longest phrase, in words, that is checked for a loop. A speech model
+    /// that gets stuck repeats anything from one word to a whole sentence.
+    private static let longestLoop = 64
+
+    /// People say things up to three times on purpose, as in "no, no, no". This
+    /// many copies in a row is a stuck speech model.
+    private static let loopCopies = 4
+
     static func collapse(in fragments: inout [Fragment]) {
+        collapseLoops(in: &fragments)
         var index = 1
         while index < fragments.count {
             guard let length = repeatedRun(startingAt: index, in: fragments) else {
@@ -26,6 +35,65 @@ enum Repetition {
             fragments[index - 1].dropTrailingPauseMark()
             // The word that follows may repeat again: "the the the".
         }
+    }
+
+    /// Keeps one copy of a word, phrase or sentence that comes four or more
+    /// times in a row, such as "Formatic. Formatic. Formatic. Formatic."
+    ///
+    /// Numbers are never touched: "5 5 5" is part of a phone number.
+    private static func collapseLoops(in fragments: inout [Fragment]) {
+        var start = 0
+        while start < fragments.count {
+            guard let loop = loop(startingAt: start, in: fragments) else {
+                start += 1
+                continue
+            }
+            // The mark that closed the last copy now closes the one that stays.
+            let closing = fragments[start + loop.length * loop.copies - 1].mark
+            fragments.removeSubrange((start + loop.length)..<(start + loop.length * loop.copies))
+            let last = start + loop.length - 1
+            if fragments[last].mark.isEmpty || fragments[last].mark == "," {
+                fragments[last].text =
+                    fragments[last].openingMark + fragments[last].stem + closing
+            }
+        }
+    }
+
+    /// The shortest phrase at `start` that loops, and how many copies it has.
+    private static func loop(
+        startingAt start: Int, in fragments: [Fragment]
+    ) -> (length: Int, copies: Int)? {
+        let longest = min(longestLoop, (fragments.count - start) / loopCopies)
+        guard longest > 0 else { return nil }
+        for length in 1...longest {
+            var copies = 1
+            while isCopy(at: start + length * copies, of: start, length: length, in: fragments) {
+                copies += 1
+            }
+            guard copies >= loopCopies else { continue }
+
+            let phrase = fragments[start..<(start + length)]
+            if phrase.allSatisfy(isNumber) { continue }
+            return (length, copies)
+        }
+        return nil
+    }
+
+    /// Whether the words at `copy` say the same as those at `original`. A copy
+    /// never reaches across a line break, which the person asked for.
+    private static func isCopy(
+        at copy: Int, of original: Int, length: Int, in fragments: [Fragment]
+    ) -> Bool {
+        guard copy + length <= fragments.count else { return false }
+        return (0..<length).allSatisfy { offset in
+            let word = fragments[copy + offset]
+            return word.spacing == .space && !word.key.isEmpty
+                && word.key == fragments[original + offset].key
+        }
+    }
+
+    private static func isNumber(_ word: Fragment) -> Bool {
+        word.isNumberWord || word.key.contains(where: \.isNumber)
     }
 
     private static func repeatedRun(startingAt index: Int, in fragments: [Fragment]) -> Int? {

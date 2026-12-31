@@ -31,6 +31,33 @@ SUPPRESS = [
 
 
 @dataclasses.dataclass(frozen=True)
+class Pieces:
+    """Where a model's special pieces are. Every English model shares one layout; the
+    multilingual ones shift it and must also be told the language and the task."""
+    eot: int
+    sot: int
+    prev: int
+    no_speech: int
+    ts_begin: int
+    size: int
+    start: tuple      # what the decoder is given before it writes its first piece
+    specials: tuple   # special pieces that may never be written
+
+
+ENGLISH = Pieces(EOT, SOT, PREV, NO_SPEECH, TS_BEGIN, N_VOCAB, (SOT,),
+                 (50257, 50357, 50358, 50359, 50360, 50361, 50362))
+# large-v3 and large-v3-turbo know 100 languages. The start says: English (50259), transcribe (50360).
+LARGE_V3 = Pieces(50257, 50258, 50362, 50363, 50365, 51866, (50258, 50259, 50360),
+                  (50258, 50359, 50360, 50361, 50362, 50363, 50364))
+LAYOUTS = {pieces.size: pieces for pieces in (ENGLISH, LARGE_V3)}
+
+# Marks that are not speech, as OpenAI's tokenizer lists them (`non_speech_tokens`).
+NOT_SPEECH = [*'"#()*+/:;<=>@[\\]^_`{|}~「」『』',
+              *"<< >> <<< >>> -- --- -( -[ (' (\" (( )) ((( ))) [[ ]] {{ }} ♪♪ ♪♪♪".split()]
+MUSIC = "♩♪♫♬♭♮♯"
+
+
+@dataclasses.dataclass(frozen=True)
 class Options:
     margin: float | None = None   # seconds of empty window after the sound; None = always 30 s
     least: float = 0.0            # never use a window shorter than this many seconds
@@ -53,9 +80,11 @@ class Options:
         wanted = max(math.ceil(frames / 2) + round(self.margin * 50), round(self.least * 50))
         return min(FULL_CTX, math.ceil(wanted / self.step) * self.step)
 
-    def last_start(self, frames):
+    def last_start(self, frames, pieces=ENGLISH):
         """The first time stamp at which no new sentence may start any more."""
-        return N_VOCAB if self.stop is None else TS_BEGIN + max(1, math.ceil(frames / 2 - self.stop * 50))
+        if self.stop is None:
+            return pieces.size
+        return pieces.ts_begin + max(1, math.ceil(frames / 2 - self.stop * 50))
 
 
 def read_wav(path):
@@ -71,6 +100,8 @@ class Model:
         head = struct.unpack_from("<12i", data)
         assert head[0] == 0x67676D6C and head[11] == 1, "expected a ggml file with 16-bit weights"
         (self.n_ctx, self.width, self.heads, self.enc_layers) = head[2:6]
+        assert head[1] in LAYOUTS, f"no layout is known for a vocabulary of {head[1]} pieces"
+        self.pieces = LAYOUTS[head[1]]
         self.dec_layers = head[9]
         at = 48
         mels, bins = struct.unpack_from("<2i", data, at)
@@ -97,35 +128,51 @@ class Model:
             self.w[name] = torch.tensor(values.astype(np.float32))
         for conv in ("encoder.conv1.bias", "encoder.conv2.bias"):
             self.w[conv] = self.w[conv].flatten()
-        self.mask = torch.zeros(N_VOCAB, dtype=torch.bool)
-        self.mask[SUPPRESS] = True
+        self.ranks = {piece: rank for rank, piece in enumerate(self.vocab)}
+        self.suppress = self.never_written()
+        # The engine has the English list written out, so the two ways must agree.
+        assert self.pieces is not ENGLISH or self.suppress == SUPPRESS, "the list of banned pieces has changed"
+        self.mask = torch.zeros(self.pieces.size, dtype=torch.bool)
+        self.mask[self.suppress] = True
         # Filled in by the lab when a run allows only word pieces it was given.
         self.word_mask = None
-        self.ranks = {piece: rank for rank, piece in enumerate(self.vocab)}
 
     # --- Text ---------------------------------------------------------------
 
     def text(self, tokens):
-        return b"".join(self.vocab[t] for t in tokens if t < EOT)
+        return b"".join(self.vocab[t] for t in tokens if t < self.pieces.eot)
+
+    def never_written(self):
+        """The pieces the decoder may not write: marks that are not speech, and the special ones."""
+        banned = {self.join(" -")[0], self.join(" '")[0], *self.pieces.specials}
+        for mark in [*NOT_SPEECH, *MUSIC]:
+            for found in (self.join(mark), self.join(" " + mark)):
+                if len(found) == 1 or mark in MUSIC:
+                    banned.add(found[0])
+        return sorted(banned)
 
     def encode_text(self, text):
         """GPT-2's word pieces: join the neighbours that come first in the list."""
         out = []
         for word in re.findall(r"'(?:s|t|re|ve|m|ll|d)| ?[^\W\d_]+| ?\d+| ?[^\s\w]+|\s+", text):
-            parts = [bytes([b]) for b in word.encode()]
-            while len(parts) > 1:
-                ranks = [self.ranks.get(a + b, math.inf) for a, b in zip(parts, parts[1:])]
-                best = min(range(len(ranks)), key=ranks.__getitem__)
-                if ranks[best] == math.inf:
-                    break
-                parts[best:best + 2] = [parts[best] + parts[best + 1]]
-            out += [self.ranks[p] for p in parts]
+            out += self.join(word)
         return out
+
+    def join(self, word):
+        """The pieces of one word, or of one run of marks."""
+        parts = [bytes([b]) for b in word.encode()]
+        while len(parts) > 1:
+            ranks = [self.ranks.get(a + b, math.inf) for a, b in zip(parts, parts[1:])]
+            best = min(range(len(ranks)), key=ranks.__getitem__)
+            if ranks[best] == math.inf:
+                break
+            parts[best:best + 2] = [parts[best] + parts[best + 1]]
+        return [self.ranks[p] for p in parts]
 
     # --- Sound --------------------------------------------------------------
 
     def mel(self, pcm):
-        """The normalised spectrogram [frames, 80], and the value that stands for silence."""
+        """The normalised spectrogram [frames, 80 or 128], and the value that stands for silence."""
         frames = len(pcm) // HOP
         # OpenAI adds 30 s of zeros. Two more frames are all that can still touch the sound.
         audio = F.pad(torch.tensor(pcm.astype(np.float32) / 32768), (0, 3 * N_FFT))
@@ -198,36 +245,38 @@ class Model:
         return F.linear(self.norm(x, "decoder.ln"), self.w["decoder.token_embedding.weight"])
 
 
-def next_ranges(sampled, last_start=N_VOCAB):
+def next_ranges(sampled, last_start=None, pieces=ENGLISH):
     """Which word pieces and which time stamps may come next (token_rules.blood).
 
     `last_start` is the one addition: a sentence that would start there or later is not
     begun, which leaves the end token as the only choice.
     """
+    begin = pieces.ts_begin
     if not sampled:
-        return 0, 0, TS_BEGIN, TS_BEGIN + 51
+        return 0, 0, begin, begin + 51
     last = sampled[-1]
-    if last >= TS_BEGIN:
-        if len(sampled) == 1 or sampled[-2] >= TS_BEGIN:
-            return 0, TS_BEGIN, 0, 0
-        return EOT, TS_BEGIN, last, max(last, last_start)
-    stamps = [t for t in sampled if t >= TS_BEGIN]
-    return 0, TS_BEGIN, (stamps[-1] + 1 if stamps else TS_BEGIN), N_VOCAB
+    if last >= begin:
+        if len(sampled) == 1 or sampled[-2] >= begin:
+            return 0, begin, 0, 0
+        return pieces.eot, begin, last, max(last, pieces.size if last_start is None else last_start)
+    stamps = [t for t in sampled if t >= begin]
+    return 0, begin, (stamps[-1] + 1 if stamps else begin), pieces.size
 
 
-def allowed_logprobs(model, logits, sampled, last_start=N_VOCAB):
+def allowed_logprobs(model, logits, sampled, last_start=None):
     """Log-probabilities after OpenAI's rules, -inf for what is not allowed (`pick`)."""
-    text_lo, text_hi, ts_lo, ts_hi = next_ranges(sampled, last_start)
+    text_lo, text_hi, ts_lo, ts_hi = next_ranges(sampled, last_start, model.pieces)
+    begin = model.pieces.ts_begin
     kept = torch.full_like(logits, -math.inf)
     kept[text_lo:text_hi] = logits[text_lo:text_hi]
     kept[ts_lo:ts_hi] = logits[ts_lo:ts_hi]
     kept[model.mask] = -math.inf
     if model.word_mask is not None:
-        kept[:TS_BEGIN][~model.word_mask[:TS_BEGIN]] = -math.inf
-        kept[EOT] = logits[EOT]
-    stamps = kept[TS_BEGIN:]
-    if ts_hi > ts_lo and stamps.logsumexp(0) > kept[:TS_BEGIN].max():
-        kept[:TS_BEGIN] = -math.inf
+        kept[:begin][~model.word_mask[:begin]] = -math.inf
+        kept[model.pieces.eot] = logits[model.pieces.eot]
+    stamps = kept[begin:]
+    if ts_hi > ts_lo and stamps.logsumexp(0) > kept[:begin].max():
+        kept[:begin] = -math.inf
     return kept - kept.logsumexp(0)
 
 
@@ -255,17 +304,21 @@ def finish(model, tokens, probs, no_speech, steps, temperature=0.0):
 def start(model, sounds, prompt):
     cross, allowed = model.cross(sounds)
     cache = [None] * model.dec_layers
-    first = [PREV, *prompt, SOT] if prompt else [SOT]
-    logits = model.step(torch.tensor([first] * len(sounds)), 0, cross, allowed, cache)[:, -1]
-    return cross, allowed, cache, len(first), logits
+    pieces = model.pieces
+    before = [pieces.prev, *prompt] if prompt else []
+    first = [*before, *pieces.start]
+    logits = model.step(torch.tensor([first] * len(sounds)), 0, cross, allowed, cache)
+    # Whether there is speech at all is read right after the start piece, as OpenAI does.
+    no_speech = logits[:, len(before)].softmax(-1)[:, pieces.no_speech].tolist()
+    return cross, allowed, cache, len(first), logits[:, -1], no_speech
 
 
 def greedy(model, sounds, prompt=(), temperature=0.0, generator=None, last_starts=None):
     """One result per encoder output: always the likeliest piece, or a random draw if temperature > 0."""
-    cross, allowed, cache, at, logits = start(model, sounds, prompt)
-    no_speech = logits.softmax(-1)[:, NO_SPEECH].tolist()
+    cross, allowed, cache, at, logits, no_speech = start(model, sounds, prompt)
+    eot = model.pieces.eot
     rows = len(sounds)
-    last_starts = last_starts or [N_VOCAB] * rows
+    last_starts = last_starts or [None] * rows
     sampled, probs, done = [[] for _ in range(rows)], [[] for _ in range(rows)], [False] * rows
     # The prompt, when there is one, is fed in one token at a time too.
     steps = [at] * rows
@@ -273,7 +326,7 @@ def greedy(model, sounds, prompt=(), temperature=0.0, generator=None, last_start
         following = []
         for row in range(rows):
             if done[row]:
-                following.append(EOT)
+                following.append(eot)
                 continue
             steps[row] += 1
             logprobs = allowed_logprobs(model, logits[row], sampled[row], last_starts[row])
@@ -282,9 +335,9 @@ def greedy(model, sounds, prompt=(), temperature=0.0, generator=None, last_start
             else:
                 token = int(logprobs.argmax())
             probs[row].append(float(logprobs[token]))
-            if token != EOT:
+            if token != eot:
                 sampled[row].append(token)
-            done[row] = token == EOT or len(sampled[row]) == SAMPLE_LEN
+            done[row] = token == eot or len(sampled[row]) == SAMPLE_LEN
             following.append(token)
         if all(done):
             break
@@ -293,15 +346,14 @@ def greedy(model, sounds, prompt=(), temperature=0.0, generator=None, last_start
     return [finish(model, sampled[r], probs[r], no_speech[r], steps[r], temperature) for r in range(rows)]
 
 
-def beam(model, sound, width, prompt=(), last_start=N_VOCAB):
+def beam(model, sound, width, prompt=(), last_start=None):
     """OpenAI's beam search with patience 1: follow the `width` best sentences side by side.
 
     `steps` counts the decoder rows evaluated, not the rounds: the engine, like any
     implementation, must run the decoder once per row, so a width of 3 costs about
     three times the decoder work of choosing the likeliest piece each time.
     """
-    cross, allowed, cache, at, logits = start(model, [sound], prompt)
-    no_speech = float(logits.softmax(-1)[0, NO_SPEECH])
+    cross, allowed, cache, at, logits, (no_speech,) = start(model, [sound], prompt)
     beams = [([], [])]
     finished, steps = [], at
     for _ in range(SAMPLE_LEN):
@@ -316,7 +368,7 @@ def beam(model, sound, width, prompt=(), last_start=N_VOCAB):
         kept, rows = [], []
         for _, row, token, value in options:
             tokens, probs = beams[row]
-            if token == EOT:
+            if token == model.pieces.eot:
                 finished.append((tokens, probs + [value]))
             else:
                 kept.append((tokens + [token], probs + [value]))
@@ -377,17 +429,17 @@ def decode(model, sounds, options, last_starts):
     return results
 
 
-def apply_window(tokens, logprob, no_speech, size):
+def apply_window(tokens, logprob, no_speech, size, ts_begin=TS_BEGIN):
     """Splits a window into pieces of text and says how far to move on (lanes.blood)."""
     if no_speech > 0.6 and logprob < -1:
         return [], size
     n = len(tokens)
-    single_end = n >= 2 and tokens[-2] < TS_BEGIN <= tokens[-1]
-    ends = [i for i in range(1, n) if tokens[i] >= TS_BEGIN and tokens[i - 1] >= TS_BEGIN]
+    single_end = n >= 2 and tokens[-2] < ts_begin <= tokens[-1]
+    ends = [i for i in range(1, n) if tokens[i] >= ts_begin and tokens[i - 1] >= ts_begin]
     if not ends:
         return [tokens], size
     if single_end:
         ends.append(n)
     pieces = [tokens[a:b] for a, b in zip([0, *ends], ends)]
-    move = size if single_end else max(1, (tokens[ends[-1] - 1] - TS_BEGIN) * 2)
+    move = size if single_end else max(1, (tokens[ends[-1] - 1] - ts_begin) * 2)
     return pieces, move
