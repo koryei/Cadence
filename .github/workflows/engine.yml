@@ -4,7 +4,7 @@ name: Engine
 
 on:
   pull_request:
-    paths: &paths [engine/**, scripts/check_engine.sh, .github/workflows/engine.yml]
+    paths: &paths [engine/**, scripts/check_engine.sh, bench/scripts/unquantize.cpp, .github/workflows/engine.yml]
   push:
     branches: [main]
     paths: *paths

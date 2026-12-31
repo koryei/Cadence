@@ -1,0 +1,482 @@
+diff --git a/gate0/kernel_run.blood b/gate0/kernel_run.blood
+index beefc05..3e75900 100644
+--- a/gate0/kernel_run.blood
++++ b/gate0/kernel_run.blood
+@@ -72,7 +72,7 @@ priv fn run_mm(g: wb.Gpu, l: wb.Lanes, w: Vec<u32>, dir: str, name: str) needs {
+     let weights = g.buffer(boff + bbytes.len())?
+     weights.write(0, wbytes)?
+     weights.write(boff, bbytes)?
+-    let m = wb.Mat { off: 0, n_in: n_in, n_out: n_out, row_bytes: w[3], bias: if w[4] == 1 { .Some(boff) } else { .None } }
++    let m = wb.Mat { off: 0, n_in: n_in, n_out: n_out, row_bytes: w[3], bias: if w[4] == 1 { .Some(boff) } else { .None }, q8: false }
+     let rows_alloc = if n_rows < 8 { 8u64 } else { n_rows.to_u64() }
+     let x = load(g, dir, "x.bin", rows_alloc * n_in.to_u64() * 4)?
+     let len = n_rows.to_u64() * n_out.to_u64() * 4
+diff --git a/gate0/main.blood b/gate0/main.blood
+index d4b5e67..f12a762 100644
+--- a/gate0/main.blood
++++ b/gate0/main.blood
+@@ -48,7 +48,7 @@ priv fn take(mut off: u64, bytes: u64) -> u64 {
+ priv fn mat(mut off: u64, n_out: u32, n_in: u32, bias: bool) -> wb.Mat {
+     let w = take(mut off, n_out.to_u64() * n_in.to_u64() * 2)
+     let b: Option<u64> = if bias { .Some(take(mut off, n_out.to_u64() * 4)) } else { .None }
+-    wb.Mat { off: w, n_in: n_in, n_out: n_out, row_bytes: n_in * 2, bias: b }
++    wb.Mat { off: w, n_in: n_in, n_out: n_out, row_bytes: n_in * 2, bias: b, q8: false }
+ }
+ 
+ priv fn input(g: wb.Gpu, path: str) -> wb.Buf needs { wb.GpuSys } fails { wb.GpuError } {
+diff --git a/src/decoder.blood b/src/decoder.blood
+index b62377f..5f6ca28 100644
+--- a/src/decoder.blood
++++ b/src/decoder.blood
+@@ -109,9 +109,9 @@ pub fn Decoder.open(g: Gpu, m: Model, l: Lanes, en: Encoder) -> Decoder needs {
+         state: g.buffer(8)?,
+         picks: g.buffer(SAMPLE_LEN.to_u64() * 16)?,
+         queued: [],
+-        mm: DecMatmulPipes.open(g, l)?,
++        mm: DecMatmulPipes.open_for(g, l, m.q8)?,
+         attn: DecAttnPipes.open(g, l)?,
+-        ops: OpsPipes.open(g, l)?,
++        ops: OpsPipes.open_for(g, l, m.q8)?,
+     }
+ }
+ 
+diff --git a/src/enc_matmul.blood b/src/enc_matmul.blood
+index f81cca0..51437aa 100644
+--- a/src/enc_matmul.blood
++++ b/src/enc_matmul.blood
+@@ -8,7 +8,25 @@ priv const ENC_K: u32 = 32
+ priv const ENC_THREADS: u32 = 256
+ 
+ @derive(Copy)
+-pub struct EncMatmulPipes { priv plain: Pipe, priv bias: Pipe, priv bias_gelu: Pipe, priv gelu: Pipe, priv f32: Pipe }
++pub struct EncMatmulPipes { priv plain: Pipe, priv bias: Pipe, priv bias_gelu: Pipe, priv gelu: Pipe, priv f32: Pipe, priv q8: Option<Q8Pipes> }
++
++/// One kernel for 8-bit weights: plain, with a bias, and with a bias and gelu.
++@derive(Copy)
++pub struct Q8Pipes { priv plain: Pipe, priv bias: Pipe, priv bias_gelu: Pipe }
++
++priv fn Q8Pipes.open(g: Gpu, l: Lanes, kernel: str) -> Q8Pipes needs { GpuSys } fails { GpuError } {
++    Q8Pipes {
++        plain: g.pipeline(kernel, l.consts(false, false))?,
++        bias: g.pipeline(kernel, l.consts(true, false))?,
++        bias_gelu: g.pipeline(kernel, l.consts(true, true))?,
++    }
++}
++
++priv fn Q8Pipes.pick(q: Option<Q8Pipes>, bias: bool, gelu: bool) -> Pipe fails { GpuError } {
++    let .Some(p) = q else { fail GpuError { message: "the kernels for 8-bit weights are not open" } }
++    if gelu && !bias { fail GpuError { message: "8-bit weights: gelu needs a bias" } }
++    if bias { if gelu { p.bias_gelu } else { p.bias } } else { p.plain }
++}
+ 
+ pub fn EncMatmulPipes.open(g: Gpu, l: Lanes) -> EncMatmulPipes needs { GpuSys } fails { GpuError } {
+     EncMatmulPipes {
+@@ -17,9 +35,17 @@ pub fn EncMatmulPipes.open(g: Gpu, l: Lanes) -> EncMatmulPipes needs { GpuSys }
+         bias_gelu: g.pipeline("mm_enc_f16", l.consts(true, true))?,
+         gelu: g.pipeline("mm_enc_f16", l.consts(false, true))?,
+         f32: g.pipeline("mm_enc_f32", l.consts(false, false))?,
++        q8: .None,
+     }
+ }
+ 
++/// Also ready for 8-bit weights when `q8` is set. Other models do not pay for those kernels.
++pub fn EncMatmulPipes.open_for(g: Gpu, l: Lanes, q8: bool) -> EncMatmulPipes needs { GpuSys } fails { GpuError } {
++    let p = EncMatmulPipes.open(g, l)?
++    if q8 { p.q8 = .Some(Q8Pipes.open(g, l, "mm_enc_q8")?) }
++    p
++}
++
+ priv fn mm_enc_dispatch(e: Enc, pipe: Pipe, w: Buf, m: Mat, x: At, y: At, n_rows: u32) needs { GpuSys } fails { GpuError } {
+     if n_rows == 0 { fail GpuError { message: "mm_enc: zero rows" } }
+     if m.n_in % ENC_K != 0 { fail GpuError { message: "mm_enc: n_in ${m.n_in} is not a multiple of $ENC_K" } }
+@@ -32,10 +58,13 @@ priv fn mm_enc_dispatch(e: Enc, pipe: Pipe, w: Buf, m: Mat, x: At, y: At, n_rows
+     e.dispatch([(m.n_out + ENC_O - 1) / ENC_O, (n_rows + ENC_R - 1) / ENC_R, 1u32], [ENC_THREADS, 1u32, 1u32])?
+ }
+ 
+-/// y [n_rows, m.n_out] = x [n_rows, m.n_in] times the transpose of the FP16 weight `m`, plus its
+-/// bias when it has one, then gelu when `gelu` is set.
++/// y [n_rows, m.n_out] = x [n_rows, m.n_in] times the transpose of the FP16 or 8-bit weight `m`,
++/// plus its bias when it has one, then gelu when `gelu` is set.
+ pub fn EncMatmulPipes.enc(p: EncMatmulPipes, e: Enc, w: Buf, m: Mat, x: At, y: At, n_rows: u32, gelu: bool) needs { GpuSys } fails { GpuError } {
+-    let pipe = if m.bias is .Some(_) { if gelu { p.bias_gelu } else { p.bias } } else { if gelu { p.gelu } else { p.plain } }
++    let has_bias = m.bias is .Some(_)
++    let pipe = if m.q8 { Q8Pipes.pick(p.q8, has_bias, gelu)? }
++        else if has_bias { if gelu { p.bias_gelu } else { p.bias } }
++        else { if gelu { p.gelu } else { p.plain } }
+     mm_enc_dispatch(e, pipe, w, m, x, y, n_rows)?
+ }
+ 
+@@ -57,6 +86,7 @@ pub struct DecMatmulPipes {
+     priv r1: Pipe
+     priv r1_bias: Pipe
+     priv r1_bias_gelu: Pipe
++    priv q8: Option<Q8Pipes>
+ }
+ 
+ pub fn DecMatmulPipes.open(g: Gpu, l: Lanes) -> DecMatmulPipes needs { GpuSys } fails { GpuError } {
+@@ -67,14 +97,40 @@ pub fn DecMatmulPipes.open(g: Gpu, l: Lanes) -> DecMatmulPipes needs { GpuSys }
+         r1: g.pipeline("mm_dec_f16_r1", l.consts(false, false))?,
+         r1_bias: g.pipeline("mm_dec_f16_r1", l.consts(true, false))?,
+         r1_bias_gelu: g.pipeline("mm_dec_f16_r1", l.consts(true, true))?,
++        q8: .None,
+     }
+ }
+ 
++/// Also ready for 8-bit weights when `q8` is set. Other models do not pay for those kernels.
++pub fn DecMatmulPipes.open_for(g: Gpu, l: Lanes, q8: bool) -> DecMatmulPipes needs { GpuSys } fails { GpuError } {
++    let p = DecMatmulPipes.open(g, l)?
++    if q8 { p.q8 = .Some(Q8Pipes.open(g, l, "mm_dec_q8_r1")?) }
++    p
++}
++
+ /// y [n_rows, m.n_out] = x [n_rows, m.n_in] times the transpose of the FP16 weight `m`, plus its
+ /// bias when it has one, then gelu when `gelu` is set (only with a bias). 1 to 8 rows; one row
+-/// uses the r1 kernel. `x` must hold 8 rows of `m.n_in` floats.
++/// uses the r1 kernel. `x` must hold 8 rows of `m.n_in` floats. 8-bit weights are supported too.
+ pub fn DecMatmulPipes.enc(p: DecMatmulPipes, e: Enc, w: Buf, m: Mat, x: At, y: At, n_rows: u32, gelu: bool) needs { GpuSys } fails { GpuError } {
+-    mm_dec(p, e, w, m, x, y, n_rows, gelu, n_rows == 1)?
++    if m.q8 { mm_dec_q8(p, e, w, m, x, y, n_rows, gelu)? } else { mm_dec(p, e, w, m, x, y, n_rows, gelu, n_rows == 1)? }
++}
++
++/// 8-bit weights have only a kernel for one row, the usual case. Several rows, from recordings of a
++/// minute or more, take one dispatch each. That is right but slower than a kernel for 8 rows.
++priv fn mm_dec_q8(p: DecMatmulPipes, e: Enc, w: Buf, m: Mat, x: At, y: At, n_rows: u32, gelu: bool) needs { GpuSys } fails { GpuError } {
++    if n_rows == 0 || n_rows > 8 { fail GpuError { message: "mm_dec takes 1 to 8 rows, got $n_rows" } }
++    if m.n_in % 32 != 0 { fail GpuError { message: "mm_dec: 8-bit rows of ${m.n_in} weights are not whole blocks" } }
++    e.pipe(Q8Pipes.pick(p.q8, m.bias is .Some(_), gelu)?)?
++    e.buf(0, w, m.off)?
++    e.params(3, [m.n_in, m.n_out, 1u32, m.row_bytes])?
++    e.buf(4, w, m.bias ?? m.off)?
++    for r in 0u64..n_rows.to_u64() {
++        let xr = x.plus(r * m.n_in.to_u64() * 4)
++        let yr = y.plus(r * m.n_out.to_u64() * 4)
++        e.buf(1, xr.buf, xr.off)?
++        e.buf(2, yr.buf, yr.off)?
++        e.dispatch([(m.n_out + DEC_O - 1) / DEC_O, 1u32, 1u32], [DEC_THREADS, 1u32, 1u32])?
++    }
+ }
+ 
+ /// The same, always with the r8 kernel. Gate 0 uses it to test r8 on one row.
+diff --git a/src/enc_ops.blood b/src/enc_ops.blood
+index f0164fa..06f6d27 100644
+--- a/src/enc_ops.blood
++++ b/src/enc_ops.blood
+@@ -5,7 +5,7 @@ namespace wb
+ priv const LN_EPS: f32 = 0.00001
+ 
+ @derive(Copy)
+-pub struct OpsPipes { priv add_ln: Pipe, priv kv_store: Pipe, priv mel_window: Pipe, priv unfold2: Pipe, priv embed: Pipe, priv pick: Pipe, priv advance: Pipe }
++pub struct OpsPipes { priv add_ln: Pipe, priv kv_store: Pipe, priv mel_window: Pipe, priv unfold2: Pipe, priv embed: Pipe, priv pick: Pipe, priv advance: Pipe, priv embed_q8: Option<Pipe> }
+ 
+ pub fn OpsPipes.open(g: Gpu, l: Lanes) -> OpsPipes needs { GpuSys } fails { GpuError } {
+     let c = l.consts(false, false)
+@@ -17,9 +17,17 @@ pub fn OpsPipes.open(g: Gpu, l: Lanes) -> OpsPipes needs { GpuSys } fails { GpuE
+         embed: g.pipeline("embed_tok", c)?,
+         pick: g.pipeline("pick", c)?,
+         advance: g.pipeline("advance", c)?,
++        embed_q8: .None,
+     }
+ }
+ 
++/// Also ready for an embedding of 8-bit weights when `q8` is set.
++pub fn OpsPipes.open_for(g: Gpu, l: Lanes, q8: bool) -> OpsPipes needs { GpuSys } fails { GpuError } {
++    let p = OpsPipes.open(g, l)?
++    if q8 { p.embed_q8 = .Some(g.pipeline("embed_tok_q8", l.consts(false, false))?) }
++    p
++}
++
+ /// sum [n_rows, n_embd] = a + b[row % b_rows], norm = LayerNorm(sum) with `ln` from `w`.
+ pub fn OpsPipes.enc_add_ln(p: OpsPipes, e: Enc, a: At, b: At, w: Buf, ln: Norm, sum: At, norm: At, n_rows: u32, n_embd: u32, b_rows: u32) needs { GpuSys } fails { GpuError } {
+     if n_embd > 1024 || b_rows == 0 { fail GpuError { message: "add_ln: unsupported width $n_embd or $b_rows b rows" } }
+@@ -67,7 +75,10 @@ pub fn OpsPipes.enc_unfold2(p: OpsPipes, e: Enc, h: At, x2: At, n_in: u32, n_out
+ 
+ /// a [n_rows, n_embd] = token embeddings (half to f32), b = position rows.
+ pub fn OpsPipes.enc_embed(p: OpsPipes, e: Enc, tokens: At, pos: At, w: Buf, embed: Mat, positions: u64, a: At, b: At, n_rows: u32) needs { GpuSys } fails { GpuError } {
+-    e.pipe(p.embed)?
++    if embed.q8 {
++        let .Some(q8) = p.embed_q8 else { fail GpuError { message: "the kernel for an 8-bit embedding is not open" } }
++        e.pipe(q8)?
++    } else { e.pipe(p.embed)? }
+     e.buf(0, tokens.buf, tokens.off)?
+     e.buf(1, pos.buf, pos.off)?
+     e.buf(2, w, embed.off)?
+diff --git a/src/encoder.blood b/src/encoder.blood
+index 00343e2..35f57fc 100644
+--- a/src/encoder.blood
++++ b/src/encoder.blood
+@@ -95,7 +95,7 @@ pub fn Encoder.open(g: Gpu, m: Model, l: Lanes, n_slots: u32) -> Encoder needs {
+         cv: At { buf: work, off: (2 + CROSS_GROUP) * td },
+         slots: slots,
+         zero: g.buffer(16)?,
+-        mm: EncMatmulPipes.open(g, l)?,
++        mm: EncMatmulPipes.open_for(g, l, m.q8)?,
+         att: EncAttnPipes.open(g, l)?,
+         ops: OpsPipes.open(g, l)?,
+     }
+diff --git a/src/kernel_api.blood b/src/kernel_api.blood
+index b5cbcda..f286220 100644
+--- a/src/kernel_api.blood
++++ b/src/kernel_api.blood
+@@ -8,9 +8,10 @@ pub struct At { pub buf: Buf, pub off: u64 }
+ pub fn At.plus(a: At, bytes: u64) -> At { At { buf: a.buf, off: a.off + bytes } }
+ 
+ /// One weight matrix in the weight buffer: y [N, n_out] = x [N, n_in] times its transpose.
+-/// `off` and `bias` are byte offsets. FP16 rows are `row_bytes` apart.
++/// `off` and `bias` are byte offsets. Rows are `row_bytes` apart. With `q8` they hold 8-bit weights in
++/// blocks of 32 (`Q8Block` in common.metal), otherwise FP16.
+ @derive(Copy)
+-pub struct Mat { pub off: u64, pub n_in: u32, pub n_out: u32, pub row_bytes: u32, pub bias: Option<u64> }
++pub struct Mat { pub off: u64, pub n_in: u32, pub n_out: u32, pub row_bytes: u32, pub bias: Option<u64>, pub q8: bool }
+ 
+ /// LayerNorm weight and bias, FP32, as byte offsets in the weight buffer.
+ @derive(Copy)
+diff --git a/src/kernels/common.metal b/src/kernels/common.metal
+index 7ecd05d..e5e384e 100644
+--- a/src/kernels/common.metal
++++ b/src/kernels/common.metal
+@@ -19,6 +19,14 @@ struct MelParams     { uint first_frame, n_frames, n_samples, stride; };
+ struct WindowParams  { uint first_frame, n_frames, n_mels, stride; float floor_log; };
+ struct UnfoldParams  { uint n_rows_in, n_rows_out, n_ch, step; };
+ 
++// 32 weights of 8 bits that share one scale: a weight is w * scale. This is the Q8_0 format of ggml,
++// used exactly as it is in the model file. A row of a matrix is a whole number of these blocks.
++struct Q8Block {
++  half scale;
++  packed_char4 w[8];
++};
++static_assert(sizeof(Q8Block) == 34, "Q8Block must match the model file");
++
+ // Never -INFINITY: fast math may fold it away.
+ constant float NEG = -1e30f;
+ #define UR _Pragma("clang loop unroll(full)")
+diff --git a/src/kernels/matmul_dec.metal b/src/kernels/matmul_dec.metal
+index 0e11c25..c9e367d 100644
+--- a/src/kernels/matmul_dec.metal
++++ b/src/kernels/matmul_dec.metal
+@@ -70,3 +70,31 @@ kernel void mm_dec_f16_r1(device const half *w [[buffer(0)]], device const float
+     }
+   }
+ }
++
++// The same for 8-bit weights. Each lane takes 8 inputs, whose weights share a scale. Needs n_in % 32 == 0.
++kernel void mm_dec_q8_r1(device const uchar *w [[buffer(0)]], device const float *x [[buffer(1)]],
++                         device float *y [[buffer(2)]], constant MmParams &p [[buffer(3)]],
++                         device const float *bias [[buffer(4)]],
++                         uint tg [[threadgroup_position_in_grid]], uint sg [[simdgroup_index_in_threadgroup]],
++                         uint l [[thread_index_in_simdgroup]]) {
++  float s[4] = {0, 0, 0, 0};
++  const uint o0 = (tg * 4 + sg) * 4;
++  for (uint k = l; k < p.n_in / 8; k += 32) {
++    const float4 xa = float4(*(device const packed_float4 *)(x + 8 * k));
++    const float4 xb = float4(*(device const packed_float4 *)(x + 8 * k + 4));
++    for (uint i = 0; i < 4; i++) {
++      if (o0 + i >= p.n_out) continue;
++      device const Q8Block *q = (device const Q8Block *)(w + ulong(o0 + i) * p.row_bytes) + k / 4;
++      const uint j = 2 * (k % 4);
++      s[i] += float(q->scale) * (dot(float4(q->w[j]), xa) + dot(float4(q->w[j + 1]), xb));
++    }
++  }
++  for (uint i = 0; i < 4; i++) {
++    float v = simd_sum(s[i]);
++    if (l == 0 && o0 + i < p.n_out) {
++      if (FC_BIAS) v += bias[o0 + i];
++      if (FC_GELU) v = gelu(v);
++      y[o0 + i] = v;
++    }
++  }
++}
+diff --git a/src/kernels/matmul_enc.metal b/src/kernels/matmul_enc.metal
+index d56d450..4e274f1 100644
+--- a/src/kernels/matmul_enc.metal
++++ b/src/kernels/matmul_enc.metal
+@@ -1,6 +1,6 @@
+ // Encoder matmul: Y [n_rows, n_out] = X [n_rows, n_in] * W^T (+ bias, then gelu), any n_rows.
+ // Copied from llama.blood matmul_pre.metal: 64x64 output tiles, PRE_K = 32, 256 threads in 8
+-// simdgroups, padded threadgroup strides. The weight decoders are FP16 and FP32 (PLAN.md A).
++// simdgroups, padded threadgroup strides. The weight decoders are FP16, 8-bit, and FP32.
+ // FC_BIAS and FC_GELU fuse the bias and the exact gelu into the store.
+ 
+ constant uint PRE_R = 64;       // rows of X per threadgroup
+@@ -27,6 +27,16 @@ struct PreF32 {
+   }
+ };
+ 
++// 8-bit weights. PRE_K is the size of a block, so the slice starting at k is exactly one block.
++struct PreQ8 {
++  static void load(const device uchar *row, uint k, uint part, thread float4 &a, thread float4 &b) {
++    const device Q8Block *q = (const device Q8Block *)row + k / 32;
++    const float scale = float(q->scale);
++    a = float4(q->w[2 * part]) * scale;
++    b = float4(q->w[2 * part + 1]) * scale;
++  }
++};
++
+ // Writes the 8 weights into ws_col[j * PRE_OS] for j = 8 * part .. 8 * part + 7.
+ static inline void put_w(threadgroup float *ws_col, uint part, float4 a, float4 b) {
+   const uint j0 = 8 * part;
+@@ -125,5 +135,7 @@ kernel void mm_enc(
+ 
+ template [[host_name("mm_enc_f16")]] kernel void mm_enc<PreF16>(
+     const device uchar *, const device float *, device float *, constant MmParams &, const device float *, uint2, uint, uint);
++template [[host_name("mm_enc_q8")]] kernel void mm_enc<PreQ8>(
++    const device uchar *, const device float *, device float *, constant MmParams &, const device float *, uint2, uint, uint);
+ template [[host_name("mm_enc_f32")]] kernel void mm_enc<PreF32>(
+     const device uchar *, const device float *, device float *, constant MmParams &, const device float *, uint2, uint, uint);
+diff --git a/src/kernels/ops.metal b/src/kernels/ops.metal
+index a61152f..d00785e 100644
+--- a/src/kernels/ops.metal
++++ b/src/kernels/ops.metal
+@@ -83,6 +83,19 @@ kernel void embed_tok(device const uint *token [[buffer(0)]], device const uint
+   b[ulong(r) * p.n_embd + c] = positions[ulong(pos[r]) * p.n_embd + c];
+ }
+ 
++// The same for an embedding of 8-bit weights.
++kernel void embed_tok_q8(device const uint *token [[buffer(0)]], device const uint *pos [[buffer(1)]],
++                         device const Q8Block *embedding [[buffer(2)]], device const float *positions [[buffer(3)]],
++                         device float *a [[buffer(4)]], device float *b [[buffer(5)]],
++                         constant EmbedParams &p [[buffer(6)]], uint2 gid [[thread_position_in_grid]]) {
++  const uint c = gid.x, r = gid.y;
++  if (c >= p.n_embd || r >= p.n_rows) return;
++  device const Q8Block *q = embedding + ulong(token[r]) * (p.n_embd / 32) + c / 32;
++  const float4 four = float4(q->w[c % 32 / 4]);
++  a[ulong(r) * p.n_embd + c] = float(q->scale) * four[c % 4];
++  b[ulong(r) * p.n_embd + c] = positions[ulong(pos[r]) * p.n_embd + c];
++}
++
+ // The larger value wins; equal values go to the lower ID.
+ static inline bool better(float v, uint i, float bv, uint bi) { return v > bv || (v == bv && i < bi); }
+ 
+diff --git a/src/model.blood b/src/model.blood
+index 8c4711e..4b72000 100644
+--- a/src/model.blood
++++ b/src/model.blood
+@@ -10,6 +10,12 @@ priv const FILTERS_AT: u64 = 56
+ priv const N_FFT: u32 = 201
+ priv const DFT_ROWS: u32 = 402
+ priv const DFT_COLS: u32 = 416
++/// How a file says that its matrices are 8-bit: ggml's file type 7, in version 2 of its formats. The
++/// tensors themselves then have type 8 (Q8_0): blocks of 32 weights in 34 bytes.
++priv const FTYPE_Q8: u32 = 2007
++priv const TY_Q8: u32 = 8
++priv const Q8_WEIGHTS: u64 = 32
++priv const Q8_BYTES: u64 = 34
+ /// conv1 rows are padded from 3 * 80 FP16 values to 256, so its n_in is a multiple of 32.
+ priv const CONV1_ROW_BYTES: u32 = 512
+ 
+@@ -32,7 +38,7 @@ pub struct Attn { pub ln: Norm, pub q: Mat, pub k: Mat, pub v: Mat, pub out: Mat
+ pub struct Block { pub self_attn: Attn, pub cross: Option<Attn>, pub mlp_ln: Norm, pub fc1: Mat, pub fc2: Mat }
+ 
+ /// One entry of the weight buffer: `n_rows` rows of `row_len` values, `row_bytes` apart, at byte
+-/// `off`. `ty` is 0 for FP32 and 1 for FP16.
++/// `off`. `ty` is 0 for FP32, 1 for FP16, and 8 for 8-bit weights.
+ pub struct Entry { pub name: str, pub ty: u32, pub off: u64, pub row_len: u64, pub n_rows: u64, pub row_bytes: u64 }
+ 
+ /// Marks a file of prepared weights, and changes with the meaning of its bytes ("CDNWGT01").
+@@ -47,6 +53,8 @@ pub struct Model {
+     pub weights: Buf
+     /// The weights are a prepared file that the GPU reads in place, not a copy in memory.
+     pub mapped: bool
++    /// The matrices hold 8-bit weights. The two convolutions stay FP16.
++    pub q8: bool
+     pub weights_len: u64
+     pub vocab: Vocab
+     pub enc: Vec<Block>
+@@ -90,7 +98,7 @@ priv fn check_config(h: [u32]) -> Config fails { GpuError } {
+     if h[6] != d || h[7] != heads { fail GpuError { message: "unsupported model: decoder width ${h[6]} and ${h[7]} heads differ from the encoder" } }
+     if h[1] != 1500 || h[5] != 448 || h[9] != 80 { fail GpuError { message: "unsupported model: audio context ${h[1]}, text context ${h[5]}, ${h[9]} mels" } }
+     if h[4] == 0 || h[4] > 64 || h[8] == 0 || h[8] > 64 { fail GpuError { message: "unsupported model: ${h[4]} encoder and ${h[8]} decoder layers" } }
+-    if h[10] != 1 { fail GpuError { message: "unsupported model: ftype ${h[10]}, only FP16 files (ftype 1) are supported" } }
++    if h[10] != 1 && h[10] != FTYPE_Q8 { fail GpuError { message: "unsupported model: ftype ${h[10]}, only FP16 (ftype 1) and Q8_0 files (ftype $FTYPE_Q8) are supported" } }
+     Config { n_vocab: h[0], n_audio_ctx: h[1], d: d, n_head: heads, n_audio_layer: h[4], n_text_ctx: h[5], n_text_layer: h[8], n_mels: h[9] }
+ }
+ 
+@@ -130,7 +138,7 @@ priv fn read_tensor(file: Buf, file_len: u64, pos: u64) -> Tensor needs { GpuSys
+     let name = std.text.from_utf8_slice(raw.slice(4 * nd.to_u64(), rest)) catch {
+         std.Malformed { .. } => fail GpuError { message: "tensor name at byte $pos is not UTF-8" }
+     }
+-    if ty > 1 { fail GpuError { message: "tensor $name has unknown type $ty (only 0 FP32 and 1 FP16 are supported)" } }
++    if ty > 1 && ty != TY_Q8 { fail GpuError { message: "tensor $name has unknown type $ty (only 0 FP32, 1 FP16 and 8 Q8_0 are supported)" } }
+     let dims: Vec<u64> = []
+     let count: u64 = 1
+     for i in 0u64..nd.to_u64() {
+@@ -140,7 +148,8 @@ priv fn read_tensor(file: Buf, file_len: u64, pos: u64) -> Tensor needs { GpuSys
+         count = count * d
+         dims.push(d)
+     }
+-    let bytes = count * (if ty == 0 { 4u64 } else { 2u64 })
++    if ty == TY_Q8 && dims[0] % Q8_WEIGHTS != 0 { fail GpuError { message: "tensor $name has rows of ${dims[0]} weights, which do not fill whole blocks" } }
++    let bytes = if ty == TY_Q8 { count / Q8_WEIGHTS * Q8_BYTES } else { count * (if ty == 0 { 4u64 } else { 2u64 }) }
+     let data = pos + 12 + rest
+     if bytes > file_len - data { fail GpuError { message: "tensor $name ends past the end of the file ($bytes bytes at byte $data, file is $file_len bytes)" } }
+     Tensor { name: name, ty: ty, dims: dims, data: data, bytes: bytes }
+@@ -196,7 +205,7 @@ priv fn off_of(index: Vec<Entry>, at: Map<str, u64>, name: str) -> u64 fails { G
+ priv fn mat(index: Vec<Entry>, at: Map<str, u64>, w: str, b: str) -> Mat fails { GpuError } {
+     let e = find(index, at, w)?
+     let bias: Option<u64> = if b == "" { .None } else { .Some(off_of(index, at, b)?) }
+-    Mat { off: e.off, n_in: e.row_len.to_u32(), n_out: e.n_rows.to_u32(), row_bytes: e.row_bytes.to_u32(), bias: bias }
++    Mat { off: e.off, n_in: e.row_len.to_u32(), n_out: e.n_rows.to_u32(), row_bytes: e.row_bytes.to_u32(), bias: bias, q8: e.ty == TY_Q8 }
+ }
+ 
+ priv fn norm(index: Vec<Entry>, at: Map<str, u64>, p: str) -> Norm fails { GpuError } {
+@@ -328,9 +337,11 @@ pub fn Model.open_with(g: Gpu, path: str, prepared: str) -> Model needs { GpuSys
+         for n in want { wanted.insert(n.clone(), 0) }
+         for t in tensors { if !wanted.contains(t.name) { fail GpuError { message: "unexpected tensor ${t.name}" } } }
+     }
++    let q8 = header[10] == FTYPE_Q8
+     for t in tensors {
+         let ty: u32 = 0
+         let dims = spec(cfg, t.name, mut ty)
++        if q8 && ty == 1 && dims.len() == 2 { ty = TY_Q8 }
+         let same = dims.len() == t.dims.len()
+         if same { for i in 0u64..dims.len() { if dims[i] != t.dims[i] { same = false } } }
+         if !same { fail GpuError { message: "tensor ${t.name} has the wrong shape" } }
+@@ -342,11 +353,12 @@ pub fn Model.open_with(g: Gpu, path: str, prepared: str) -> Model needs { GpuSys
+     let cursor: u64 = 0
+     for t in tensors {
+         let off = align256(cursor)
+-        let esize: u64 = if t.ty == 0 { 4 } else { 2 }
++        let count: u64 = 1
++        for n in t.dims { count = count * n }
+         let conv1 = t.name == "encoder.conv1.weight"
+-        let row_len = if t.dims.len() == 1 || t.dims[0] == 1 { t.bytes / esize } else { t.bytes / esize / t.dims[t.dims.len() - 1] }
+-        let n_rows = t.bytes / esize / row_len
+-        let row_bytes = if conv1 { CONV1_ROW_BYTES.to_u64() } else { row_len * esize }
++        let row_len = if t.dims.len() == 1 || t.dims[0] == 1 { count } else { count / t.dims[t.dims.len() - 1] }
++        let n_rows = count / row_len
++        let row_bytes = if conv1 { CONV1_ROW_BYTES.to_u64() } else { t.bytes / n_rows }
+         index.push(Entry { name: t.name.clone(), ty: t.ty, off: off, row_len: row_len, n_rows: n_rows, row_bytes: row_bytes })
+         cursor = off + n_rows * row_bytes
+     }
+@@ -367,7 +379,7 @@ pub fn Model.open_with(g: Gpu, path: str, prepared: str) -> Model needs { GpuSys
+             for i in 0u64..tensors.len() {
+                 let t = tensors[i]
+                 let e = index[i]
+-                if e.row_bytes == e.row_len * (if t.ty == 0 { 4u64 } else { 2u64 }) {
++                if e.n_rows * e.row_bytes == t.bytes {
+                     file.copy_to(t.data, copy, e.off, t.bytes)?
+                 } else {
+                     let len = e.row_len * 2
+@@ -390,12 +402,13 @@ pub fn Model.open_with(g: Gpu, path: str, prepared: str) -> Model needs { GpuSys
+     let dec: Vec<Block> = []
+     for i in 0u32..cfg.n_text_layer { dec.push(block(index, at, "decoder.blocks.$i", true)?) }
+     let c1 = find(index, at, "encoder.conv1.weight")?
+-    let conv1 = Mat { off: c1.off, n_in: CONV1_ROW_BYTES / 2, n_out: cfg.d, row_bytes: CONV1_ROW_BYTES, bias: .Some(off_of(index, at, "encoder.conv1.bias")?) }
++    let conv1 = Mat { off: c1.off, n_in: CONV1_ROW_BYTES / 2, n_out: cfg.d, row_bytes: CONV1_ROW_BYTES, bias: .Some(off_of(index, at, "encoder.conv1.bias")?), q8: false }
+     Model {
+         cfg: cfg,
+         header: header,
+         weights: weights,
+         mapped: ready is .Some(_),
++        q8: q8,
+         weights_len: total,
+         vocab: vocab,
+         enc: enc,
+@@ -403,7 +416,7 @@ pub fn Model.open_with(g: Gpu, path: str, prepared: str) -> Model needs { GpuSys
+         conv1: conv1,
+         conv2: mat(index, at, "encoder.conv2.weight", "encoder.conv2.bias")?,
+         filters: filters,
+-        dft: Mat { off: dft_off, n_in: DFT_COLS, n_out: DFT_ROWS, row_bytes: DFT_COLS * 4, bias: .None },
++        dft: Mat { off: dft_off, n_in: DFT_COLS, n_out: DFT_ROWS, row_bytes: DFT_COLS * 4, bias: .None, q8: false },
+         enc_pos: off_of(index, at, "encoder.positional_embedding")?,
+         dec_pos: off_of(index, at, "decoder.positional_embedding")?,
+         embed: mat(index, at, "decoder.token_embedding.weight", "")?,
