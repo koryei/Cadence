@@ -160,6 +160,9 @@ struct DesktopTests {
         #expect(monitor.isEscapeDown)
         try press(escape, isDown: false, flags: nil)
         try press(61, isDown: false, flags: 0)
+        // Our own Command-V is not typing: it would undo the tap that ends a session.
+        #expect(PasteShortcut.press(key: PasteShortcut.currentKey()))
+        handleEvents(for: 0.3)
         try press(escape, isDown: true, flags: nil)
         try press(escape, isDown: false, flags: nil)
         // Leaves out Option-Esc, so that a macOS that reports it passes as well.

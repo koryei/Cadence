@@ -1,9 +1,17 @@
 @preconcurrency import Carbon.HIToolbox
+import AppKit
 import CoreGraphics
 import Foundation
 
 /// Presses Command-V on the user's behalf.
 enum PasteShortcut {
+    /// Travels with the key press, so that Cadence can tell it from the person's typing.
+    private static let mark: Int64 = 0x43_61_64_65_6E_63_65  // "Cadence"
+
+    static func isOwn(_ event: NSEvent) -> Bool {
+        event.cgEvent?.getIntegerValueField(.eventSourceUserData) == mark
+    }
+
     /// Returns false if macOS refused to create the key press.
     static func press(key: CGKeyCode) -> Bool {
         let source = CGEventSource(stateID: .combinedSessionState)
@@ -13,6 +21,7 @@ enum PasteShortcut {
         // Set outright, so a key the user still holds does not change the shortcut.
         down.flags = .maskCommand
         up.flags = .maskCommand
+        for event in [down, up] { event.setIntegerValueField(.eventSourceUserData, value: mark) }
         down.post(tap: .cghidEventTap)
         up.post(tap: .cghidEventTap)
         return true
