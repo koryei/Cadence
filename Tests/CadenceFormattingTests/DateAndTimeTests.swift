@@ -26,6 +26,9 @@ private let times = [
     Example("twelve fifteen pm", "12:15 PM"),
     Example("three PM", "3 PM"),
     Example("She arrives at three thirty p.m.", "She arrives at 3:30 PM."),
+    Example("Call me at three p.m. on Friday.", "Call me at 3 PM on Friday."),
+    Example("The nine a.m. train was late.", "The 9 AM train was late."),
+    Example("We met at three p.m. Then we left.", "We met at 3 PM. Then we left."),
     Example("The call is at nine ten AM.", "The call is at 9:10 AM."),
 ]
 
