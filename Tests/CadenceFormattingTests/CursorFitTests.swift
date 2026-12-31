@@ -12,6 +12,17 @@ struct CursorFitTests {
         ("Done. ", "The next one.", "The next one."),
         ("Hello Sam,\n", "The report is ready.", "The report is ready."),
         ("Two things:", "The first.", " The first."),
+        // A new line or paragraph after a heading or item without a full stop.
+        ("Meeting notes\n", "The plan is set.", "The plan is set."),
+        ("Meeting notes\r\n", "The plan is set.", "The plan is set."),
+        ("Meeting notes\n\n", "The plan is set.", "The plan is set."),
+        ("Meeting notes\u{2028}", "The plan is set.", "The plan is set."),
+        ("Meeting notes\u{2029}", "The plan is set.", "The plan is set."),
+        ("Meeting notes\n  ", "The plan is set.", "The plan is set."),
+        ("- buy milk\n", "And eggs", "And eggs"),
+        ("- buy milk\n- ", "And eggs", "And eggs"),
+        ("- [ ] ", "The report", "The report"),
+        ("1.2 ", "The plan", "The plan"),
         // Names, "I" and capitals used on purpose are never lowercased.
         ("I asked ", "Will about it.", "Will about it."),
         ("I love ", "The Beatles.", "The Beatles."),

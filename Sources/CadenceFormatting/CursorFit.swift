@@ -40,9 +40,10 @@ public enum CursorFit {
     }
 
     /// Only a letter, a number or a comma says so for certain. After a new line, a
-    /// colon or a full stop the capital stays.
+    /// colon or a full stop the capital stays. So it does after a line without any
+    /// letters, such as the "1.2 " in front of a heading.
     private static func carriesOnASentence(_ line: Substring) -> Bool {
-        guard let last = line.last(where: { !$0.isWhitespace }) else { return false }
+        guard line.contains(where: \.isLetter), let last = line.last(where: { !$0.isWhitespace }) else { return false }
         return last.isLetter || last.isNumber || last == "," || last == ";"
     }
 
