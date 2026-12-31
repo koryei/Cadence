@@ -120,6 +120,16 @@ To try a pattern in the app, quit Cadence and add it to `settings.json` in Caden
 `everyMilliseconds` may be 50 to 1,000 and `count` 1 to 20. The app then asks while the key is held,
 never while idle, never during a hands-free recording and never while the engine is busy.
 
+**`patches/0009-cut-only-in-pauses.patch`** changes where `session` cuts a long recording.
+
+From one minute on, the engine splits a recording into up to eight parts and decodes them
+side by side. It cuts at the quietest 200 ms near each even split, even when somebody is
+talking right through that stretch, which can break a word in two. With this patch a cut
+is kept only where it is at least 20 dB quieter than the recording's average, which is a
+real pause. Otherwise the two parts stay together. Every word is then decoded in one
+piece; a recording without any pause is slower, because it is decoded from start to end.
+The `transcribe` command is unchanged.
+
 ## Build it
 
 You need git, a Mac with Apple silicon, Apple's Xcode or its command line tools, and
