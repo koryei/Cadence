@@ -198,7 +198,7 @@ not learned from it. With "ScreenReader" in a window title, "screen reader" woul
 `PersonalNames` writes the names of the person and of their contacts. It does not use the
 phonetic key: "Koryei" and "corié" both come down to "KR", and so does "core". It compares
 spellings after evening out letters that sound alike, and only for a word that is not in
-`packaging/known-words.txt`, a list of 240,000 English words and real names.
+`packaging/known-words.txt`, a list of 290,000 English words and real names.
 
 - **The person's own name** may differ in up to a third of its letters ("coriene").
 - **A contact's name** may differ in one letter, from five letters up ("Okafar").

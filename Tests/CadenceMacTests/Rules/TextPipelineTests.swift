@@ -63,10 +63,13 @@ struct TextPipelineTests {
             String((0..<7).map { letters[(number * 31 + $0 * number * 7 + $0) % letters.count] })
                 .capitalized
         }
-        store.setNames(
-            PersonalNames(
-                own: ["Koryei"], others: many + ["Okafor"], known: try KnownWords(contentsOf: words)))
+        let names = PersonalNames(
+            own: ["Koryei"], others: many + ["Okafor"], known: try KnownWords(contentsOf: words))
+        store.setNames(names)
         #expect(store.clean("I said coriene to Okafar, not Corey.") == "I said Koryei to Okafor, not Corey.")
+        #expect(store.clean("rename coriene to okafar", style: .code) == "rename coriene to okafar")
+        #expect(store.clean("Hi Okafar, it works. Thanks, Coriene.", style: .email)
+            == "Hi Okafor,\n\nIt works.\n\nThanks,\nKoryei")
         try store.setSnippets([Snippet(trigger: "sign", expansion: "coriene")])
         #expect(store.clean("Sign.") == "coriene")
         for file in try FileManager.default.contentsOfDirectory(at: folder.url, includingPropertiesForKeys: nil) {
@@ -74,12 +77,10 @@ struct TextPipelineTests {
         }
 
         let spoken = "Please tell coriene and Okafar that the budget is late. " + String(repeating: "We will talk about it again soon. ", count: 5)
-        let fastest = (0..<50).map { _ in ContinuousClock().measure { _ = store.clean(spoken) } }.min()!
-        store.setNames(PersonalNames(own: [], others: [], known: try KnownWords(contentsOf: words)))
-        let without = (0..<50).map { _ in ContinuousClock().measure { _ = store.clean(spoken) } }.min()!
-        print("SPEED with 5,000 contacts \(fastest), without names \(without)")
+        let fastest = (0..<100).map { _ in ContinuousClock().measure { _ = names.respell(spoken) } }.min()!
+        print("SPEED 5,000 contacts \(fastest)")
         #if !DEBUG
-            #expect(fastest - without < .milliseconds(1))
+            #expect(fastest < .milliseconds(1))
         #endif
     }
 

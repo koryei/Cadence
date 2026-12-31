@@ -3,7 +3,7 @@ import Foundation
 /// Every English word and real name we know of, to tell them from misheard ones.
 ///
 /// The file stays on disk and only the pages that are looked at are read, so its
-/// 2 MB are not held in memory.
+/// 2.5 MB are not held in memory.
 public struct KnownWords: Sendable {
     private let lines: Data
 
@@ -14,7 +14,9 @@ public struct KnownWords: Sendable {
 
     /// Ignores case and a plural or possessive "s".
     func contains(_ word: String) -> Bool {
-        let word = word.lowercased().precomposedStringWithCanonicalMapping
+        var word = word.lowercased()
+        // Only accents can be written in two ways, and most words have none.
+        if !word.utf8.allSatisfy({ $0 < 128 }) { word = word.precomposedStringWithCanonicalMapping }
         return isListed(word) || (word.hasSuffix("s") && isListed(String(word.dropLast())))
     }
 
