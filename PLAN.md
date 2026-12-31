@@ -447,6 +447,20 @@ failures.
 - **Releases:** work from this push is merged to `main` only. No new release until the
   owner has reviewed it.
 
+### Model direction and overnight work (owner, 2026-12-30)
+
+- **Parakeet is dropped for 2.0.** It returned no text for one 23.6-second clip in two
+  of three runtimes, which breaks "never lose words", and it needs a second engine.
+- **`small.en` is the candidate for the 2.0 default.** `base.en` stays the default until
+  `small.en` is measured on a Mac with the memory and decoder changes stacked. The
+  standard mode still has to meet 500 ms; Live Stream Mode's phrase-by-phrase typing
+  does not help someone who holds the key.
+- **Order:** fix the Mac checks on #21 and #43, merge #21, rebuild #24 on it, then #43,
+  then #50 (its engine patch must be renumbered and rebuilt on the others).
+- **Overnight merges:** #21, #43, #24, #50 and #71 may merge once green and after a
+  second-opinion review, with at most two fix attempts per branch. Anything else,
+  including #63, waits for the owner.
+
 ### North star for 2.0 (owner, 2026-12-30)
 
 First on all three axes on Apple silicon. These are targets, none is met yet.
