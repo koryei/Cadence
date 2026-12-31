@@ -22,11 +22,14 @@ from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-MAIN_CHECKOUT = Path("/Users/aarav/Developer/Cadence")
+# Another Mac may keep its checkout elsewhere.
+MAIN_CHECKOUT = Path(os.environ.get("CADENCE_CHECKOUT", "/Users/aarav/Developer/Cadence"))
 BLOOD = MAIN_CHECKOUT / "vendor/blood-0.0.22/blood"
 COMMITS = {"main": "5990b94", "memory": "dbe2632b7d9c66a318d670e1c1dc2aab28ea2573",
            "queue": "eaa97e997fffdec3125e879f30bf8c26612399e9", "trim": "adbe4ffef87e8bce0b950ae5c169749b87565ab5",
-           "stack": "HEAD"}
+           "stack": "HEAD",
+           # #21, #24 and #43 as they are to be merged, with their engine patches rebuilt.
+           "landing": "7d43217227a7549936e97635210d720e86526eaa"}
 BASE, SMALL = "models/ggml-base.en.bin", "models/ggml-small.en.bin"
 IDLE_BEFORE_START = 900  # seconds; the owner may pause for a few minutes while trying the app
 BACK = 15  # less idle time than this during a step means that somebody is here
@@ -68,7 +71,7 @@ def build(name, engines):
       set -euo pipefail
       [ -d "{source}" ] || git -C "{ROOT}" worktree add --detach "{source}" {COMMITS[name]}
       mkdir -p "{source}/vendor"
-      [ -d "{source}/vendor/whisper.blood" ] || cp -R "{MAIN_CHECKOUT}/vendor/whisper.blood" "{source}/vendor/"
+      [ -d "{source}/vendor/whisper.blood" ] || [ ! -d "{MAIN_CHECKOUT}/vendor/whisper.blood" ] || cp -R "{MAIN_CHECKOUT}/vendor/whisper.blood" "{source}/vendor/"
       cd "{source}" && BLOOD_DAEMON=0 BLOOD_JOBS=2 engine/build.sh --blood "{BLOOD}"
       cp build/engine/whisper_blood "{engines}/{name}" && shasum -a 256 "{engines}/{name}" """
     return ["bash", "-c", script]
@@ -77,19 +80,27 @@ def build(name, engines):
 def steps(block, engines, results):
     """(name, command) in order. Block 1 also prepares everything."""
     run = lambda name, *part: ("-".join([name, *part]), ["bench/10wh/run.sh", name, str(engines), str(results), *part])
+    test = lambda name, source: (f"session-{name}", [
+        "python3", str(engines / f"src-{source}/engine/test_session.py"), str(engines / name), BASE, *clips(5.0, 2)])
     # In halves, so that an interruption costs ten minutes and not half an hour.
     halves = lambda *names: [run(name, part) for name in names for part in ("speed", "accuracy")]
     if block == 1:
-        # The tests of #21 also cover prepared weights, which the stack has too.
-        tests = {name: "memory" if name == "stack" else name for name in COMMITS}
-        return ([(f"build-{name}", build(name, engines)) for name in COMMITS]
+        names = [name for name in COMMITS if name != "landing"]
+        return ([(f"build-{name}", build(name, engines)) for name in names]
                 + [("clips", ["bench/scripts/setup_perf.sh"]),
                    ("tool", ["swift", "build", "--package-path", "bench", "-c", "release", "--jobs", "2"]),
                    ("models", ["bench/scripts/setup_models.sh"])]
-                + [(f"session-{name}", ["python3", str(engines / f"src-{tests[name]}/engine/test_session.py"),
-                                        str(engines / name), BASE, *clips(5.0, 2)]) for name in COMMITS]
-                + [run(f"smoke-{name}") for name in COMMITS if name != "main"]
+                # The tests of #21 also cover prepared weights, which the stack has too.
+                + [test(name, "memory" if name == "stack" else name) for name in names]
+                + [run(f"smoke-{name}") for name in names if name != "main"]
                 + halves("memory", "queue"))
+    if block == 4:
+        # Enough on its own on a Mac that ran nothing before: what is done there is skipped.
+        return [("build-main", build("main", engines)), ("build-landing", build("landing", engines)),
+                ("clips", ["bench/scripts/setup_perf.sh"]),
+                ("tool", ["swift", "build", "--package-path", "bench", "-c", "release", "--jobs", "2"]),
+                ("models", ["bench/scripts/setup_models.sh"]), test("landing", "landing"), run("smoke-landing"),
+                *halves("final")]
     if block == 2:
         return halves("untrimmed-stack", "prepared", "untrimmed-small", "prepared-small")
     # On an M4 Pro the trimmed window was slower and less accurate (#59), so it comes last.
@@ -173,7 +184,7 @@ class Queue:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("block", type=int, choices=[1, 2, 3])
+    parser.add_argument("block", type=int, choices=[1, 2, 3, 4])
     parser.add_argument("engines", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--until", type=lambda text: datetime.strptime(text, "%Y-%m-%d %H:%M"), required=True)

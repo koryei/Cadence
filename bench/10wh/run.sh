@@ -64,6 +64,9 @@ case "$name" in
     [ "$name" = prepared-small ] && model_a=$small && model_b=$small
     weights="$output/$name.weights"; "$engines/stack" prepare "$model_a" "$weights"
     a=$(wrapper untrimmed-stack stack); b=$(wrapper "$name" stack "$weights"); mode=full; what="$short --sets clean" ;;
+  # The decision for 2.0: the changes about to be merged with small.en, against today's app.
+  # Everything a full run has. The engines are named directly, because first runs copy them.
+  final) a=$engines/main b=$engines/landing model_b=$small; mode=final; what="" ;;
   *) echo "unknown run $name" >&2; exit 2 ;;
 esac
 result=$name
@@ -73,8 +76,13 @@ case "$part" in
   accuracy) parts=accuracy; result=$name-accuracy ;;
   *) echo "unknown part $part" >&2; exit 2 ;;
 esac
-[ "$mode" = full ] && what="--parts $parts --rounds 1 --gaps 100 $what"
-[ "$mode" = accuracy ] && mode=full && what="--parts accuracy $what"
+if [ "$mode" = final ]; then
+  mode=full; [ "$parts" = accuracy ] || parts=cold,$parts; what="--parts $parts"
+elif [ "$mode" = full ]; then
+  what="--parts $parts --rounds 1 --gaps 100 $what"
+elif [ "$mode" = accuracy ]; then
+  mode=full; what="--parts accuracy $what"
+fi
 
 may_start
 started=$(date +%s)
