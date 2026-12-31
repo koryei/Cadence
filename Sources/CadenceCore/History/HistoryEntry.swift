@@ -9,7 +9,8 @@ public struct HistoryEntry: Codable, Sendable, Equatable, Identifiable {
         case saved
         /// The user cancelled. The recording or text is kept for recovery.
         case cancelled
-        /// Something was heard, but the engine found no words in it.
+        /// Something was heard, but the engine found no words in it, or it was too
+        /// quiet to ask the engine.
         case noWords
         /// Too short to be a word, but not certainly silent.
         case tooShort

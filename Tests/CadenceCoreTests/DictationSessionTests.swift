@@ -331,10 +331,26 @@ struct DictationSessionTests {
 
     // MARK: - Ending early
 
-    @Test func silenceIsDiscardedWithoutAskingTheEngine() async throws {
+    /// A voice no louder than the hiss of the microphone looks just like a quiet
+    /// room. The engine would make words up for the room, so it is not asked.
+    @Test(arguments: [-65.0, -60, -51])
+    func soundThatMayBeAQuietVoiceIsKeptWithoutAskingTheEngine(level: Double) async throws {
         let rig = try Rig()
         await rig.press()
-        rig.microphone.hear(room(1))
+        rig.microphone.hear(noise(1, level: level))
+        rig.session.release()
+        #expect(await rig.result() == .savedToHistoryOnly(.noWords))
+        #expect(rig.inserted.isEmpty)
+        #expect(try await onlyEntry(rig.history).outcome == .noWords)
+        let recording = try #require(rig.folder.files("wav").first)
+        #expect(try statedSampleCount(recording) == 16_000)
+    }
+
+    @Test(arguments: [[Int16](repeating: 0, count: 16_000), room(0.2)])
+    func aMutedMicrophoneOrAQuietTapLeavesNothingBehind(sound: [Int16]) async throws {
+        let rig = try Rig()
+        await rig.press()
+        rig.microphone.hear(sound)
         rig.session.release()
         #expect(await rig.result() == .failed(.noSpeech))
         #expect(await rig.history.entries().isEmpty)
