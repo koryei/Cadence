@@ -1,8 +1,17 @@
 diff --git a/src/decoder.blood b/src/decoder.blood
-index 6dd94a9..f6f3845 100644
+index b62377f..2812b00 100644
 --- a/src/decoder.blood
 +++ b/src/decoder.blood
-@@ -61,38 +61,38 @@ pub fn Decoder.open(g: Gpu, m: Model, l: Lanes, en: Encoder) -> Decoder needs {
+@@ -27,7 +27,7 @@ pub struct Pick { pub token: u32, pub logprob: f32, pub no_speech: f32 }
+ pub struct Decoder {
+     pub cfg: Config
+     pub n_slots: u32
+-    /// Logits [rows of the last step][51864].
++    /// Logits [rows of the last step][51864]. With one row, only those its ranges allow are new.
+     pub logits: Buf
+     priv kc: Buf
+     priv vc: Buf
+@@ -74,40 +74,40 @@ pub fn Decoder.open(g: Gpu, m: Model, l: Lanes, en: Encoder) -> Decoder needs {
      let rd = rows * d * 4
      let full: Vec<u8> = []
      for _r in 0u32..MAX_ROWS { full.push_u32_le(CROSS_CAP) }
@@ -58,11 +67,15 @@ index 6dd94a9..f6f3845 100644
 +        ranges: g.buffer(rows * 16)?.label("decoder ranges"),
          mask: mask,
 -        out: g.buffer(rows * 16)?,
+-        state: g.buffer(8)?,
+-        picks: g.buffer(SAMPLE_LEN.to_u64() * 16)?,
 +        out: g.buffer(rows * 16)?.label("decoder out"),
++        state: g.buffer(8)?.label("decoder state"),
++        picks: g.buffer(SAMPLE_LEN.to_u64() * 16)?.label("decoder picks"),
+         queued: [],
          mm: DecMatmulPipes.open(g, l)?,
          attn: DecAttnPipes.open(g, l)?,
-         ops: OpsPipes.open(g, l)?,
-@@ -106,9 +106,9 @@ pub fn Decoder.fit(mut dc: Decoder, g: Gpu, en: Encoder) needs { GpuSys } fails
+@@ -122,9 +122,9 @@ pub fn Decoder.fit(mut dc: Decoder, g: Gpu, en: Encoder) needs { GpuSys } fails
      dc.vc = en.vc
      if en.n_slots == dc.n_slots { return }
      let bytes = en.n_slots.to_u64() * dc.self_stride.to_u64() * 2
@@ -74,18 +87,30 @@ index 6dd94a9..f6f3845 100644
      dc.ks.free()
      dc.vs.free()
      dc.ks = ks
-@@ -145,7 +145,10 @@ pub fn Decoder.step(dc: Decoder, g: Gpu, m: Model, rows: [Row], want_no_speech:
+@@ -136,10 +136,13 @@ pub fn Decoder.fit(mut dc: Decoder, g: Gpu, en: Encoder) needs { GpuSys } fails
+ /// returns one pick per row in the same order. `want_no_speech` is set on a window's first step.
+ pub fn Decoder.step(dc: Decoder, g: Gpu, m: Model, rows: [Row], want_no_speech: bool) -> Vec<Pick> needs { GpuSys } fails { GpuError } {
+     dc.write_inputs(rows)?
++    probe_step("decoder.inputs")
+     let e = g.begin()?
+     dc.enc_step(e, m, rows.len().to_u32(), want_no_speech)?
+     e.submit()?
++    probe_step("decoder.encode")
+     let _span = e.wait()?
++    probe_step("decoder.gpu")
+     read_picks(dc.out, 0, rows.len())?
+ }
+ 
+@@ -174,6 +177,8 @@ priv fn Decoder.enc_step(dc: Decoder, e: Enc, m: Model, b: u32, want_no_speech:
      let w = m.weights
      let d = dc.cfg.d
      let hh = dc.cfg.n_head
-+    probe_step("decoder.inputs")
-     let e = g.begin()?
 +    e.label("decoder step", b)
 +    e.stage("embed", 0)
      dc.ops.enc_embed(e, z(dc.tok), z(dc.pos), w, m.embed, m.dec_pos, z(dc.a), z(dc.b), b)?
      e.barrier()?
      dc.ops.enc_add_ln(e, z(dc.a), z(dc.b), w, m.dec[0].self_attn.ln, z(dc.h), z(dc.y), b, d, b)?
-@@ -155,6 +158,7 @@ pub fn Decoder.step(dc: Decoder, g: Gpu, m: Model, rows: [Row], want_no_speech:
+@@ -183,6 +188,7 @@ priv fn Decoder.enc_step(dc: Decoder, e: Enc, m: Model, b: u32, want_no_speech:
      let n_layers = m.dec.len()
      for l in 0u64..n_layers {
          let blk = m.dec[l]
@@ -93,7 +118,7 @@ index 6dd94a9..f6f3845 100644
          let s = blk.self_attn
          let .Some(c) = blk.cross else { fail GpuError { message: "decoder layer $l has no cross attention" } }
          let ks = At { buf: dc.ks, off: l * self_layer }
-@@ -190,11 +194,15 @@ pub fn Decoder.step(dc: Decoder, g: Gpu, m: Model, rows: [Row], want_no_speech:
+@@ -218,8 +224,10 @@ priv fn Decoder.enc_step(dc: Decoder, e: Enc, m: Model, b: u32, want_no_speech:
          dc.ops.enc_add_ln(e, z(dc.h), z(dc.o), w, next, z(dc.h), z(dc.y), b, d, b)?
          e.barrier()?
      }
@@ -102,14 +127,9 @@ index 6dd94a9..f6f3845 100644
      e.barrier()?
 +    e.stage("pick", 0)
      dc.ops.enc_pick(e, z(dc.logits), z(dc.ranges), z(dc.mask), z(dc.out), N_VOCAB, b, want_no_speech)?
-     e.submit()?
-+    probe_step("decoder.encode")
-     let _span = e.wait()?
-+    probe_step("decoder.gpu")
-     let raw: Vec<u8> = Vec.filled(n * 16, 0u8)
-     dc.out.read(0, mut raw)?
-     let picks: Vec<Pick> = []
-@@ -205,6 +213,7 @@ pub fn Decoder.step(dc: Decoder, g: Gpu, m: Model, rows: [Row], want_no_speech:
+ }
+ 
+@@ -235,6 +243,7 @@ priv fn read_picks(b: Buf, first: u64, n: u64) -> Vec<Pick> needs { GpuSys } fai
              no_speech: std.f32.from_bits(std.bytes.load_u32_le(raw, 16 * i + 8)),
          })
      }
@@ -117,7 +137,39 @@ index 6dd94a9..f6f3845 100644
      picks
  }
  
-@@ -259,6 +268,7 @@ pub fn Decoder.greedy(dc: Decoder, g: Gpu, m: Model, slots: [u32], mut step_ns:
+@@ -261,6 +270,7 @@ priv fn Decoder.queue_step(mut dc: Decoder, g: Gpu, m: Model, step: u32) needs {
+     dc.ops.enc_advance(e, z(dc.out), next, step)?
+     e.submit()?
+     dc.queued.push(e)
++    probe_step("decoder.encode")
+ }
+ 
+ /// `greedy` for one slot, with the next step always queued. May leave steps in the queue that are no
+@@ -273,6 +283,7 @@ priv fn Decoder.greedy_one(mut dc: Decoder, g: Gpu, m: Model, slot: u32, mut ste
+     state.push_u32_le(TS_BEGIN)
+     state.push_u32_le(TS_BEGIN)
+     dc.state.write(0, state)?
++    probe_step("decoder.inputs")
+     let toks: Vec<u32> = []
+     let sum: f64 = 0.0
+     let no_speech: f32 = 0.0
+@@ -285,6 +296,7 @@ priv fn Decoder.greedy_one(mut dc: Decoder, g: Gpu, m: Model, slot: u32, mut ste
+         }
+         let oldest = dc.queued.remove(0) catch { std.NotFound { .. } => fail GpuError { message: "no decoder step is queued" } }
+         let _span = oldest.wait()?
++        probe_step("decoder.gpu")
+         let p = read_picks(dc.picks, step.to_u64(), 1)?[0]
+         let t1 = std.perf.now_ns()
+         step_ns.push(t1 - t0)
+@@ -292,6 +304,7 @@ priv fn Decoder.greedy_one(mut dc: Decoder, g: Gpu, m: Model, slot: u32, mut ste
+         if p.token >= N_VOCAB { fail GpuError { message: "the decoder found no valid token at position $step" } }
+         if step == 0 { no_speech = p.no_speech }
+         sum += p.logprob.to_f64()
++        probe_step("decoder.choose")
+         if p.token == EOT { break }
+         toks.push(p.token)
+     }
+@@ -349,6 +362,7 @@ pub fn Decoder.greedy(mut dc: Decoder, g: Gpu, m: Model, slots: [u32], mut step_
              }
          }
          step += 1
@@ -252,10 +304,10 @@ index b5cbcda..7b5573f 100644
  
  /// `v[2 * lane + k]` is `row * 8 + col` of the k-th element that `lane` holds.
 diff --git a/src/lanes.blood b/src/lanes.blood
-index bfa0d9e..8c23f5d 100644
+index 651f0fc..f7473b1 100644
 --- a/src/lanes.blood
 +++ b/src/lanes.blood
-@@ -133,9 +133,11 @@ pub fn run_lanes(g: Gpu, m: Model, mel: Mel, en: Encoder, dc: Decoder, cuts: [u3
+@@ -133,9 +133,11 @@ pub fn run_lanes(g: Gpu, m: Model, mel: Mel, en: Encoder, mut dc: Decoder, cuts:
          for j in 0u64..live.len() {
              let i = live[j]
              let r = res[j]
@@ -268,7 +320,7 @@ index bfa0d9e..8c23f5d 100644
      Transcript { windows: windows, lanes: lanes, times: times }
  }
 diff --git a/src/main.blood b/src/main.blood
-index 366b45f..0b67fba 100644
+index 88e2aff..4ea3448 100644
 --- a/src/main.blood
 +++ b/src/main.blood
 @@ -48,13 +48,18 @@ priv fn transcribe(args: [str]) needs { GpuSys, std.sys.Stdio } fails { GpuError
@@ -287,19 +339,22 @@ index 366b45f..0b67fba 100644
 +    probe_stage("encoder.open")
      let dc = Decoder.open(g, m, l, en)?
 +    probe_stage("decoder.open")
-     let tr = run_lanes(g, m, mel, en, dc, cuts)?
+     let tr = run_lanes(g, m, mel, en, mut dc, cuts)?
      let t3 = std.perf.now_ns()
      let rt = RunTimes { load_ns: t1 - t0, mel_ns: t2 - t1, encode_ns: tr.times.encode_ns, decode_ns: tr.times.decode_ns, total_ns: t3 - t0 }
-@@ -68,6 +73,8 @@ priv fn transcribe(args: [str]) needs { GpuSys, std.sys.Stdio } fails { GpuError
+@@ -68,8 +73,11 @@ priv fn transcribe(args: [str]) needs { GpuSys, std.sys.Stdio } fails { GpuError
          "json" => out_bytes(json_out(tr, rt))?
          _ => out_bytes(text_out(m.vocab, tr))?
      }
 +    probe_stage("answer")
-+    probe_report("transcribe", 0)
      if stats { std.sys.Stdio.eprintln(stats_text(tr, rt)) }
+     dc.settle()
++    probe_step("spare step")
++    probe_report("transcribe", 0)
  }
  
-@@ -95,6 +102,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } {
+ /// Names the file in an error that does not name it already.
+@@ -96,6 +104,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } {
      let command = if args.len() > 0 { args[0].clone() } else { "help" }
      provide { GpuSys } {
          try {
@@ -1066,7 +1121,7 @@ index 0000000..0a868ae
 +    step_began = wb_probe_now(); // writing the report belongs to no step
 +}
 diff --git a/src/session.blood b/src/session.blood
-index 1816052..82caef7 100644
+index 9c295d7..6f7cbef 100644
 --- a/src/session.blood
 +++ b/src/session.blood
 @@ -70,11 +70,15 @@ priv fn Session.open(path: str, prepared: str) -> Session needs { GpuSys } fails
@@ -1099,7 +1154,7 @@ index 1816052..82caef7 100644
      s.en.fit(s.g, (cuts.len() - 1).to_u32())?
      s.dc.fit(s.g, s.en)?
 +    probe_stage("caches")
-     let tr = run_lanes(s.g, s.m, mel, s.en, s.dc, cuts)?
+     let tr = run_lanes(s.g, s.m, mel, s.en, mut s.dc, cuts)?
      let t3 = std.perf.now_ns()
      let rt = RunTimes { load_ns: t1 - t0, mel_ns: t2 - t1, encode_ns: tr.times.encode_ns, decode_ns: tr.times.decode_ns, total_ns: t3 - t0 }
 -    result_line(req.id, text_out(s.m.vocab, tr), tr.windows, rt)
@@ -1119,13 +1174,16 @@ index 1816052..82caef7 100644
      let lines = std.io.StdinLineReader.new(std.io.Options.default())
      while true {
          let next = try { lines.next_line_bytes()? } catch {
-@@ -121,6 +133,10 @@ pub fn session(path: str, prepared: str) needs { GpuSys, std.sys.Stdio } fails {
+@@ -121,8 +133,13 @@ pub fn session(path: str, prepared: str) needs { GpuSys, std.sys.Stdio } fails {
              std.io.TooLong { max } => fail GpuError { message: "input line longer than $max bytes" }
          }
          let .Some(line) = next else { return }
 +        probe_step("wait for request")
          out(s.answer(std.text.from_utf8_lossy(line)))?
 +        probe_stage("answer")
+         // After the answer, so that nobody waits for it. The next request may free or write buffers.
+         s.dc.settle()
++        probe_step("spare step")
 +        n += 1
 +        probe_report("request", n)
      }

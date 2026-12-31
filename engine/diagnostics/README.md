@@ -86,6 +86,13 @@ work for us. `kernel schedules` overlaps with other columns. The report also cou
 encoders, dispatches (single GPU jobs) and barriers (points where the GPU must finish
 earlier jobs first). There is exactly one wait per command buffer.
 
+The decoder's steps of a one-section window are queued ([the engine README][queued]), so
+for them the two gaps above are no longer on the critical path: the CPU hands over the
+next step and only then waits for the one before it, which the GPU has usually finished.
+Read those rows by `gpu runs` and by `cpu waits`, which should now be close to zero. One
+step may also run after the answer, with nothing waiting for it, to prepare the step after
+the end token; it is the row marked `spare step`.
+
 **GPU stages** (detailed mode only). GPU time of the mel steps, of each encoder block,
 the cross-attention cache, and of each decoder layer, the logits and the token choice.
 An Apple GPU can only read its clock where an encoder starts or ends
@@ -131,7 +138,7 @@ applied, which is also what was measured. The later patches change how memory is
 
 | Step | What happens | Where |
 |---|---|---|
-| Start | `main` reads the command and calls `session` | `main.blood:92`, `:104` |
+| Start | `main` reads the command and calls `session` | `main.blood:93`, `:105` |
 | Device | One device and one command queue | `metal_bridge.m:38` |
 | Library | All kernels are compiled from source text, with Metal 3.2 and otherwise default options | `metal_bridge.m:108` |
 | Lane check | A small GPU job finds out how this GPU lays out 8x8 tiles. Its two answers become constants in every later pipeline | `kernel_api.blood:33` |
@@ -142,7 +149,7 @@ applied, which is also what was measured. The later patches change how memory is
 | DFT table | 402 x 416 sines and cosines are computed by the CPU | `model.blood:221`, `:316` |
 | Mel pipelines | 7 pipelines | `session.blood:70`, `mel.blood:15` |
 | Encoder | 18 buffers and 12 pipelines | `session.blood:71`, `encoder.blood:42` |
-| Decoder | 21 buffers and 13 pipelines | `session.blood:72`, `decoder.blood:56` |
+| Decoder | 21 buffers and 13 pipelines | `session.blood:72`, `decoder.blood:69` |
 | Warm-up | One second of silence through mel, encoder and one decoder step | `session.blood:74` |
 | Ready | `{"event":"ready"}` | `session.blood:112` |
 | Request | Wait for a line, then read the ID and path | `session.blood:115`, `:22` |
@@ -151,8 +158,8 @@ applied, which is also what was measured. The later patches change how memory is
 | Plan | One section, unless the audio lasts at least 60 seconds | `lanes.blood:22` |
 | Caches | They grow if there are more sections than ever before in this session | `session.blood:95` |
 | Encoder | One command buffer per window: mel window, two convolutions, all blocks, cross-attention cache | `encoder.blood:161` |
-| Prompt | One token, "start of transcript" | `decoder.blood:237` |
-| Decoder | One command buffer and one wait per token. The GPU also chooses the token | `decoder.blood:121`, `ops.metal:120` |
+| Prompt | One token, "start of transcript" | `decoder.blood:327` |
+| Decoder | One command buffer per token, one already queued behind it, so the CPU reads a token a step late. The GPU also chooses the token and prepares the next step | `decoder.blood:256`, `decoder.blood:268`, `ops.metal:120` |
 | Next window | The timestamps decide where the next window begins, if there is one | `lanes.blood:58` |
 | Text | Tokens become bytes, then JSON | `output.blood:42`, `session.blood:49` |
 | Answer | The line is written. The mel buffer and audio file are freed | `session.blood:120`, `:92`, `:89` |
@@ -176,9 +183,9 @@ timestamps included.
 - Only the mel step depends on the clip length (`mel.blood:28`). The window is always
   filled up to 3,000 frames with zeros (`audio.metal:70`), and the encoder always works
   on 3,000 and then 1,500 rows (`encoder.blood:5`, `:6`).
-- Cross-attention always reads all 1,500 positions (`decoder.blood:63`, `:179`).
+- Cross-attention always reads all 1,500 positions (`decoder.blood:76`, `:207`).
 - The extra decoder step produces the end token. There is none if the window stops at 224
-  tokens (`token_rules.blood:11`, `decoder.blood:255`).
+  tokens (`token_rules.blood:11`, `decoder.blood:345`).
 - A clip under 30 seconds can still need a second window. That happens when
   the answer contains two timestamps in a row and does not end with a single one
   (`lanes.blood:80`). The next window then begins at the last pair. The
@@ -221,8 +228,8 @@ Every buffer uses shared storage (`metal_bridge.m:74`, `:83`). For one section, 
 | `g`: the wide layer | 11.7 | 17.6 | `encoder.blood:72` |
 | `conv`, `y`, `h`, `q`, `k`, `v`, `a`, `o`, each | 2.9 | 4.4 | `encoder.blood:60` |
 | **Encoder in total** | **105.5** | **235.8** | |
-| `ks`, `vs`: self-attention cache, each | 1.5 | 4.5 | `decoder.blood:75` |
-| `logits`: room for 8 rows | 1.6 | 1.6 | `decoder.blood:71` |
+| `ks`, `vs`: self-attention cache, each | 1.5 | 4.5 | `decoder.blood:88` |
+| `logits`: room for 8 rows | 1.6 | 1.6 | `decoder.blood:84` |
 | **Decoder in total** | **4.8** | **10.9** | |
 
 Three more buffers stay for the life of the process: the weights, about as large as the
@@ -230,7 +237,12 @@ model file (`model.blood:304`), the mapped model file itself, which is never fre
 (`model.blood:240`), and 512 bytes of the lane check (`kernel_api.blood:35`).
 
 With several sections, both caches grow to that many slots, at most 8, and never shrink
-(`encoder.blood:83`, `decoder.blood:103`).
+(`encoder.blood:83`, `decoder.blood:119`).
+
+Two small buffers are new with the queued step. One holds every pick of the window, so
+that the CPU can read a token while later steps run: 3,584 bytes. The other is where the
+token rules keep what they remember from step to step: 8 bytes. Both are the same for
+every model.
 
 ### What decides accuracy
 
@@ -239,23 +251,23 @@ With several sections, both caches grow to that many slots, at most 8, and never
 | Samples | 16-bit value / 32768, the start is mirrored, missing samples are 0 | `audio.metal:9` |
 | Spectrum | 400 samples every 160, Hann window, a full DFT in 32-bit floats | `model.blood:221`, `mel.blood:47` |
 | Mel | The 80 filters come from the model file. Logarithm of at least 1e-10 | `audio.metal:38` |
-| Loudness | Values more than 8 below the loudest one in the *whole file* are raised, then (x + 4) / 4 | `mel.blood:57`, `audio.metal:80`, `enc_ops.blood:54` |
+| Loudness | Values more than 8 below the loudest one in the *whole file* are raised, then (x + 4) / 4 | `mel.blood:57`, `audio.metal:80`, `enc_ops.blood:55` |
 | Window | 30 seconds. After the audio come zeros in the finished scale | `audio.metal:74` |
 | Sections | From 60 seconds on, cut near even splits at the quietest 200 ms within 5 seconds | `lanes.blood:22` |
-| Prompt | Only the start token. No earlier text, no hint | `decoder.blood:237` |
+| Prompt | Only the start token. No earlier text, no hint | `decoder.blood:327` |
 | Blocked tokens | A fixed list of 91 | `token_rules.blood:15` |
 | Timestamps | The first token must be a time from 0 to 1.0 s. They come in pairs and only increase | `token_rules.blood:32` |
 | Time or text | A timestamp wins when all allowed ones together are likelier than the best text token | `ops.metal:160` |
-| Search | Greedy: always the best token. Ties go to the lower number | `ops.metal:86`, `decoder.blood:217` |
-| Length limit | 224 tokens per window, then `hit_limit` | `token_rules.blood:11`, `decoder.blood:266` |
+| Search | Greedy: always the best token. Ties go to the lower number | `ops.metal:86`, `decoder.blood:305` |
+| Length limit | 224 tokens per window, then `hit_limit` | `token_rules.blood:11`, `decoder.blood:356` |
 | Silence | A window is dropped if `no_speech` > 0.6 and the average log probability < -1 | `lanes.blood:60` |
 | Retry | None | |
 | Next window | Moves to the last timestamp, or past the window | `lanes.blood:58` |
 | Weights | 16-bit floats. Biases, normalisation and positions are 32-bit | `model.blood:143` |
 | Arithmetic | 32-bit floats | `matmul_enc.metal:43`, `matmul_dec.metal:7` |
 | Caches | Both attention caches of the decoder are 16-bit | `ops.metal:63` |
-| GELU | A formula with an error up to 3.3e-7, by its own comment | `common.metal:24` |
-| Compiler | Maths mode is left at Metal's default. The code avoids infinities for that reason | `metal_bridge.m:111`, `common.metal:20` |
+| GELU | A formula with an error up to 3.3e-7, by its own comment | `common.metal:26` |
+| Compiler | Maths mode is left at Metal's default. The code avoids infinities for that reason | `metal_bridge.m:111`, `common.metal:22` |
 
 Cadence itself also decides which audio the engine hears and when, in
 [DraftPolicy.swift](../../Sources/CadenceCore/Dictation/DraftPolicy.swift).
@@ -272,7 +284,7 @@ the code. The numbers were not compared.
 | Mel, start of audio | Mirrored (`audio.metal:17`) | Same (`audio.py:148`, the default of `torch.stft`) | Same (`:3266`) |
 | Mel, loudest value | Over the whole file and its padding (`mel.blood:26`) | Same (`audio.py:155`) | Same (`:3299`) |
 | **Padding after the audio** | Zeros in the finished scale (`audio.metal:74`) | Same (`transcribe.py:284`, `:286`) | **Different:** the padding is silence that went through the mel step, so it gets the lowest value, not 0 (`:3255`, `:3308`, `:2441`) |
-| Prompt, first window | Start token (`decoder.blood:237`) | Same for `.en` (`decoding.py:588`) | Same for `.en` (`:7314`) |
+| Prompt, first window | Start token (`decoder.blood:327`) | Same for `.en` (`decoding.py:588`) | Same for `.en` (`:7314`) |
 | **Prompt, later windows** | Start token only | **Different:** the text so far comes first (`transcribe.py:293`, `decoding.py:601`) | **Different:** the text so far comes first (`:7296`), dropped when 5 seconds or less remain (`:7229`) |
 | Blocked tokens | 91 (`token_rules.blood:15`) | Same list. We rebuilt it from OpenAI's vocabulary file and the two are equal (`decoding.py:615`, `:455`, `tokenizer.py:242`) | **Different:** symbols such as brackets and music notes are *allowed* by default (`:6138`, `:6447`). Language tokens are blocked (`:6423`) |
 | First timestamp | At most 1.0 s (`token_rules.blood:34`) | Same (`decoding.py:491`) | Same (`:6489`) |
@@ -290,7 +302,7 @@ the code. The numbers were not compared.
 | Zero-length segments | Kept, but by our reading the timestamp rules never produce one with text | Text removed (`transcribe.py:486`) | Not compared |
 | **Arithmetic** | 32-bit, with 16-bit weights | **Different:** 16-bit on a GPU by default, 32-bit on a CPU (`decoding.py:114`, `transcribe.py:127`) | 16-bit weights, and 16-bit K and V in the encoder's attention too (`:930`, `:2186`) |
 | Decoder caches | 16-bit (`ops.metal:63`) | Same as the arithmetic | 16-bit (`:3475`, `:3489`) |
-| GELU | Close to exact (`common.metal:25`) | Exact (`model.py:200`) | **Different:** the tanh approximation (`:2056`, `ggml/src/ggml-metal/kernels/unary.metal:155`) |
+| GELU | Close to exact (`common.metal:27`) | Exact (`model.py:200`) | **Different:** the tanh approximation (`:2056`, `ggml/src/ggml-metal/kernels/unary.metal:155`) |
 
 The paper describes the retries, the thresholds of 0.6 and -1, and the earlier text as a
 prompt in [section 4.5][paper]. They serve long recordings, which take several windows.
@@ -327,10 +339,25 @@ These are suspicions, not findings. Each names what would settle it.
 
 9. *How much of a step is work, and how much is handing over?* For `decoder step`,
    compare `gpu runs` with `until gpu starts` plus `until cpu wakes` plus `cpu encodes`.
+   Handing over is about a sixth of a step. Arithmetic from the sizes above says a step
+   of `base.en` reads about 113 MB (95 MB of weights, of which 53 MB are the logits, and
+   17.6 MB of cross-attention cache). At the Mac's memory bandwidth that is under a
+   millisecond of the step's roughly 2 ms, so the rest is probably the 94 GPU jobs and the
+   75 barriers between them that a step is cut into (95 and 76 since the next step is
+   queued), not the arithmetic. Check that before optimising anything else here: fewer,
+   larger jobs are the lever, not fewer tokens.
 10. *What do the logits cost?* Every step scores all 51,864 tokens, including the first,
     where only 51 are allowed. See the shares of `logits` and `pick`.
+    **Scoring only the tokens that are allowed is not worth doing.** Those ranges are in
+    `next_ranges` (`token_rules.blood:32`), and the text part of them is 97.1% of the
+    vocabulary. On the step after a timestamp pair, which is the narrowest case, 2.9% of
+    the scores could be left out; on a step after text it is 0.5% for a 15-second clip.
+    The whole of `logits` is skipped by that much, for a new kernel and a second way of
+    computing the same numbers.
 11. *How much does the last step cost?* It only produces the end token. It is the time of
-    one step, against the total.
+    one step, against the total. Since
+    [the queued steps](../README.md#what-we-changed), one step also runs after it, for
+    the same reason.
 12. *How often do short clips need a second window?* See `windows` in the request table,
     highest value, and the encoder time that goes with it.
 
@@ -390,3 +417,4 @@ timestamps match the CPU clock as Apple describes, and the 2% limit.
 [openai]: https://github.com/openai/whisper/tree/86098128c0b4f24f0e2aa2994de830614b474227
 [cpp]: https://github.com/ggml-org/whisper.cpp/tree/c331e9ca30b539cb5104150cabd654b6d6cd011c
 [paper]: https://arxiv.org/abs/2212.04356
+[queued]: ../README.md#what-we-changed
