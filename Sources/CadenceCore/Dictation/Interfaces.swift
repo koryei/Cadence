@@ -19,6 +19,33 @@ public protocol AudioSource: Sendable {
 public protocol TextInserter: Sendable {
     /// Must always return, even when the other app has stopped responding.
     func insert(_ text: String) async -> InsertionResult
+
+    // For Live Stream Mode, which types again and again while the person may move on.
+
+    /// The app that has the keyboard now, by its process number.
+    func frontApp() async -> Int32?
+    /// Types one phrase, but only if `app` still has the keyboard. Nil means any app.
+    func insertPhrase(_ text: String, into app: Int32?) async -> PhraseResult
+}
+
+/// For inserters that have only one place to write to, as in tests and benchmarks.
+extension TextInserter {
+    public func frontApp() async -> Int32? { nil }
+
+    public func insertPhrase(_ text: String, into app: Int32?) async -> PhraseResult {
+        switch await insert(text) {
+        case .inserted: .inserted
+        case .notInserted(let reason): .uncertain(reason)
+        }
+    }
+}
+
+public enum PhraseResult: Sendable, Equatable {
+    case inserted
+    /// Certainly nothing was typed, so it is safe to try again later.
+    case notSent(InsertionFailure)
+    /// The text may have arrived. Sending it again could write it twice.
+    case uncertain(InsertionFailure)
 }
 
 public enum InsertionResult: Sendable, Equatable {
@@ -30,6 +57,8 @@ public enum InsertionFailure: String, Sendable, Codable {
     case noTextField
     case permissionMissing
     case rejectedByApp
+    /// Live Stream Mode only types into the app it was started in.
+    case otherAppInFront
 }
 
 /// Time, passed in so that tests never have to wait for real.

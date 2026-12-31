@@ -40,6 +40,9 @@ public final class CorrectionWatcher: Sendable {
         }
     }
 
+    /// More text is about to appear behind the one being watched.
+    func stop() { current.withLock { $0?.cancel() } }
+
     private static func follow(_ inserted: InsertedText) async -> String? {
         var watch = CorrectionWatch(inserted: inserted.text)
         /// The length of everything in the field once our text had arrived.

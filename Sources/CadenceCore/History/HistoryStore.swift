@@ -8,7 +8,8 @@ import Foundation
 /// - `ID.wav` is the recording. It is there from the first moment of a
 ///   dictation and is deleted only once a complete transcript is on disk. A
 ///   recording without an entry therefore means Cadence stopped unexpectedly.
-/// - `ID.draft` is a temporary copy of the recording for the engine.
+/// - `ID.draft` is a temporary copy of the recording for the engine, and
+///   `ID.NUMBER.draft` one phrase of it in Live Stream Mode.
 public actor HistoryStore {
     /// Thirty days is long enough to go back for something from last month, and
     /// short enough that years of private speech do not quietly pile up.
@@ -113,6 +114,10 @@ public actor HistoryStore {
 
     nonisolated func draftURL(_ id: UUID) -> URL {
         Folder(url: directory).file(id, "draft")
+    }
+
+    nonisolated func phraseURL(_ id: UUID, number: Int) -> URL {
+        directory.appendingPathComponent("\(id.uuidString).\(number).draft")
     }
 
     private var folder: Folder { Folder(url: directory) }

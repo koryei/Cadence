@@ -70,6 +70,12 @@ struct DesktopTests {
         pause(1)
         note("title: \(windowTitle(of: app) ?? "none")")
         #expect(result == .notInserted(.rejectedByApp))
+        // Live Stream Mode may try both again, so it has to know nothing was sent.
+        let inserter = CursorInserter()
+        let pid = app.processIdentifier
+        #expect(await inserter.insertPhrase("secret", into: pid) == .notSent(.rejectedByApp))
+        #expect(await inserter.insertPhrase("secret", into: pid + 1) == .notSent(.otherAppInFront))
+        pause(0.5)
         #expect(windowTitle(of: app)?.contains("got") != true)
     }
 

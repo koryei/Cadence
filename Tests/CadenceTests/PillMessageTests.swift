@@ -10,7 +10,8 @@ struct PillMessageTests {
             .savedToHistoryOnly(.cancelled), .savedToHistoryOnly(.tooShort),
             .savedToHistoryOnly(.noWords), .savedToHistoryOnly(.insertionFailed(.noTextField)),
             .savedToHistoryOnly(.insertionFailed(.permissionMissing)),
-            .savedToHistoryOnly(.insertionFailed(.rejectedByApp)), .failed(.notTranscribed),
+            .savedToHistoryOnly(.insertionFailed(.rejectedByApp)),
+            .savedToHistoryOnly(.insertionFailed(.otherAppInFront)), .failed(.notTranscribed),
         ]
         for state in kept {
             for cancellation in [nil, HotkeyGesture.Cancellation.byUser] {

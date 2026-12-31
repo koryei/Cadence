@@ -43,7 +43,7 @@ public final class HotkeyMonitor {
             typingMonitors.forEach(NSEvent.removeMonitor)
             typingMonitors = []
             guard watchesTyping else { return }
-            typingMonitors = monitor(.keyDown) { [weak self] keyCode, _, time in
+            typingMonitors = monitor(.keyDown, ignoresOwnKeys: true) { [weak self] keyCode, _, time in
                 self?.onEvent?(keyCode == Self.escapeKey ? .escape : .otherKey, time)
             }
         }
@@ -63,19 +63,28 @@ public final class HotkeyMonitor {
     }
 
     /// One monitor for other apps and one for Cadence's own windows.
+    ///
+    /// - Parameter ignoresOwnKeys: in Live Stream Mode Cadence presses Command-V
+    ///   during a dictation. Taken for typing, that would undo the closing tap.
     private func monitor(
-        _ type: NSEvent.EventTypeMask,
+        _ type: NSEvent.EventTypeMask, ignoresOwnKeys: Bool = false,
         handler: @escaping @MainActor (_ keyCode: UInt16, _ flags: UInt, _ time: Double) -> Void
     ) -> [Any] {
         let global = NSEvent.addGlobalMonitorForEvents(matching: type) { event in
+            if ignoresOwnKeys, Self.isOwn(event) { return }
             let (keyCode, flags, time) = (event.keyCode, event.modifierFlags.rawValue, event.timestamp)
             MainActor.assumeIsolated { handler(keyCode, flags, time) }
         }
         let local = NSEvent.addLocalMonitorForEvents(matching: type) { event in
+            if ignoresOwnKeys, Self.isOwn(event) { return event }
             let (keyCode, flags, time) = (event.keyCode, event.modifierFlags.rawValue, event.timestamp)
             MainActor.assumeIsolated { handler(keyCode, flags, time) }
             return event
         }
         return [global, local].compactMap { $0 }
+    }
+
+    nonisolated private static func isOwn(_ event: NSEvent) -> Bool {
+        event.cgEvent?.getIntegerValueField(.eventSourceUnixProcessID) == Int64(getpid())
     }
 }

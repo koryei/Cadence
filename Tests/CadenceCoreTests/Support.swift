@@ -96,6 +96,9 @@ final class FakeMicrophone: AudioSource {
 
 final class FakeInserter: TextInserter {
     let inserted = Mutex<[String]>([])
+    /// Answers for the next phrases of a live stream. Afterwards all are typed.
+    let phraseResults = Mutex<[PhraseResult]>([])
+    private let (wentLive, askedForApp) = AsyncStream.makeStream(of: Void.self)
     let result: InsertionResult
     let beforeInserting: @Sendable () async -> Void
 
@@ -112,6 +115,22 @@ final class FakeInserter: TextInserter {
         inserted.withLock { $0.append(text) }
         return result
     }
+
+    func frontApp() async -> Int32? {
+        askedForApp.yield()
+        return 7
+    }
+
+    func waitUntilLive() async {
+        for await _ in wentLive { return }
+    }
+
+    func insertPhrase(_ text: String, into app: Int32?) async -> PhraseResult {
+        await beforeInserting()
+        let answer = phraseResults.withLock { $0.isEmpty ? .inserted : $0.removeFirst() }
+        if answer == .inserted, app == 7 { inserted.withLock { $0.append(text) } }
+        return answer
+    }
 }
 
 /// An engine whose every answer is decided by the test.
@@ -123,8 +142,10 @@ final class FakeEngine: SpeechEngine {
         let sampleCount: Int
         fileprivate let answer: AsyncStream<Result<Transcript, EngineError>>.Continuation
 
-        func reply(_ text: String, hitLimit: Bool = false) {
-            answer.yield(.success(Transcript(text: text, hitLimit: hitLimit)))
+        func reply(_ text: String, hitLimit: Bool = false, noSpeech: Double = 0) {
+            answer.yield(
+                .success(
+                    Transcript(text: text, noSpeechProbability: noSpeech, hitLimit: hitLimit)))
         }
         func fail(_ error: EngineError) { answer.yield(.failure(error)) }
     }

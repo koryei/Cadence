@@ -40,12 +40,35 @@ public final class CursorInserter: TextInserter, @unchecked Sendable {
     }
 
     public func insert(_ text: String) async -> InsertionResult {
-        switch await Target.find(for: text) {
+        await insert(text, onlyInto: nil, attempt: InsertionAttempt(), learns: true)
+    }
+
+    public func frontApp() async -> Int32? {
+        await MainActor.run { NSWorkspace.shared.frontmostApplication?.processIdentifier }
+    }
+
+    public func insertPhrase(_ text: String, into app: Int32?) async -> PhraseResult {
+        let attempt = InsertionAttempt()
+        // Learning compares a text with what became of it. That says nothing while
+        // the next phrase is already being typed behind it.
+        corrections?.stop()
+        switch await insert(text, onlyInto: app, attempt: attempt, learns: false) {
+        case .inserted: return .inserted
+        case .notInserted(let reason):
+            return attempt.mayHaveSent ? .uncertain(reason) : .notSent(reason)
+        }
+    }
+
+    private func insert(
+        _ text: String, onlyInto wanted: pid_t?, attempt: InsertionAttempt, learns: Bool
+    ) async -> InsertionResult {
+        switch await Target.find(for: text, onlyInto: wanted) {
         case .ownWindow(let result): return result
         case .none: return .notInserted(.noTextField)
+        case .otherApp: return .notInserted(.otherAppInFront)
         case .app(let app, let pasteKey):
             guard AXIsProcessTrusted() else { return .notInserted(.permissionMissing) }
-            return await insert(text, into: app, pasteKey: pasteKey)
+            return await insert(text, into: app, pasteKey: pasteKey, attempt: attempt, learns: learns)
         }
     }
 
@@ -62,13 +85,14 @@ public final class CursorInserter: TextInserter, @unchecked Sendable {
     // MARK: - Steps
 
     private func insert(
-        _ text: String, into app: pid_t, pasteKey: CGKeyCode
+        _ text: String, into app: pid_t, pasteKey: CGKeyCode, attempt: InsertionAttempt,
+        learns: Bool
     ) async -> InsertionResult {
-        let attempt = InsertionAttempt()
-        return await withCheckedContinuation { continuation in
+        await withCheckedContinuation { continuation in
             let answer = SingleAnswer(continuation)
             queue.async { [self] in
-                answer.give(perform(text, app: app, pasteKey: pasteKey, attempt: attempt))
+                answer.give(
+                    perform(text, app: app, pasteKey: pasteKey, attempt: attempt, learns: learns))
             }
             DispatchQueue.global().asyncAfter(deadline: .now() + Self.timeLimit) {
                 if attempt.giveUp() { answer.give(.notInserted(.rejectedByApp)) }
@@ -77,7 +101,7 @@ public final class CursorInserter: TextInserter, @unchecked Sendable {
     }
 
     private func perform(
-        _ text: String, app: pid_t, pasteKey: CGKeyCode, attempt: InsertionAttempt
+        _ text: String, app: pid_t, pasteKey: CGKeyCode, attempt: InsertionAttempt, learns: Bool
     ) -> InsertionResult {
         let started = ContinuousClock.now
         var element: FocusedElement?
@@ -107,7 +131,7 @@ public final class CursorInserter: TextInserter, @unchecked Sendable {
                 in: element, from: field.content, upTo: .milliseconds(reply == .none ? 500 : 120))
             switch InsertionRules.afterSetting(reply, contentChanged: changed) {
             case .inserted:
-                watch(text, in: element, at: field)
+                if learns { watch(text, in: element, at: field) }
                 return .inserted
             case .stop(let reason): return .notInserted(reason)
             case .paste:
@@ -117,7 +141,9 @@ public final class CursorInserter: TextInserter, @unchecked Sendable {
         case .paste:
             break
         }
-        return paste(text, key: pasteKey, element: element, field: field, attempt: attempt)
+        let result = paste(text, key: pasteKey, element: element, field: field, attempt: attempt)
+        if learns, result == .inserted { watch(text, in: element, at: field) }
+        return result
     }
 
     private func paste(
@@ -141,7 +167,6 @@ public final class CursorInserter: TextInserter, @unchecked Sendable {
         {
             return .notInserted(.rejectedByApp)
         }
-        watch(text, in: element, at: field)
         return .inserted
     }
 
@@ -171,13 +196,16 @@ private enum Target: Sendable {
     case ownWindow(InsertionResult)
     case app(pid_t, pasteKey: CGKeyCode)
     case none
+    /// Not the app that was asked for.
+    case otherApp
 
     /// Text for one of Cadence's own windows, such as the practice field in
     /// setup, is inserted right here. An app cannot safely send Accessibility
     /// messages to itself from a background queue.
     @MainActor
-    static func find(for text: String) -> Target {
+    static func find(for text: String, onlyInto wanted: pid_t?) -> Target {
         guard let app = NSWorkspace.shared.frontmostApplication else { return .none }
+        if let wanted, app.processIdentifier != wanted { return .otherApp }
         guard app.processIdentifier == getpid() else {
             return .app(app.processIdentifier, pasteKey: PasteShortcut.currentKey())
         }

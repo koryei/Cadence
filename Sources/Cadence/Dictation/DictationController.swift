@@ -53,6 +53,7 @@ final class DictationController {
         case .finish: session.release()
         case .handsFree:
             isHandsFree = true
+            session.goLive()
             pill.update { $0.isHandsFree = true }
         case .cancel(let reason): cancel(reason)
         case nil: break

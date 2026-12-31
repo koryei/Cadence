@@ -22,6 +22,9 @@ final class InsertionAttempt: Sendable {
         }
     }
 
+    /// False only if the text certainly never left, so that it may be sent again.
+    var mayHaveSent: Bool { state.withLock { $0.isCommitted } }
+
     /// Call when the app certainly ignored the text, before trying another way.
     /// If it returns false, time ran out in the meantime: report that at once,
     /// because nobody else will.
