@@ -321,7 +321,9 @@ public actor DictationSession {
     }
 
     private func finish(_ dictation: Dictation) async -> DictationState {
-        if dictation.silence.isOnlySilence(since: 0) {
+        let isOnlySilence = dictation.silence.isOnlySilence(since: 0)
+        let isShort = dictation.file.sampleCount < Self.shortestDictation
+        if isOnlySilence, isShort || dictation.silence.isInaudible {
             try? FileManager.default.removeItem(at: dictation.file.url)
             return .failed(dictation.problem == nil ? .noSpeech : .microphoneUnavailable)
         }
@@ -332,7 +334,16 @@ public actor DictationSession {
         }
         dictation.timings.finishRecording = secondsSince(dictation.released)
 
-        if dictation.ending == nil, dictation.file.sampleCount < Self.shortestDictation {
+        if isOnlySilence {
+            // Probably an empty room, but it may be a very quiet voice. The engine
+            // tends to invent words for a room, so nothing is inserted. The person
+            // can still have the recording transcribed from History.
+            let kept = await keepRecording(dictation, .noWords)
+            let isMicrophoneBroken = dictation.problem != nil
+            return isMicrophoneBroken && kept == .savedToHistoryOnly(.noWords)
+                ? .failed(.microphoneUnavailable) : kept
+        }
+        if dictation.ending == nil, isShort {
             return await keepRecording(dictation, .tooShort)
         }
         let transcribing = use.clock.now
