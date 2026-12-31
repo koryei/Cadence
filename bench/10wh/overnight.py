@@ -3,7 +3,7 @@
 
   caffeinate -s python3 bench/10wh/overnight.py BLOCK ENGINES OUTPUT --until "2026-12-31 09:00"
 
-Waits until the Mac has been left alone for five minutes on mains power, then does one step at a
+Waits until the Mac has been left alone for fifteen minutes on mains power, then does one step at a
 time. If somebody comes back, the step is stopped at once, so that the Mac is theirs again, and
 repeated later. Builds and downloads do not wait for that: they run at any time on mains power, on
 two cores and at the lowest priority, which the owner allowed on 2026-12-30. Finished steps are remembered in OUTPUT/done, so the same command carries on.
@@ -28,7 +28,7 @@ COMMITS = {"main": "5990b94", "memory": "dbe2632b7d9c66a318d670e1c1dc2aab28ea257
            "queue": "eaa97e997fffdec3125e879f30bf8c26612399e9", "trim": "adbe4ffef87e8bce0b950ae5c169749b87565ab5",
            "stack": "HEAD"}
 BASE, SMALL = "models/ggml-base.en.bin", "models/ggml-small.en.bin"
-IDLE_BEFORE_START = 300  # seconds
+IDLE_BEFORE_START = 900  # seconds; the owner may pause for a few minutes while trying the app
 BACK = 15  # less idle time than this during a step means that somebody is here
 # Steps that may run while the owner works. Everything else keeps the GPU busy or measures time.
 LIGHT = ("build", "clips", "tool", "models")
