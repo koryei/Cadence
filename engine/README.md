@@ -120,6 +120,22 @@ real pause. Otherwise the two parts stay together. Every word is then decoded in
 piece; a recording without any pause is slower, because it is decoded from start to end.
 The `transcribe` command is unchanged.
 
+**`patches/0010-q8-weights.patch`** lets the engine read models with 8-bit weights, in the
+Q8_0 format of whisper.cpp (`ggml-small.en-q8_0.bin`, 264 MB instead of 488 MB). **Nothing in
+Cadence uses such a model yet.** With a 16-bit model the engine does the same work as before.
+
+The GPU reads the 8-bit blocks as they are in the file and turns each weight into a 32-bit
+number just before it is used, so all arithmetic stays 32-bit. The sound part of the engine gets
+one new way to load weights. The text part gets two small new kernels, for the matrices and for
+the word table. Good to know:
+
+- The hoped-for gain is in decoding: each token reads all the decoder's weights, 278 MB with
+  `small.en`, and 148 MB in 8 bits. The encoder is limited by arithmetic, so expect little there.
+- From 60 seconds on, several parts are decoded at once. 8-bit weights handle these one after
+  the other, so long recordings gain less or may be slower.
+- 5-bit models are still refused. They were not accurate enough.
+- `prepare` works with 8-bit models too.
+
 ## Build it
 
 You need git, a Mac with Apple silicon, Apple's Xcode or its command line tools, and

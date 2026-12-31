@@ -1,5 +1,5 @@
 diff --git a/src/decoder.blood b/src/decoder.blood
-index b62377f..2812b00 100644
+index 5f6ca28..d37d781 100644
 --- a/src/decoder.blood
 +++ b/src/decoder.blood
 @@ -27,7 +27,7 @@ pub struct Pick { pub token: u32, pub logprob: f32, pub no_speech: f32 }
@@ -73,7 +73,7 @@ index b62377f..2812b00 100644
 +        state: g.buffer(8)?.label("decoder state"),
 +        picks: g.buffer(SAMPLE_LEN.to_u64() * 16)?.label("decoder picks"),
          queued: [],
-         mm: DecMatmulPipes.open(g, l)?,
+         mm: DecMatmulPipes.open_for(g, l, m.q8)?,
          attn: DecAttnPipes.open(g, l)?,
 @@ -122,9 +122,9 @@ pub fn Decoder.fit(mut dc: Decoder, g: Gpu, en: Encoder) needs { GpuSys } fails
      dc.vc = en.vc
@@ -178,7 +178,7 @@ index b62377f..2812b00 100644
      let out: Vec<Decoded> = []
      for i in 0u64..n {
 diff --git a/src/encoder.blood b/src/encoder.blood
-index 00343e2..a3f1ea2 100644
+index 35f57fc..8fa576b 100644
 --- a/src/encoder.blood
 +++ b/src/encoder.blood
 @@ -68,16 +68,16 @@ pub fn Encoder.open(g: Gpu, m: Model, l: Lanes, n_slots: u32) -> Encoder needs {
@@ -208,7 +208,7 @@ index 00343e2..a3f1ea2 100644
          slots: slots,
 -        zero: g.buffer(16)?,
 +        zero: g.buffer(16)?.label("encoder zero"),
-         mm: EncMatmulPipes.open(g, l)?,
+         mm: EncMatmulPipes.open_for(g, l, m.q8)?,
          att: EncAttnPipes.open(g, l)?,
          ops: OpsPipes.open(g, l)?,
 @@ -107,9 +107,9 @@ pub fn Encoder.open(g: Gpu, m: Model, l: Lanes, n_slots: u32) -> Encoder needs {
@@ -272,10 +272,10 @@ index 00343e2..a3f1ea2 100644
 +    span
  }
 diff --git a/src/kernel_api.blood b/src/kernel_api.blood
-index b5cbcda..7b5573f 100644
+index f286220..c7a46e0 100644
 --- a/src/kernel_api.blood
 +++ b/src/kernel_api.blood
-@@ -32,12 +32,14 @@ priv fn lane_rc(v: [u32], lane: u32, which: u32) -> u32 { v[(2 * lane + which).t
+@@ -33,12 +33,14 @@ priv fn lane_rc(v: [u32], lane: u32, which: u32) -> u32 { v[(2 * lane + which).t
  /// not hold two neighboring columns of one row, or the four lanes of a row are not an XOR group.
  pub fn Lanes.probe(g: Gpu) -> Lanes needs { GpuSys } fails { GpuError } {
      let p = g.pipeline("lane_map", [0u32, 0u32, 0u32, 0u32])?
@@ -292,7 +292,7 @@ index b5cbcda..7b5573f 100644
      e.pipe(p)?
      e.buf(0, out, 0)?
      e.buf(1, ramp, 0)?
-@@ -48,7 +50,9 @@ pub fn Lanes.probe(g: Gpu) -> Lanes needs { GpuSys } fails { GpuError } {
+@@ -49,7 +51,9 @@ pub fn Lanes.probe(g: Gpu) -> Lanes needs { GpuSys } fails { GpuError } {
      out.read(0, mut raw)?
      let v: Vec<u32> = []
      for i in 0u64..64u64 { v.push(std.f32.from_bits(std.bytes.load_u32_le(raw, i * 4)).to_u32()) }
@@ -621,10 +621,10 @@ index 1e00304..ecd74a2 100644
 -void wb_release(uint64_t h) { if (h) { id o = (__bridge_transfer id)(void *)(uintptr_t)h; (void)o; } }
 +void wb_release(uint64_t h) { wb_probe_buffer_freed(h); if (h) { id o = (__bridge_transfer id)(void *)(uintptr_t)h; (void)o; } }
 diff --git a/src/model.blood b/src/model.blood
-index 8c4711e..ed3db57 100644
+index 4b72000..9948a06 100644
 --- a/src/model.blood
 +++ b/src/model.blood
-@@ -294,7 +294,8 @@ pub fn Model.open(g: Gpu, path: str) -> Model needs { GpuSys } fails { GpuError
+@@ -303,7 +303,8 @@ pub fn Model.open(g: Gpu, path: str) -> Model needs { GpuSys } fails { GpuError
  pub fn Model.open_with(g: Gpu, path: str, prepared: str) -> Model needs { GpuSys } fails { GpuError } {
      let stamp = FileStamp.of(path)?
      let file_len: u64 = 0
@@ -634,7 +634,7 @@ index 8c4711e..ed3db57 100644
      let head: Vec<u8> = Vec.filled(if file_len < HEAD_MAX { file_len } else { HEAD_MAX }, 0u8)
      file.read(0, mut head)?
      need(head, file_len, 0, 48, "the header")?
-@@ -311,6 +312,8 @@ pub fn Model.open_with(g: Gpu, path: str, prepared: str) -> Model needs { GpuSys
+@@ -320,6 +321,8 @@ pub fn Model.open_with(g: Gpu, path: str, prepared: str) -> Model needs { GpuSys
      let pos: u64 = FILTERS_AT + filters_len
      let vocab = read_vocab(head, file_len, mut pos, cfg.n_vocab)?
  
@@ -643,7 +643,7 @@ index 8c4711e..ed3db57 100644
      // Walk every tensor header; nothing is copied until the whole file checks out.
      let tensors: Vec<Tensor> = []
      let seen: Map<str, u64> = Map.new()
-@@ -337,6 +340,8 @@ pub fn Model.open_with(g: Gpu, path: str, prepared: str) -> Model needs { GpuSys
+@@ -348,6 +351,8 @@ pub fn Model.open_with(g: Gpu, path: str, prepared: str) -> Model needs { GpuSys
          if t.ty != ty { fail GpuError { message: "tensor ${t.name} has type ${t.ty}, expected type $ty" } }
      }
  
@@ -652,7 +652,7 @@ index 8c4711e..ed3db57 100644
      // Layout: each tensor at the next multiple of 256, then the filters and the DFT matrix.
      let index: Vec<Entry> = []
      let cursor: u64 = 0
-@@ -360,10 +365,11 @@ pub fn Model.open_with(g: Gpu, path: str, prepared: str) -> Model needs { GpuSys
+@@ -372,10 +377,11 @@ pub fn Model.open_with(g: Gpu, path: str, prepared: str) -> Model needs { GpuSys
      let mark = seal(index, stamp, total)
      let ready: Option<Buf> = if prepared == "" { .None } else { map_prepared(g, prepared, mark, total) }
      let weights = match ready {
@@ -666,7 +666,7 @@ index 8c4711e..ed3db57 100644
              for i in 0u64..tensors.len() {
                  let t = tensors[i]
                  let e = index[i]
-@@ -375,13 +381,16 @@ pub fn Model.open_with(g: Gpu, path: str, prepared: str) -> Model needs { GpuSys
+@@ -387,13 +393,16 @@ pub fn Model.open_with(g: Gpu, path: str, prepared: str) -> Model needs { GpuSys
                  }
              }
              file.copy_to(FILTERS_AT, copy, filters, filters_len)?

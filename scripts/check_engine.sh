@@ -4,7 +4,7 @@
 #
 #   scripts/check_engine.sh DOWNLOADS
 #
-# DOWNLOADS is a folder for the compiler, a speech model and a recording, about 210 MB.
+# DOWNLOADS is a folder for the compiler, a speech model and a recording, about 255 MB.
 # Keep it outside this repository. Running again reuses what is there. Nothing is installed.
 #
 # Needs a Mac with Apple silicon and Apple's command line tools. It says nothing about
@@ -31,6 +31,9 @@ fetch https://github.com/anomalyco/blood/releases/download/v0.0.22/blood-0.0.22-
 # The smallest model the engine accepts. Cadence itself uses base.en, which is twice the size.
 fetch https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-tiny.en.bin \
     "$downloads/ggml-tiny.en.bin" 921e4cf8686fdd993dcd081a5da5b6c365bfde1162e72b08d75ac75289920b1f
+# The same model with 8-bit weights.
+fetch https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-tiny.en-q8_0.bin \
+    "$downloads/ggml-tiny.en-q8_0.bin" 5bc2b3860aa151a4c6e7bb095e1fcce7cf12c7b020ca08dcec0c6d018bb7dd94
 # Eleven seconds of President Kennedy's inaugural address, which is in the public domain.
 fetch https://raw.githubusercontent.com/ggml-org/whisper.cpp/96ec4d9823e9d0211944172da35f9f29134af990/samples/jfk.wav \
     "$downloads/jfk.wav" 59dfb9a4acb36fe2a2affc14bacbee2920ff435cb13cc314a08c13f66ba7860e
@@ -63,3 +66,8 @@ with wave.open(sys.argv[1]) as speech, wave.open(sys.argv[2], "wb") as opening:
     opening.writeframes(speech.readframes(3 * speech.getframerate()))
 PY
 python3 engine/test_session.py "$engine" "$downloads/ggml-tiny.en.bin" "$downloads/jfk.wav" "$work/opening.wav"
+
+# 8-bit weights must give what the same weights give after they are expanded to 16 bits.
+c++ -std=c++17 -O2 -o "$work/unquantize" bench/scripts/unquantize.cpp
+"$work/unquantize" "$downloads/ggml-tiny.en-q8_0.bin" "$work/expanded.bin"
+python3 engine/test_quantized.py "$engine" "$downloads/ggml-tiny.en-q8_0.bin" "$work/expanded.bin" "$downloads/jfk.wav"
