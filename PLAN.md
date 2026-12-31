@@ -461,6 +461,21 @@ failures.
   second-opinion review, with at most two fix attempts per branch. Anything else,
   including #63, waits for the owner.
 
+### Next after the overnight benchmarks (owner, 2026-12-30, after trying Live Stream Mode)
+
+The owner tried Live Stream Mode on the M5 and found it works well. Queued, not started:
+
+1. **Hear whispers, ignore the background.** Try Apple's voice processing
+   (`setVoiceProcessingEnabled`) and judge speech by the engine's speech probability as
+   well as loudness. Goal: distant voices, TV and room hum are not typed, and quiet
+   close-microphone whispering is. Measure whispered words lost before and after: a
+   filter that drops them breaks principle 1. Apps cannot switch on macOS Voice
+   Isolation themselves; the user picks the microphone mode.
+2. **Show phrases sooner in Live Stream Mode** without more full stops in mid-sentence.
+   A shorter pause alone will not do it: on 51 clips, 0.5 s left a wrong full stop at 21
+   of 40 cuts, against 5 of 16 at 0.7 s (`bench/results/live-stream-2026-12-30.md`, on
+   PR #63). It needs a better sign that a phrase has ended.
+
 ### North star for 2.0 (owner, 2026-12-30)
 
 First on all three axes on Apple silicon. These are targets, none is met yet.
