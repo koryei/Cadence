@@ -18,6 +18,8 @@ struct ContextTests {
             #expect(Spelling.kind(of: word) == .everyday, "\(word)")
         }
         #expect(Spelling.kind(of: "Paris") == .name)
-        #expect(Spelling.kind(of: "koriey") == .unknown)
+        for word in ["koriey", "Koryei", "coriene", "corié"] {
+            #expect(Spelling.kind(of: word) == .unknown, "\(word)")
+        }
     }
 }

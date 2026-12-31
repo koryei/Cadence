@@ -265,7 +265,7 @@ sets their order. Whenever a rule is unsure, the words stay as they were said.
 - **Screen:** a name on the screen only confirms a name in the built-in list. It does not
   add new ones, so a colleague's name is not fixed this way yet.
 - **Corrections:** learned only if the new word is not an everyday word and resembles
-  what was heard. If the word that was heard is a real name, such as "Paris", it takes
+  what was heard, in spelling or, for names no dictionary knows, in sound. If the word that was heard is a real name, such as "Paris", it takes
   two corrections.
 - **Line breaks:** the engine starts a line for every segment, which says nothing about
   what the person meant. Only a spoken "new line" or "new paragraph" makes a break.
