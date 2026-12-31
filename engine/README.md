@@ -34,10 +34,83 @@ Details the plan does not cover:
 - **If Cadence stops listening** to the engine's output, the engine exits when it next
   tries to answer. While it is waiting for a request, it exits when its input closes.
 
-The existing commands give the same output as before, apart from the help text, which
-now lists `session`. The engine still has no ability to use the network.
+**`patches/0002-release-model-file.patch`** closes the model file once the weights have been
+copied. Before, it stayed open, and a second set of weights stayed in memory with it. macOS
+does not charge those pages to the engine and may drop them, so the footprint does not change.
 
-**`patches/0002-cut-only-in-pauses.patch`** changes where `session` cuts a long recording.
+**`patches/0003-fit-caches.patch`** makes the caches for long recordings shrink again. They used
+to keep the size of the longest recording of the session.
+
+**`patches/0004-share-work-memory.patch`** lets the encoder's intermediate results share one
+buffer of 17.6 MB with `base.en`. They used to have 14 buffers of 87.9 MB together, although
+most are never needed at the same time. A table in `encoder.blood` shows what is where. The GPU
+does the same jobs, with 4 more points per window where it finishes earlier jobs first.
+
+**`patches/0005-share-mel-memory.patch`** lets the step before the encoder use that same buffer.
+It used to make two new ones for every request, 9.4 MB together from 30 seconds of sound on.
+
+**`patches/0006-prepared-weights.patch`** can keep the weights out of the engine's own memory.
+`whisper_blood prepare MODEL PREPARED` saves them once, laid out as the GPU needs them, and
+`whisper_blood session MODEL PREPARED` lets the GPU read that file in place. **The app does not
+use this yet.** Good to know:
+
+- The file needs as much disk space as the model, 148 MB with `base.en`.
+- It gets its name only once it is complete and equal to what was in memory, so a crash or a
+  full disk leaves nothing half-finished. Running `prepare` again repairs a damaged file.
+- If the file is missing, incomplete, or made from another model file or by another version,
+  the engine copies the weights as before. The ready message says which: `"weights":"mapped"`
+  or `"weights":"copied"`.
+- The weights still take 141 MB while the GPU uses them. But macOS may drop those pages when
+  memory is short and read them again later, and the next engine can reuse them.
+
+The existing commands give the same output as before, apart from the help text, which
+now lists `session` and `prepare`. The engine still has no ability to use the network.
+
+**`patches/0007-queue-next-step.patch`** stops the CPU from waiting between the decoder
+steps of a window.
+
+The decoder writes one token at a time, about 2 ms each. Until now every token was a
+round trip: the CPU wrote the step's inputs and handed over the work, the GPU ran it, and
+the CPU waited for the answer. The diagnostics build measures that waiting from handing
+over to the CPU waking again, and on the M5 it is about a sixth of the step.
+
+Now the GPU prepares the next step itself. A small new kernel, `advance` in `ops.metal`,
+takes the token the GPU just chose, works out what may follow it, and writes the next
+step's inputs. The step is already queued when the CPU comes to read the token, so the
+GPU runs steps back to back. The rules `advance` keeps are those of `next_ranges` in
+`token_rules.blood`; change both together, and the test below notices when they drift.
+
+With one step queued ahead, a step costs the GPU's work rather than the GPU's work plus a
+wait, so a window takes about a sixth less time to decode. It is not free: the CPU must
+still prepare each step faster than the GPU runs it, which the queue hides but does not
+remove.
+
+Details worth knowing:
+
+- **The text cannot change.** The kernels, their order and the numbers they compute are
+  the same. The only difference is who writes the next step's inputs: the CPU before, the
+  GPU now. `engine/test_decoder_kernels.py` checks that the two agree, bit for bit.
+- **A window ends with one step too many.** The next step is queued before the current
+  one is read, so at the end token a step has already been handed over. It costs about
+  2 ms of GPU time after the answer is written, and is part of no timing the engine
+  reports.
+- **A window with several sections is unchanged.** The queue is used when a window has
+  one row, which is every window of a recording under 60 seconds. Sections still take the
+  old path, one step for all of them at once.
+- **`decode_ms`** still ends when the answer is known, so the extra step above is not in
+  it.
+
+**`patches/0008-warm-request.patch`** adds the request `warm COUNT` to a session. It gives the
+GPU about 0.6 ms of work for each count, 1 to 100, and has no answer. After three seconds
+without work the GPU clocks down, and in our first measurements on the M5 a request then
+took 20 to 40 ms longer. Small jobs while the key is held may avoid that. **The app does not send this
+yet**, because whether it helps has not been measured. This does, in about a minute:
+
+```sh
+python3 engine/diagnostics/warm.py build/engine/whisper_blood MODEL.bin CLIP.wav
+```
+
+**`patches/0009-cut-only-in-pauses.patch`** changes where `session` cuts a long recording.
 
 From one minute on, the engine splits a recording into up to eight parts and decodes them
 side by side. It cuts at the quietest 200 ms near each even split, even when somebody is
@@ -76,6 +149,22 @@ recordings of speech (WAV, 16-bit, mono, 16 kHz):
 ```sh
 python3 engine/test_session.py build/engine/whisper_blood MODEL.bin FIRST.wav SECOND.wav
 ```
+
+A second test needs no Mac, no model and no GPU. It takes the decoder's kernels out of
+the patched source, compiles them as C++, and runs every GPU thread of them on the CPU.
+Then it decodes made-up windows twice and compares them: the tokens, their
+probabilities, `no_speech`, and the inputs of every step.
+
+```sh
+engine/build.sh --check --blood /path/to/blood
+python3 engine/test_decoder_kernels.py
+```
+
+This catches a mistake in the rules for what may follow a token, which is the part of
+`patches/0007-queue-next-step.patch` that could change text. Six wrong versions of those
+rules were tried against it. Five made it stop and name the window and step. The sixth
+cannot be reached, because the engine stops at the end token. It says nothing about
+speed, or about how Metal compiles and schedules a kernel.
 
 ## Check it without your own Mac
 

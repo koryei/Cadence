@@ -1,0 +1,55 @@
+diff --git a/src/decoder.blood b/src/decoder.blood
+index d014c361f10c850ab8c8e2f60328ed44284e3e3e..6dd94a9dcfcf29827c7b644b8e85509c667c9c40 100644
+--- a/src/decoder.blood
++++ b/src/decoder.blood
+@@ -99,12 +99,12 @@ pub fn Decoder.open(g: Gpu, m: Model, l: Lanes, en: Encoder) -> Decoder needs {
+     }
+ }
+ 
+-/// Follows `Encoder.grow`: takes the cross caches of `en`, and makes room for as many slots.
+-pub fn Decoder.grow(mut dc: Decoder, g: Gpu, en: Encoder) needs { GpuSys } fails { GpuError } {
++/// Follows `Encoder.fit`: takes the cross caches of `en`, and makes room for as many slots.
++pub fn Decoder.fit(mut dc: Decoder, g: Gpu, en: Encoder) needs { GpuSys } fails { GpuError } {
+     // First, so that a failure below cannot leave `dc` with the caches that `en` has freed.
+     dc.kc = en.kc
+     dc.vc = en.vc
+-    if en.n_slots <= dc.n_slots { return }
++    if en.n_slots == dc.n_slots { return }
+     let bytes = en.n_slots.to_u64() * dc.self_stride.to_u64() * 2
+     let ks = g.buffer(bytes)?
+     errdefer ks.free()
+diff --git a/src/encoder.blood b/src/encoder.blood
+index 8eddd2ff18defd3f8b541bd412bb0a4c2039bf8a..64989fadde46f088d769a48e90b13c1ef97755fe 100644
+--- a/src/encoder.blood
++++ b/src/encoder.blood
+@@ -78,10 +78,11 @@ pub fn Encoder.open(g: Gpu, m: Model, l: Lanes, n_slots: u32) -> Encoder needs {
+     }
+ }
+ 
+-/// Makes room for `n_slots` slots and never shrinks. The caches start empty again, and a decoder
+-/// that shares them must follow with `Decoder.grow`.
+-pub fn Encoder.grow(mut en: Encoder, g: Gpu, n_slots: u32) needs { GpuSys } fails { GpuError } {
+-    if n_slots <= en.n_slots { return }
++/// Makes room for exactly `n_slots` slots, so that a short recording does not keep the memory of a
++/// long one. If the number changes, the caches start empty again. A decoder that shares them must
++/// follow with `Decoder.fit`.
++pub fn Encoder.fit(mut en: Encoder, g: Gpu, n_slots: u32) needs { GpuSys } fails { GpuError } {
++    if n_slots == en.n_slots { return }
+     let bytes = n_slots.to_u64() * en.slot_stride.to_u64() * 2
+     let kc = g.buffer(bytes)?
+     errdefer kc.free()
+diff --git a/src/session.blood b/src/session.blood
+index 99bd578e5599503e906e8109f1fb93536818daa6..916181e288f01ea393974ce41e09e7a9b8784c75 100644
+--- a/src/session.blood
++++ b/src/session.blood
+@@ -92,8 +92,8 @@ priv fn Session.run(mut s: Session, req: Request) -> str needs { GpuSys } fails
+     defer mel.buf.free()
+     let t2 = std.perf.now_ns()
+     let cuts = plan_cuts(mel.energy, SESSION_LANES)
+-    s.en.grow(s.g, (cuts.len() - 1).to_u32())?
+-    s.dc.grow(s.g, s.en)?
++    s.en.fit(s.g, (cuts.len() - 1).to_u32())?
++    s.dc.fit(s.g, s.en)?
+     let tr = run_lanes(s.g, s.m, mel, s.en, s.dc, cuts)?
+     let t3 = std.perf.now_ns()
+     let rt = RunTimes { load_ns: t1 - t0, mel_ns: t2 - t1, encode_ns: tr.times.encode_ns, decode_ns: tr.times.decode_ns, total_ns: t3 - t0 }
