@@ -7,11 +7,14 @@ public struct DictionaryEntry: Codable, Sendable, Equatable {
     /// exception is an acronym that is also an everyday word: an entry for "US"
     /// must not turn "tell us" into "tell US" unless "us" is listed here.
     public let heardAs: [String]
+    /// Cadence learned this from a correction; the person did not type it in.
+    public let isLearned: Bool
 
     /// Spaces around each form are dropped.
-    public init(written: String, heardAs: [String] = []) throws {
+    public init(written: String, heardAs: [String] = [], isLearned: Bool = false) throws {
         self.written = written.trimmed
         self.heardAs = heardAs.map(\.trimmed)
+        self.isLearned = isLearned
 
         guard !self.written.isEmpty else { throw VocabularyError.emptySpelling }
         guard self.heardAs.allSatisfy({ Phrase($0) != nil }) else {
@@ -30,7 +33,8 @@ public struct DictionaryEntry: Codable, Sendable, Equatable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         try self.init(
             written: container.decode(String.self, forKey: .written),
-            heardAs: container.decodeIfPresent([String].self, forKey: .heardAs) ?? [])
+            heardAs: container.decodeIfPresent([String].self, forKey: .heardAs) ?? [],
+            isLearned: container.decodeIfPresent(Bool.self, forKey: .isLearned) ?? false)
     }
 }
 
@@ -83,7 +87,7 @@ public struct PersonalDictionary: Codable, Sendable, Equatable {
 
     /// Replaces whole words and phrases in one pass, so that a replacement is
     /// never itself replaced.
-    func apply(to text: String) -> String {
+    public func apply(to text: String) -> String {
         guard !spellings.isEmpty else { return text }
         let tokens = Token.split(text)
         var result = ""

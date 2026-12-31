@@ -123,8 +123,10 @@ final class FakeEngine: SpeechEngine {
         let sampleCount: Int
         fileprivate let answer: AsyncStream<Result<Transcript, EngineError>>.Continuation
 
-        func reply(_ text: String, hitLimit: Bool = false) {
-            answer.yield(.success(Transcript(text: text, hitLimit: hitLimit)))
+        func reply(_ text: String, hitLimit: Bool = false, noSpeech: Double = 0) {
+            answer.yield(
+                .success(
+                    Transcript(text: text, noSpeechProbability: noSpeech, hitLimit: hitLimit)))
         }
         func fail(_ error: EngineError) { answer.yield(.failure(error)) }
     }

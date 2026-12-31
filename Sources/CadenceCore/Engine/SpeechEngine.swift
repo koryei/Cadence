@@ -25,6 +25,21 @@ public struct Transcript: Sendable, Equatable {
     }
 
     var isBlank: Bool { text.isBlank }
+
+    /// True when the engine is so sure nobody spoke that its text cannot be
+    /// words it heard.
+    ///
+    /// The engine drops a window of its own accord, but only when it is unsure
+    /// of the words as well: `src/lanes.blood` throws a window away on
+    /// `no_speech > 0.6 && avg_logprob < -1`. Asked to transcribe room noise,
+    /// it can answer "Thank you." with high confidence, and that confidence is
+    /// what its own rule lets through. So the app keeps a second opinion.
+    /// Nothing is inserted, and the recording stays in history either way.
+    var isPhantom: Bool { noSpeechProbability >= Self.phantomLimit }
+
+    /// The engine's own limit on the speech (`0.6`, in `src/lanes.blood`), so
+    /// that the two agree on what doubt means.
+    static let phantomLimit = 0.6
 }
 
 extension String {

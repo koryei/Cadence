@@ -54,6 +54,9 @@ jobs:
       - run: swift build --package-path bench -c release
       - run: swift test --package-path bench
       - run: python3 bench/scripts/test_prepare_perf_clips.py
+      - run: python3 bench/scripts/test_unquantize.py
+      # The Voice Arena scorer needs no model, so it is checked like the rest.
+      - run: python3 bench/voicearena/test_score.py
       - run: python3 bench/scripts/smoke_test.py bench/.build/release
         timeout-minutes: 4
       # These two come to the front and type, so only on a build server.

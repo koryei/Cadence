@@ -46,8 +46,8 @@ struct Screenshots {
 
     @Test func setup() throws {
         var facts = SetupStep.Facts(
-            hasStarted: false, hasMicrophone: false, hasAccessibility: false, hasModel: false,
-            hasFinished: false)
+            hasStarted: false, hasMicrophone: false, hasAccessibility: false,
+            hasAnsweredContacts: false, hasModel: false, hasFinished: false)
         try drawSetup("setup-1-welcome", facts)
         facts.hasStarted = true
         try drawSetup("setup-2-microphone", facts)
@@ -55,6 +55,8 @@ struct Screenshots {
         try drawSetup("setup-3-accessibility", facts)
         try drawSetup("setup-3-accessibility-waiting", facts) { $0.isWaitingForAccessibility = true }
         facts.hasAccessibility = true
+        try drawSetup("setup-3-contacts", facts)
+        facts.hasAnsweredContacts = true
         try drawSetup("setup-4-model", facts)
         try drawSetup("setup-4-model-downloading", facts) { $0.download = .running(0.42) }
         try drawSetup("setup-4-model-failed", facts) {
@@ -71,8 +73,16 @@ struct Screenshots {
         defer { try? FileManager.default.removeItem(at: folder) }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let vocabulary = VocabularyStore(directory: folder)
+        let settings = SettingsStore(directory: folder)
+        try settings.update {
+            $0.isCasualInChat = true
+            $0.styleChoices = [
+                StyleChoice(bundleID: "com.apple.Notes", appName: "Notes", style: .plain),
+                StyleChoice(bundleID: "md.obsidian", appName: "Obsidian", style: .code),
+            ]
+        }
         let actions = GeneralSettings.Actions(
-            setHotkey: { _ in }, setAutomaticUpdates: { _ in }, showFiles: { _ in })
+            setHotkey: { _ in }, setAutomaticUpdates: { _ in }, requestContacts: {}, showFiles: { _ in })
         // Never started, so it does not use the network.
         func updater(_ status: UpdateStatus = .upToDate) -> Updater {
             Updater(workFolder: folder, isAutomatic: true, status: status) {
@@ -82,7 +92,7 @@ struct Screenshots {
         for scheme in Appearance.windows {
             try draw(
                 SettingsView(
-                    general: actions, updater: updater(), vocabulary: vocabulary,
+                    general: actions, updater: updater(), settings: settings, vocabulary: vocabulary,
                     initialHotkey: .rightOption, page: .dictionary), "settings-dictionary-empty",
                 scheme, 520, 420)
         }
@@ -106,14 +116,14 @@ struct Screenshots {
                 // Taller than the real window, so that every setting is in the picture.
                 try draw(
                     SettingsView(
-                        general: actions, updater: updater(status), vocabulary: vocabulary,
+                        general: actions, updater: updater(status), settings: settings, vocabulary: vocabulary,
                         initialHotkey: .rightOption), "settings-general\(name)", scheme, 520, 640)
             }
-            for page in [SettingsView.Page.dictionary, .snippets] {
+            for page in [SettingsView.Page.writing, .dictionary, .snippets] {
                 try draw(
                     SettingsView(
-                        general: actions, updater: updater(), vocabulary: vocabulary,
-                        initialHotkey: .rightOption, page: page), "settings-\(page)", scheme, 520, 420)
+                        general: actions, updater: updater(), settings: settings, vocabulary: vocabulary,
+                        initialHotkey: .rightOption, page: page), "settings-\(page)", scheme, 520, page == .writing ? 640 : 420)
             }
             try draw(HistoryView(model: history), "history", scheme, 560, 520)
         }
@@ -135,7 +145,8 @@ struct Screenshots {
             let model = SetupModel(
                 .init(
                     facts: { facts }, microphone: { .notAsked }, markStarted: {},
-                    requestMicrophone: {}, requestAccessibility: {}, openSettings: { _ in },
+                    requestMicrophone: {}, requestAccessibility: {}, requestContacts: {},
+                    skipContacts: {}, openSettings: { _ in },
                     download: { _ in }, factsChanged: {}, finish: {}))
             prepare(model)
             try draw(SetupView(model: model, key: .rightOption), name, scheme, 520, 440)
@@ -193,6 +204,7 @@ struct Screenshots {
                 id: UUID(), date: Date() - Double(index) * 4_000, duration: sample.2,
                 outcome: sample.0)
             entry.text = sample.1
+            if index == 1 { entry.discardedText = "Remind me to call the plumber. Scratch that." }
             let file = folder.appendingPathComponent(entry.id.uuidString)
             try JSONEncoder().encode(entry).write(to: file.appendingPathExtension("json"))
             if sample.1 == nil {

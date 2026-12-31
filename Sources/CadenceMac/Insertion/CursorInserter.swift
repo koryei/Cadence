@@ -17,20 +17,40 @@ public final class CursorInserter: TextInserter, @unchecked Sendable {
     private static let longestDescription = Duration.seconds(1)
     /// Apps read the clipboard some time after Command-V.
     private static let clipboardLoan = 1.0
+    /// Nearly as long as the loan: a paste reported as failed must not still arrive,
+    /// or trying again would insert the text twice.
+    private static let longestPaste = Duration.milliseconds(900)
 
     private let queue = DispatchQueue(label: "Cadence insertion", qos: .userInteractive)
-    private let pasteboard: any PasteboardAccess = SystemPasteboard()
+    private let pasteboard: any PasteboardAccess
+    private let frontApp: @Sendable () -> pid_t?
     private var swap = PasteboardSwap()
     /// Apps that claimed to insert text but did not, so that only the first
     /// dictation into them pays for finding out.
     private var deafApps: Set<pid_t> = []
 
     private let alwaysPastes: Bool
+    private let corrections: CorrectionWatcher?
 
-    public convenience init() { self.init(alwaysPastes: false) }
+    /// - Parameter corrections: told about inserted text, to learn from edits.
+    public convenience init(corrections: CorrectionWatcher? = nil) {
+        self.init(alwaysPastes: false, corrections: corrections)
+    }
 
-    /// Tests use this to check pasting in an app that would not need it.
-    init(alwaysPastes: Bool) { self.alwaysPastes = alwaysPastes }
+    /// Tests use this to check pasting in an app that would not need it, and to
+    /// stand in for the clipboard and the app in front.
+    init(
+        alwaysPastes: Bool, corrections: CorrectionWatcher? = nil,
+        pasteboard: any PasteboardAccess = SystemPasteboard(),
+        frontApp: @escaping @Sendable () -> pid_t? = {
+            NSWorkspace.shared.frontmostApplication?.processIdentifier
+        }
+    ) {
+        self.alwaysPastes = alwaysPastes
+        self.pasteboard = pasteboard
+        self.frontApp = frontApp
+        self.corrections = corrections
+    }
 
     public func insert(_ text: String) async -> InsertionResult {
         switch await Target.find(for: text) {
@@ -99,7 +119,9 @@ public final class CursorInserter: TextInserter, @unchecked Sendable {
             let changed = waitForChange(
                 in: element, from: field.content, upTo: .milliseconds(reply == .none ? 500 : 120))
             switch InsertionRules.afterSetting(reply, contentChanged: changed) {
-            case .inserted: return .inserted
+            case .inserted:
+                watch(text, in: element, at: field)
+                return .inserted
             case .stop(let reason): return .notInserted(reason)
             case .paste:
                 deafApps.insert(app)
@@ -108,16 +130,17 @@ public final class CursorInserter: TextInserter, @unchecked Sendable {
         case .paste:
             break
         }
-        return paste(text, key: pasteKey, element: element, field: field, attempt: attempt)
+        return paste(text, into: app, key: pasteKey, element: element, field: field, attempt: attempt)
     }
 
     private func paste(
-        _ text: String, key: CGKeyCode, element: FocusedElement?, field: FocusedField?,
+        _ text: String, into app: pid_t, key: CGKeyCode, element: FocusedElement?, field: FocusedField?,
         attempt: InsertionAttempt
     ) -> InsertionResult {
         let original = swap.original(on: pasteboard)
-        // Reading the clipboard can take a while, so look again.
-        guard !IsSecureEventInputEnabled(), attempt.commit() else {
+        // Reading the clipboard can take a while, so look again. Command-V goes to
+        // whichever app is in front by now, and that may be another one.
+        guard frontApp() == app, !IsSecureEventInputEnabled(), attempt.commit() else {
             return .notInserted(.rejectedByApp)
         }
         let loan = swap.place(text, keeping: original, on: pasteboard)
@@ -128,11 +151,19 @@ public final class CursorInserter: TextInserter, @unchecked Sendable {
         guard wasPressed else { return .notInserted(.rejectedByApp) }
 
         if let element, let field, InsertionRules.shouldCheckPaste(into: field),
-            !waitForChange(in: element, from: field.content, upTo: .milliseconds(400))
+            !waitForChange(in: element, from: field.content, upTo: Self.longestPaste)
         {
             return .notInserted(.rejectedByApp)
         }
+        watch(text, in: element, at: field)
         return .inserted
+    }
+
+    /// Only where the app says where the cursor was, so that nothing but the
+    /// inserted text and its immediate surroundings is ever read again.
+    private func watch(_ text: String, in element: FocusedElement?, at field: FocusedField?) {
+        guard let element, let start = field?.content.selection?.lowerBound else { return }
+        corrections?.watch(InsertedText(text: text, element: element, start: start))
     }
 
     private func waitForChange(
