@@ -20,6 +20,7 @@ private final class Rig: Sendable {
         folder: TemporaryFolder? = nil,
         startEngine: (@Sendable () throws -> any SpeechEngine)? = nil,
         beginCleanUp: (@Sendable () -> @Sendable (String) -> String)? = nil,
+        startOver: (@Sendable (String) -> (discarded: String, kept: String)?)? = nil,
         cleanUp: @escaping @Sendable (String) -> String = { $0 }
     ) throws {
         self.folder = try folder ?? TemporaryFolder()
@@ -37,6 +38,7 @@ private final class Rig: Sendable {
             },
             cleanUp: cleanUp)
         parts.beginCleanUp = beginCleanUp
+        parts.startOver = startOver
         session = DictationSession(parts)
     }
 
@@ -116,6 +118,45 @@ struct DictationSessionTests {
             #expect(await rig.result() == .inserted)
         }
         #expect(rig.inserted == ["hello 1", "hello 2"])
+    }
+
+    /// Words cleared by voice might have been cleared by mistake.
+    @Test func clearedWordsAndTheirRecordingStayInHistory() async throws {
+        let rig = try Rig(startOver: { text in
+            text.hasPrefix("one") ? (discarded: "one. Start over.", kept: "two") : nil
+        })
+        await rig.press()
+        rig.microphone.hear(speech(1))
+        rig.session.release()
+        await rig.nextRequest().reply("one. Start over. two")
+        #expect(await rig.result() == .inserted)
+        #expect(rig.inserted == ["two"])
+
+        let entry = try await onlyEntry(rig.history)
+        #expect(entry.discardedText == "one. Start over.")
+        #expect(entry.originalText == "one. Start over. two")
+        #expect(rig.folder.files("wav").count == 1)
+
+        // Transcribing it again from history brings everything back.
+        async let retried = rig.session.retry(entry.id)
+        await rig.nextRequest().reply("one. Start over. two")
+        #expect(try await retried.text == "one. Start over. two")
+        #expect(try await retried.discardedText == nil)
+        #expect(rig.folder.files("wav").isEmpty)
+    }
+
+    @Test func clearingEverythingInsertsNothingAndLosesNothing() async throws {
+        let rig = try Rig(startOver: { (discarded: $0, kept: "") })
+        await rig.press()
+        rig.microphone.hear(speech(1))
+        rig.session.release()
+        await rig.nextRequest().reply("one. Scratch that.")
+        #expect(await rig.result() == .savedToHistoryOnly(.cancelled))
+        #expect(rig.inserted.isEmpty)
+        let entry = try await onlyEntry(rig.history)
+        #expect(entry.outcome == .cancelled)
+        #expect(entry.text == "one. Scratch that.")
+        #expect(rig.folder.files("wav").count == 1)
     }
 
     @Test func draftIsUsedWhenOnlySilenceFollows() async throws {

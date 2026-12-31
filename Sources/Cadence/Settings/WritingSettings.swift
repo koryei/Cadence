@@ -29,6 +29,18 @@ struct WritingSettings: View {
             }
 
             Section {
+                Toggle("Clear text by voice", isOn: $settings.clearsByVoice)
+            } footer: {
+                Text(
+                    """
+                    Say “start over” or “scratch that” as a sentence of its own, and only what \
+                    you say after it is inserted. The rest stays in History.
+                    """
+                )
+                .font(Brand.small).foregroundStyle(Brand.quiet)
+            }
+
+            Section {
                 ForEach($settings.styleChoices) { $choice in
                     HStack {
                         Picker(choice.appName, selection: $choice.style) {
@@ -69,6 +81,7 @@ struct WritingSettings: View {
             try store.update {
                 $0.isCasualInChat = new.isCasualInChat
                 $0.startsCasualLowercase = new.startsCasualLowercase
+                $0.clearsByVoice = new.clearsByVoice
                 $0.styleChoices = new.styleChoices
             }
             problem = nil
