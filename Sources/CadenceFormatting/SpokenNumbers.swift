@@ -307,7 +307,7 @@ enum SpokenNumbers {
 
     // MARK: - Money and percentages
 
-    private static let currencySymbols: [String: String] = [
+    static let currencySymbols: [String: String] = [
         "dollar": "$", "dollars": "$",
         "euro": "€", "euros": "€",
         "yen": "¥",
@@ -367,7 +367,7 @@ enum SpokenNumbers {
     }
 
     /// Writes a value with thousands separators, the way US English does.
-    private static func grouped(_ value: Int) -> String {
+    static func grouped(_ value: Int) -> String {
         guard value >= 1000 else { return String(value) }
         var digits = Array(String(value))
         var groups: [String] = []
