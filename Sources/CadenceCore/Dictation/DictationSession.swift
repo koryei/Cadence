@@ -154,7 +154,7 @@ public actor DictationSession {
         defer { stopEngine(engine) }
         let transcript = try await transcribe(recording, sampleCount: sampleCount, with: engine)
         entry.detail = nil
-        if transcript.isBlank {
+        if transcript.isBlank || transcript.isPhantom {
             // Never replace text from an earlier attempt with nothing.
             if entry.text == nil { entry.outcome = .noWords }
         } else {
@@ -356,7 +356,9 @@ public actor DictationSession {
         // Free the model's memory now instead of after the insertion.
         stopEngine(dictation.engine)
         dictation.timings.transcribe = secondsSince(transcribing)
-        if transcript.isBlank { return await keepRecording(dictation, .noWords) }
+        if transcript.isBlank || transcript.isPhantom {
+            return await keepRecording(dictation, .noWords)
+        }
         return await deliver(transcript, of: dictation)
     }
 
