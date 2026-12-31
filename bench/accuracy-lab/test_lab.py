@@ -105,5 +105,24 @@ class Windows(unittest.TestCase):
         self.assertEqual(ref.Options(margin=5).context(3000), 1500)
 
 
+class LargeV3(unittest.TestCase):
+    """The multilingual layout must follow the same rules, only with its own numbers."""
+
+    def test_the_layout_adds_up(self):
+        v3 = ref.LARGE_V3
+        # 30 seconds in steps of 20 ms, both ends included, are the last pieces of the vocabulary.
+        self.assertEqual(v3.size - v3.ts_begin, ref.N_VOCAB - ref.TS_BEGIN)
+        self.assertEqual(v3.start[0], v3.sot)
+        self.assertTrue(all(v3.eot < piece < v3.ts_begin for piece in v3.start))
+
+    def test_the_same_rules_apply(self):
+        for sampled in ([], [0], [0, 5], [0, 5, 400], [0, 5, 400, 400]):
+            english = [T + s if i != 1 else 5 for i, s in enumerate(sampled)]
+            v3 = [ref.LARGE_V3.ts_begin + s if i != 1 else 5 for i, s in enumerate(sampled)]
+            names = {ref.TS_BEGIN: "begin", ref.EOT: "end", ref.N_VOCAB: "size", 0: 0}
+            others = {ref.LARGE_V3.ts_begin: "begin", ref.LARGE_V3.eot: "end", ref.LARGE_V3.size: "size", 0: 0}
+            self.assertEqual([names.get(x, x - ref.TS_BEGIN) for x in ref.next_ranges(english)],
+                             [others.get(x, x - ref.LARGE_V3.ts_begin) for x in ref.next_ranges(v3, None, ref.LARGE_V3)])
+
 if __name__ == "__main__":
     unittest.main()
