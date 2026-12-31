@@ -43,6 +43,16 @@ struct UpdateRulesTests {
         #expect(manifest.checksum == Self.checksum)
     }
 
+    /// The file installed apps read from the main branch. A slip made by editing it
+    /// would otherwise only show as an error on people's Macs.
+    @Test func theCommittedManifestIsUnderstood() throws {
+        var file = URL(fileURLWithPath: #filePath)
+        // Up from Tests/CadenceMacTests/Rules to the top of the repository.
+        for _ in 1...4 { file.deleteLastPathComponent() }
+        file.appendPathComponent("updates/latest.json")
+        _ = try UpdateManifest(Data(contentsOf: file))
+    }
+
     @Test(arguments: [
         "http://github.com/koryei/Cadence/releases/download/v1.2.3/Cadence-1.2.3.dmg",
         "https://github.com.example.com/koryei/Cadence/releases/download/v1.2.3/Cadence-1.2.3.dmg",
