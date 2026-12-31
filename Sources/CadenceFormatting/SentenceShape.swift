@@ -35,12 +35,15 @@ enum SentenceShape {
     /// the last sentence looks like a complete statement. A lone phrase may be
     /// a search term, a title or a chat reply, where a full stop would be
     /// wrong.
-    private static func addFinalFullStop(to fragments: inout [Fragment]) {
-        guard let last = fragments.last,
-            let previousEnd = fragments.dropLast().lastIndex(where: \.endsSentence)
-        else { return }
+    ///
+    /// - Parameter evenAfterOneSentence: the text is known to be prose.
+    static func addFinalFullStop(
+        to fragments: inout [Fragment], evenAfterOneSentence: Bool = false
+    ) {
+        let previousEnd = fragments.dropLast().lastIndex(where: \.endsSentence)
+        guard let last = fragments.last, previousEnd != nil || evenAfterOneSentence else { return }
 
-        let sentence = fragments[(previousEnd + 1)...]
+        let sentence = fragments[(previousEnd.map { $0 + 1 } ?? 0)...]
         // A list item does not take a full stop at the end of the list.
         if sentence.contains(where: { $0.isBulletMarker || $0.isListNumber }) { return }
         let fewestWords = 4
