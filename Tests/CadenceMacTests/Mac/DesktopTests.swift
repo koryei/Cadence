@@ -1,9 +1,23 @@
 import AppKit
 import CadenceCore
 import Carbon.HIToolbox
+import Synchronization
 import Testing
 
 @testable import CadenceMac
+
+/// Counts what is done to it.
+private final class UntouchedPasteboard: PasteboardAccess {
+    let reads = Mutex(0)
+    let writes = Mutex(0)
+    var changeCount: Int { 0 }
+    func read() -> PasteboardContents {
+        reads.withLock { $0 += 1 }
+        return PasteboardContents()
+    }
+    func write(_ contents: PasteboardContents) { writes.withLock { $0 += 1 } }
+    func writePrivately(_ text: String) { writes.withLock { $0 += 1 } }
+}
 
 /// Uses real apps, the real clipboard and the real microphone of a build server.
 /// Runs only when `CADENCE_DESKTOP_TESTS` is set, because it takes over the
@@ -32,6 +46,22 @@ struct DesktopTests {
         // The cursor starts at the beginning of the document.
         #expect(text(of: app) == "Héllo 👋 world.Before. ")
         #expect(NSPasteboard.general.string(forType: .string) == "the user's own text")
+    }
+
+    /// Someone can switch apps while a slow clipboard is being read.
+    @Test func nothingIsPastedIntoAnotherApp() async throws {
+        let folder = try ScratchFolder()
+        try folder.write("Before. ", to: "note.txt")
+        let app = try open("com.apple.TextEdit", [folder.file("note.txt").path])
+        defer { app.forceTerminate() }
+        let clipboard = UntouchedPasteboard()
+        let inserter = CursorInserter(
+            alwaysPastes: true, pasteboard: clipboard, frontApp: { getpid() })
+        #expect(await insert("private notes", with: inserter) == .notInserted(.rejectedByApp))
+        #expect(clipboard.reads.withLock { $0 } == 1)
+        #expect(clipboard.writes.withLock { $0 } == 0)
+        pause(1)
+        #expect(text(of: app) == "Before. ")
     }
 
     /// Chromium is the reason for checking every insertion.
@@ -79,9 +109,15 @@ struct DesktopTests {
         let app = try open("com.apple.TextEdit", [folder.file("Koryei.txt").path])
         defer { app.forceTerminate() }
 
-        let found = try await screenTerms()
+        // The reader gives up after a quarter of a second, and a TextEdit that has only
+        // just opened can be slower than that on a busy build server. So look again.
+        func namesTheDocument(_ terms: [ScreenTerm]) -> Bool {
+            terms.contains { $0.spelling == "Koryei" && $0.source == .documentPath }
+        }
+        var found = try await screenTerms()
+        for _ in 1...5 where !namesTheDocument(found) { found = try await screenTerms() }
         note("screen terms: \(found.filter { $0.source != .application }.map(\.spelling))")
-        #expect(found.contains { $0.spelling == "Koryei" && $0.source == .documentPath })
+        #expect(namesTheDocument(found))
 
         var learned: [Correction] = []
         let watcher = CorrectionWatcher { learned.append($0) }
@@ -98,6 +134,34 @@ struct DesktopTests {
         for _ in 1...50 where learned.isEmpty { try await Task.sleep(for: .milliseconds(300)) }
         #expect(learned.map(\.heard) == ["Koriey"])
         #expect(learned.map(\.written) == ["Koryei"])
+    }
+
+    /// The whole way: heard wrongly, corrected in another app, right next time.
+    @Test func correctingWAPToWhopFixesTheNextDictation() async throws {
+        let folder = try ScratchFolder()
+        try folder.write("Thanks. ", to: "note.txt")
+        let app = try open("com.apple.TextEdit", [folder.file("note.txt").path])
+        defer { app.forceTerminate() }
+        note("WAP is \(Spelling.kind(of: "WAP")), Whop is \(Spelling.kind(of: "Whop"))")
+
+        let matcher = try NameMatcher()
+        let store = VocabularyStore(directory: folder.url, matcher: matcher)
+        let watcher = CorrectionWatcher(isKnownName: matcher.knows) { try? store.learn($0) }
+        let spoken = "I sell it on WAP now. "
+        #expect(
+            await insert(spoken, with: CursorInserter(corrections: watcher)) == .inserted)
+        pause(1)
+        let field = try #require(focusedElement(of: app))
+        var word = CFRange(location: 13, length: 3)
+        let range = try #require(AXValueCreate(.cfRange, &word))
+        AXUIElementSetAttributeValue(field, "AXSelectedTextRange" as CFString, range)
+        AXUIElementSetAttributeValue(field, "AXSelectedText" as CFString, "Whop" as CFString)
+        #expect(text(of: app) == "I sell it on Whop now. Thanks. ")
+        for _ in 1...25 where store.dictionary.entries.isEmpty {
+            try await Task.sleep(for: .milliseconds(300))
+        }
+        let nextLaunch = VocabularyStore(directory: folder.url, matcher: matcher)
+        #expect(nextLaunch.clean("Open WAP for me.") == "Open Whop for me.")
     }
 
     @Test func microphoneDeliversEverythingAndCanBeUsedAgain() async throws {
@@ -191,7 +255,7 @@ struct DesktopTests {
     private func screenTerms() async throws -> [ScreenTerm] {
         let terms = ScreenReader().begin()
         try await Task.sleep(for: .seconds(1))
-        return terms.finish()
+        return terms.finish().terms
     }
 
     /// The folder holds the page and has to outlive the app.

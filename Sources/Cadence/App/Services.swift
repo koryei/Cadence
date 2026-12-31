@@ -1,5 +1,6 @@
 import AppKit
 import CadenceCore
+import CadenceFormatting
 import CadenceMac
 
 /// Creates every part of Cadence and connects them. This is the only place that
@@ -18,6 +19,7 @@ final class Services {
     private let controller: DictationController
     private let files: FileTranscription
     private let updater: Updater
+    private var loadingNames: Task<Void, Never>?
     private var statusMenu: StatusMenu?
     private var observers: [Any] = []
     private var hadAccessibility = false
@@ -35,7 +37,9 @@ final class Services {
         let clock = SystemClock()
 
         inserter = CursorInserter(
-            corrections: CorrectionWatcher { correction in
+            corrections: CorrectionWatcher(
+                isKnownName: { matcher?.knows($0) ?? false }
+            ) { correction in
                 // Nothing is lost if this fails: the word can be corrected again.
                 try? vocabulary.learn(correction)
             })
@@ -46,12 +50,21 @@ final class Services {
                 try EngineProcess(executable: engine, model: model.url, clock: clock)
             },
             cleanUp: { vocabulary.clean($0) })
+        parts.startOver = { [settings] in
+            settings.current.clearsByVoice ? StartOver.split($0) : nil
+        }
         // Without a matcher nothing would use the names, so the screen stays unread.
         if matcher != nil {
             let screen = ScreenReader()
-            parts.beginCleanUp = {
-                let terms = screen.begin()
-                return { vocabulary.clean($0, using: terms.finish()) }
+            parts.beginCleanUp = { [settings] in
+                let seen = screen.begin()
+                let choices = settings.current
+                return { transcript in
+                    let context = seen.finish()
+                    return vocabulary.clean(
+                        transcript, using: context.terms, style: choices.style(for: context.app),
+                        startsLowercase: choices.startsCasualLowercase)
+                }
             }
         }
         session = DictationSession(parts)
@@ -101,6 +114,8 @@ final class Services {
                 transcribing: { [files] in files.current },
                 cancelTranscription: { [files] in files.cancel() }))
         observers.append(Permissions.onAccessibilityChange { [weak self] in self?.refresh() })
+        observers.append(PeopleNames.onChange { [weak self] in self?.loadNames(after: .seconds(5)) })
+        loadNames()
         refresh()
         if opensSetup, SetupStep.next(for: facts) != nil { setupWindow.show() }
         updater.start()
@@ -132,6 +147,7 @@ final class Services {
             hasStarted: settings.hasStartedSetup,
             hasMicrophone: Permissions.microphone == .granted,
             hasAccessibility: Permissions.hasAccessibility,
+            hasAnsweredContacts: settings.hasSkippedContacts || PeopleNames.access != .notAsked,
             hasModel: model.isInstalled,
             hasFinished: settings.hasFinishedSetup)
     }
@@ -149,6 +165,26 @@ final class Services {
         }
         if facts.hasMicrophone { microphone.prepare() }
         statusMenu?.updateIcon()
+    }
+
+    /// Contacts report a change several times in a row, hence the wait.
+    private func loadNames(after wait: Duration = .zero) {
+        loadingNames?.cancel()
+        loadingNames = Task.detached(priority: .utility) { [vocabulary] in
+            try? await Task.sleep(for: wait)
+            // Without the list nothing would protect ordinary words, so names are
+            // then left alone.
+            guard !Task.isCancelled,
+                let words = Bundle.main.url(forResource: "known-words", withExtension: "txt"),
+                let names = try? PeopleNames.load(knownWords: words)
+            else { return }
+            vocabulary.setNames(names)
+        }
+    }
+
+    private func requestContacts() async {
+        await PeopleNames.requestAccess()
+        loadNames()
     }
 
     // MARK: - Windows
@@ -170,7 +206,7 @@ final class Services {
             title: "Cadence Settings", size: NSSize(width: 520, height: 420)
         ) { [unowned self] in
             SettingsView(
-                general: generalActions, updater: updater, vocabulary: vocabulary,
+                general: generalActions, updater: updater, settings: settings, vocabulary: vocabulary,
                 initialHotkey: monitor.choice)
         }
     }
@@ -191,6 +227,8 @@ final class Services {
             markStarted: { [settings] in try? settings.update { $0.hasStartedSetup = true } },
             requestMicrophone: { _ = await Permissions.requestMicrophone() },
             requestAccessibility: { Permissions.requestAccessibility() },
+            requestContacts: { [unowned self] in await requestContacts() },
+            skipContacts: { [settings] in try? settings.update { $0.hasSkippedContacts = true } },
             openSettings: { Permissions.openSettings($0) },
             download: { [model] progress in
                 try await ModelDownload(store: model).run(progress: progress)
@@ -213,6 +251,7 @@ final class Services {
                 updater.setAutomatic(isOn)
                 try settings.update { $0.updatesAutomatically = isOn }
             },
+            requestContacts: { [unowned self] in await requestContacts() },
             showFiles: { NSWorkspace.shared.activateFileViewerSelecting($0) })
     }
 }

@@ -35,7 +35,7 @@ enum LineBreaks {
         if previous.endsSentence { return true }
         if previous.text.hasSuffix(":") { return true }
         // A bullet always starts its own line, however the sentence ended.
-        if next.isBulletMarker { return true }
+        if next.isBulletMarker || next.isListNumber { return true }
         return false
     }
 

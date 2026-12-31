@@ -21,7 +21,9 @@ let package = Package(
         // Pure logic and measuring tools, with no windows or arguments.
         // The spelling variants are a data file, so that the list can be read
         // and checked without reading Swift.
-        .target(name: "BenchCore", exclude: macOnly, resources: [.copy("Resources")]),
+        // Copied by name, not as a folder: Apple's command line tools put a
+        // folder one level deeper than Xcode does, where it is not found.
+        .target(name: "BenchCore", exclude: macOnly, resources: [.copy("Resources/spelling-variants.txt")]),
         .testTarget(name: "BenchCoreTests", dependencies: ["BenchCore"], exclude: macOnly),
         // Runs clips through the app's own dictation code and notes the times.
         .target(
@@ -46,7 +48,9 @@ let package = Package(
             name: "TidyTranscripts",
             dependencies: [
                 .product(name: "CadenceCleanup", package: "Cadence"),
+                .product(name: "CadenceFormatting", package: "Cadence"),
                 .product(name: "CadenceMac", package: "Cadence"),
+                .product(name: "CadenceRespell", package: "Cadence"),
             ]),
         // Takes memory away from everything else, up to a safe limit.
         .executableTarget(name: "MemoryHog", dependencies: ["BenchCore"]),

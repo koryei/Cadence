@@ -29,6 +29,13 @@ enum FormatterVocabulary {
         "however", "finally", "next", "first", "second", "both", "each", "every",
     ]
 
+    /// More words that often open a message and are no names.
+    static let casualOpenings: Set<String> = [
+        "okay", "ok", "sorry", "well", "yeah", "yep", "sure", "maybe", "hey", "hi", "hello",
+        "what", "where", "who", "how", "why", "can", "could", "are", "is", "do", "did",
+        "sounds", "see", "let's", "let", "got", "good", "great", "nice", "here", "on",
+    ]
+
     /// Words that begin a noun phrase. A correction that repeats one of these is
     /// restating the whole phrase, not just its last word.
     private static let determiners: Set<String> = [

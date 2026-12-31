@@ -12,25 +12,32 @@ public final class CorrectionWatcher: Sendable {
     private static let pause = Duration.milliseconds(500)
     /// A pasted text needs a moment to arrive.
     private static let looksUntilArrival = 3
-    /// 10 seconds, or up to 15 if someone is still typing by then.
-    private static let usualLooks = 20
-    private static let mostLooks = 30
+    /// 4 seconds. An edit that is under way by then gets up to 2 more to finish,
+    /// so that a word which is only half typed is never learned.
+    private static let usualLooks = 8
+    private static let mostLooks = 12
 
+    private let isKnownName: @Sendable (String) -> Bool
     private let learn: @MainActor @Sendable (Correction) -> Void
     private let current = Mutex<Task<Void, Never>?>(nil)
 
-    public init(learn: @escaping @MainActor @Sendable (Correction) -> Void) {
+    /// - Parameter isKnownName: whether a spelling is a name Cadence knows.
+    public init(
+        isKnownName: @escaping @Sendable (String) -> Bool = { _ in false },
+        learn: @escaping @MainActor @Sendable (Correction) -> Void
+    ) {
+        self.isKnownName = isKnownName
         self.learn = learn
     }
 
     /// Replaces the watch over the previous text.
     func watch(_ inserted: InsertedText) {
-        let next = Task.detached(priority: .utility) { [learn] in
+        let next = Task.detached(priority: .utility) { [isKnownName, learn] in
             guard let edited = await Self.follow(inserted), edited != inserted.text else { return }
             await MainActor.run {
-                let corrections = CorrectionRules.corrections(from: inserted.text, to: edited) {
-                    Spelling.kind(of: $0)
-                }
+                let corrections = CorrectionRules.corrections(
+                    from: inserted.text, to: edited, isKnownName: isKnownName
+                ) { Spelling.kind(of: $0) }
                 for correction in corrections { learn(correction) }
             }
         }
@@ -42,28 +49,31 @@ public final class CorrectionWatcher: Sendable {
 
     private static func follow(_ inserted: InsertedText) async -> String? {
         var watch = CorrectionWatch(inserted: inserted.text)
-        /// The length of everything in the field once our text had arrived.
-        var arrivedLength: Int?
+        var span: InsertedSpan?
         for look in 1...mostLooks {
             try? await Task.sleep(for: pause)
             // While secure input is on, someone is typing a password somewhere.
-            guard !Task.isCancelled, !IsSecureEventInputEnabled(),
-                let length = inserted.element.content().length
+            guard !IsSecureEventInputEnabled(), let length = inserted.element.content().length
             else { break }
 
-            guard let arrivedLength else {
-                if inserted.read(longerBy: 0) == inserted.text {
-                    arrivedLength = length
-                } else if look >= looksUntilArrival {
-                    // Not where we expect it, so we cannot tell what is ours.
-                    return nil
+            if let span {
+                // Nil means that it is unclear which part is ours right now.
+                if let text = span.current(fieldLength: length, read: inserted.element.text(in:)),
+                    !watch.see(text)
+                {
+                    break
                 }
-                continue
+                if look >= usualLooks, watch.isSettled { break }
+            } else {
+                span = InsertedSpan(
+                    inserted.text, at: inserted.start, fieldLength: length,
+                    read: inserted.element.text(in:))
+                // Not where we expect it, so we cannot tell what is ours.
+                if span == nil, look >= looksUntilArrival { return nil }
             }
-            guard let text = inserted.read(longerBy: length - arrivedLength), watch.see(text) else {
-                break
-            }
-            if look >= usualLooks, watch.isSettled { break }
+            // The next dictation ends the wait, but not before this last look: the
+            // person may just have taken the edit back.
+            if Task.isCancelled { break }
         }
         return watch.settled
     }
@@ -74,17 +84,9 @@ public final class CorrectionWatcher: Sendable {
 /// `@unchecked Sendable`: nothing here changes, and Accessibility questions may be
 /// asked from any thread.
 struct InsertedText: @unchecked Sendable {
-    /// Room for a longer spelling, not for whatever is written afterwards.
-    private static let mostExtra = 60
-
     let text: String
     let element: FocusedElement
     let start: Int
-
-    func read(longerBy extra: Int) -> String? {
-        let length = max(0, text.utf16.count + min(extra, Self.mostExtra))
-        return element.text(in: start..<(start + length))
-    }
 }
 
 /// The Mac's own English dictionary. It is part of macOS and works offline.

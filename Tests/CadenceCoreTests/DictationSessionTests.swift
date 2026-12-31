@@ -20,6 +20,7 @@ private final class Rig: Sendable {
         folder: TemporaryFolder? = nil,
         startEngine: (@Sendable () throws -> any SpeechEngine)? = nil,
         beginCleanUp: (@Sendable () -> @Sendable (String) -> String)? = nil,
+        startOver: (@Sendable (String) -> (discarded: String, kept: String)?)? = nil,
         cleanUp: @escaping @Sendable (String) -> String = { $0 }
     ) throws {
         self.folder = try folder ?? TemporaryFolder()
@@ -37,6 +38,7 @@ private final class Rig: Sendable {
             },
             cleanUp: cleanUp)
         parts.beginCleanUp = beginCleanUp
+        parts.startOver = startOver
         session = DictationSession(parts)
     }
 
@@ -116,6 +118,45 @@ struct DictationSessionTests {
             #expect(await rig.result() == .inserted)
         }
         #expect(rig.inserted == ["hello 1", "hello 2"])
+    }
+
+    /// Words cleared by voice might have been cleared by mistake.
+    @Test func clearedWordsAndTheirRecordingStayInHistory() async throws {
+        let rig = try Rig(startOver: { text in
+            text.hasPrefix("one") ? (discarded: "one. Start over.", kept: "two") : nil
+        })
+        await rig.press()
+        rig.microphone.hear(speech(1))
+        rig.session.release()
+        await rig.nextRequest().reply("one. Start over. two")
+        #expect(await rig.result() == .inserted)
+        #expect(rig.inserted == ["two"])
+
+        let entry = try await onlyEntry(rig.history)
+        #expect(entry.discardedText == "one. Start over.")
+        #expect(entry.originalText == "one. Start over. two")
+        #expect(rig.folder.files("wav").count == 1)
+
+        // Transcribing it again from history brings everything back.
+        async let retried = rig.session.retry(entry.id)
+        await rig.nextRequest().reply("one. Start over. two")
+        #expect(try await retried.text == "one. Start over. two")
+        #expect(try await retried.discardedText == nil)
+        #expect(rig.folder.files("wav").isEmpty)
+    }
+
+    @Test func clearingEverythingInsertsNothingAndLosesNothing() async throws {
+        let rig = try Rig(startOver: { (discarded: $0, kept: "") })
+        await rig.press()
+        rig.microphone.hear(speech(1))
+        rig.session.release()
+        await rig.nextRequest().reply("one. Scratch that.")
+        #expect(await rig.result() == .savedToHistoryOnly(.cancelled))
+        #expect(rig.inserted.isEmpty)
+        let entry = try await onlyEntry(rig.history)
+        #expect(entry.outcome == .cancelled)
+        #expect(entry.text == "one. Scratch that.")
+        #expect(rig.folder.files("wav").count == 1)
     }
 
     @Test func draftIsUsedWhenOnlySilenceFollows() async throws {
@@ -208,6 +249,28 @@ struct DictationSessionTests {
         #expect(request.engine.isStopped)
     }
 
+    /// A retry that hears nothing must not invent text either, and the recording
+    /// has to stay so the next attempt can still use it.
+    @Test func aRetryThatHearsNothingAddsNoWordsAndKeepsTheRecording() async throws {
+        let rig = try Rig()
+        await rig.press()
+        rig.microphone.hear(speech(1))
+        rig.session.release()
+        await rig.nextRequest().fail(.exited)
+        // The engine is replaced after a death, so a second failure is what ends the
+        // attempt; one alone leaves the session waiting for the new engine.
+        await rig.nextRequest().fail(.timedOut)
+        #expect(await rig.result() == .failed(.notTranscribed))
+        let entry = try await onlyEntry(rig.history)
+
+        let retried = Task { try await rig.session.retry(entry.id) }
+        await rig.nextRequest().reply("Thank you.", noSpeech: 0.95)
+        #expect(try await retried.value.outcome == .noWords)
+        #expect(try await retried.value.text == nil)
+        #expect(rig.folder.files("wav").count == 1)
+        #expect(rig.inserted.isEmpty)
+    }
+
     @Test func missingEngineKeepsTheRecording() async throws {
         let rig = try Rig(startEngine: { throw TestFailure() })
         await rig.press()
@@ -290,10 +353,26 @@ struct DictationSessionTests {
 
     // MARK: - Ending early
 
-    @Test func silenceIsDiscardedWithoutAskingTheEngine() async throws {
+    /// A voice no louder than the hiss of the microphone looks just like a quiet
+    /// room. The engine would make words up for the room, so it is not asked.
+    @Test(arguments: [-65.0, -60, -51])
+    func soundThatMayBeAQuietVoiceIsKeptWithoutAskingTheEngine(level: Double) async throws {
         let rig = try Rig()
         await rig.press()
-        rig.microphone.hear(room(1))
+        rig.microphone.hear(noise(1, level: level))
+        rig.session.release()
+        #expect(await rig.result() == .savedToHistoryOnly(.noWords))
+        #expect(rig.inserted.isEmpty)
+        #expect(try await onlyEntry(rig.history).outcome == .noWords)
+        let recording = try #require(rig.folder.files("wav").first)
+        #expect(try statedSampleCount(recording) == 16_000)
+    }
+
+    @Test(arguments: [[Int16](repeating: 0, count: 16_000), room(0.2)])
+    func aMutedMicrophoneOrAQuietTapLeavesNothingBehind(sound: [Int16]) async throws {
+        let rig = try Rig()
+        await rig.press()
+        rig.microphone.hear(sound)
         rig.session.release()
         #expect(await rig.result() == .failed(.noSpeech))
         #expect(await rig.history.entries().isEmpty)
@@ -308,6 +387,30 @@ struct DictationSessionTests {
         await rig.nextRequest().reply("  ")
         #expect(await rig.result() == .savedToHistoryOnly(.noWords))
         #expect(rig.folder.files("wav").count == 1)
+    }
+
+    /// Room noise makes the engine answer with a stock phrase it is sure of.
+    /// Typing that would put words in someone's mouth, so it is not typed, and
+    /// the recording stays where they can listen to it and try again.
+    @Test func wordsTheEngineDidNotHearAreNotInserted() async throws {
+        let rig = try Rig()
+        await rig.press()
+        rig.microphone.hear(speech(1))
+        rig.session.release()
+        await rig.nextRequest().reply("Thank you.", noSpeech: 0.92)
+        #expect(await rig.result() == .savedToHistoryOnly(.noWords))
+        #expect(rig.inserted.isEmpty)
+        #expect(rig.folder.files("wav").count == 1)
+    }
+
+    @Test func wordsAreInsertedWhenTheEngineHeardSomebodySpeak() async throws {
+        let rig = try Rig()
+        await rig.press()
+        rig.microphone.hear(speech(1))
+        rig.session.release()
+        await rig.nextRequest().reply("hello", noSpeech: 0.1)
+        #expect(await rig.result() == .inserted)
+        #expect(rig.inserted == ["hello"])
     }
 
     @Test func veryShortPressInsertsNothingButKeepsASound() async throws {

@@ -18,8 +18,10 @@ public final class ScreenReader: Sendable {
         let collector = TermCollector()
         let deadline = ContinuousClock.now + Self.timeLimit
         Task.detached(priority: .userInitiated) { [queue] in
-            let app = await MainActor.run {
-                NSWorkspace.shared.frontmostApplication?.processIdentifier
+            let app: pid_t? = await MainActor.run {
+                guard let front = NSWorkspace.shared.frontmostApplication else { return nil }
+                if let id = front.bundleIdentifier { collector.note(FrontApp(bundleID: id)) }
+                return front.processIdentifier
             }
             queue.async {
                 // An app cannot safely ask itself from a background queue.
@@ -67,6 +69,7 @@ private struct ScreenVisit {
 
         guard hasTime, let window = application.element(kAXFocusedWindowAttribute) else { return }
         if let title = window.string(kAXTitleAttribute) {
+            collector.note(windowTitle: title)
             collector.add(TermRules.terms(in: title, source: .windowTitle))
         }
         if hasTime, let document = window.string(kAXDocumentAttribute) {

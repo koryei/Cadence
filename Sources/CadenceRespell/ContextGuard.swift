@@ -18,6 +18,8 @@ struct ContextGuard {
         case personalSpelling
         /// The word is used as an ordinary one: "the cursor", "to react".
         case ordinaryUse
+        /// The text is code, and only the capitals would change.
+        case caseMatters
         /// The words are written in capitals, as in a heading or an old book.
         case allCapitals
         /// Nothing but "the", "of", "in" and the like.
@@ -125,6 +127,9 @@ struct ContextGuard {
         if letters.editDistance(to: sighting.letters) > Self.mostLetterChanges {
             return .tooManyLetterChanges
         }
+        let isOnlyAboutCapitals = length == 1
+            && letters == entry.spelling.filter { $0.isLetter || $0.isNumber }.lowercased()
+        if context.keepsCase, isOnlyAboutCapitals { return .caseMatters }
         if entry.needsContext {
             if !hasContext(for: entry, at: start, length: length) { return .needsContext }
             // A name is not followed by "the" or "it"; a verb is. This keeps
@@ -135,8 +140,6 @@ struct ContextGuard {
             {
                 return .followedByAVerb
             }
-            let isOnlyAboutCapitals =
-                letters == entry.spelling.filter { $0.isLetter || $0.isNumber }.lowercased()
             if isOnlyAboutCapitals, isUsedAsAWord(entry, at: start, length: length) {
                 return .ordinaryUse
             }

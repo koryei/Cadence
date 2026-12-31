@@ -1,5 +1,7 @@
 import CadenceCleanup
 import CadenceCore
+import CadenceFormatting
+import CadenceRespell
 import Foundation
 import Synchronization
 
@@ -20,6 +22,7 @@ public final class VocabularyStore: Sendable {
     private struct State {
         var dictionary = PersonalDictionary.empty
         var snippets = SnippetCollection.empty
+        var names: PersonalNames?
         var pipeline = TextPipeline()
         var damagedCopies: [URL] = []
         /// Files that exist but could not be opened. Never written to.
@@ -29,7 +32,7 @@ public final class VocabularyStore: Sendable {
 
         /// Call after every change to the dictionary or the snippets.
         mutating func preparePipeline(_ matcher: (any TermMatcher)?) {
-            pipeline = TextPipeline(dictionary: dictionary, snippets: snippets, matcher: matcher)
+            pipeline = TextPipeline(dictionary: dictionary, snippets: snippets, matcher: matcher, names: names)
         }
     }
 
@@ -102,9 +105,24 @@ public final class VocabularyStore: Sendable {
 
     /// Turns what the engine wrote into the text to insert.
     ///
-    /// - Parameter terms: names that were on the screen at the key press.
-    public func clean(_ transcript: String, using terms: [ScreenTerm] = []) -> String {
-        state.withLock { $0.pipeline }.tidy(transcript, using: terms)
+    /// - Parameters:
+    ///   - terms: names that were on the screen at the key press.
+    ///   - style: how text should look in the app it goes to.
+    ///   - startsLowercase: for the casual style only.
+    public func clean(
+        _ transcript: String, using terms: [ScreenTerm] = [], style: WritingStyle = .plain,
+        startsLowercase: Bool = false
+    ) -> String {
+        state.withLock { $0.pipeline }
+            .tidy(transcript, using: terms, style: style, startsLowercase: startsLowercase)
+    }
+
+    /// The names of the person and the people they know. Only ever kept in memory.
+    public func setNames(_ names: PersonalNames) {
+        state.withLock {
+            $0.names = names
+            $0.preparePipeline(matcher)
+        }
     }
 
     private func save<Element>(_ elements: [Element], to file: EntryFile<Element>) throws {

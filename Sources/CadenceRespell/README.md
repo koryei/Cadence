@@ -193,6 +193,22 @@ harvested word can only help a name that already sounded right.
 not learned from it. With "ScreenReader" in a window title, "screen reader" would become
 "ScreenReader" in every sentence.
 
+## The person's own names
+
+`PersonalNames` writes the names of the person and of their contacts. It does not use the
+phonetic key: "Koryei" and "corié" both come down to "KR", and so does "core". It compares
+spellings after evening out letters that sound alike, and only for a word that is not in
+`packaging/known-words.txt`, a list of 290,000 English words and real names.
+
+- **The person's own name** may differ in up to a third of its letters ("coriene").
+- **A contact's name** may differ in one letter, from five letters up ("Okafar").
+- **What still gets through:** a mishearing that is itself a word or a real name ("Corey A",
+  "Korea"), one with another first sound, and one that differs more. A real name that the
+  list lacks can be changed into a similar one from Contacts.
+
+On the 151 Voice Arena transcripts with 336 names as contacts it fixed three ("Okafar",
+"Okahor", "Mureno") and damaged one: "Prisma" became "Prisha".
+
 ## Tests
 
 ```console
