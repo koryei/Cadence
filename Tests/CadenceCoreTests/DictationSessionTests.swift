@@ -21,7 +21,6 @@ private final class Rig: Sendable {
         startEngine: (@Sendable () throws -> any SpeechEngine)? = nil,
         beginCleanUp: (@Sendable () -> @Sendable (String) -> String)? = nil,
         startOver: (@Sendable (String) -> (discarded: String, kept: String)?)? = nil,
-        warming: Warming? = nil,
         cleanUp: @escaping @Sendable (String) -> String = { $0 }
     ) throws {
         self.folder = try folder ?? TemporaryFolder()
@@ -40,7 +39,6 @@ private final class Rig: Sendable {
             cleanUp: cleanUp)
         parts.beginCleanUp = beginCleanUp
         parts.startOver = startOver
-        parts.warming = warming
         session = DictationSession(parts)
     }
 
@@ -66,7 +64,7 @@ private final class Rig: Sendable {
 
     var inserted: [String] { inserter.inserted.withLock { $0 } }
 
-    var warmed: [Int] { started.value.withLock { $0 }.flatMap { $0.warmed.withLock { $0 } } }
+    var warmed: Int { started.value.withLock { $0 }.reduce(0) { $0 + $1.warmed.withLock { $0 } } }
 
     /// One piece of audio, and waits until the session has taken it in.
     func hearPiece() async {
@@ -83,29 +81,36 @@ private final class Locked<Value: Sendable>: Sendable {
 
 @Suite(.timeLimit(.minutes(1)))
 struct DictationSessionTests {
-    @Test func warmsTheEngineAtTheChosenPaceOnlyWhileTheKeyIsHeld() async throws {
-        let rig = try Rig(warming: Warming(everyMilliseconds: 100, count: 5))
+    @Test func keepsTheEngineWarmOnlyWhileTheKeyIsHeld() async throws {
+        let rig = try Rig()
         await rig.press()
         await rig.hearPiece()
         await rig.hearPiece()
-        #expect(rig.warmed == [5])
-        rig.clock.advance(by: .milliseconds(100))
+        #expect(rig.warmed == 1)
+        rig.clock.advance(by: DictationSession.warmingPause)
         await rig.hearPiece()
-        #expect(rig.warmed == [5, 5])
+        #expect(rig.warmed == 2)
 
+        // What is still in the microphone at the release is no reason for more.
+        rig.microphone.tail.withLock { $0 = speech(0.1) }
+        rig.clock.advance(by: .seconds(1))
+        rig.session.release()
+        await rig.nextRequest().reply("hello")
+        #expect(await rig.result() == .inserted)
+        rig.clock.advance(by: .seconds(60))
+        #expect(rig.warmed == 2)
+    }
+
+    @Test func doesNotWarmDuringHandsFreeRecordings() async throws {
+        let rig = try Rig()
+        await rig.press()
+        await rig.hearPiece()
         rig.session.handsFree()
         // Nothing is published for this, so give the session a moment to hear it.
         try await Task.sleep(for: .milliseconds(100))
         rig.clock.advance(by: .seconds(1))
         await rig.hearPiece()
-        #expect(rig.warmed == [5, 5])
-    }
-
-    @Test func doesNotWarmUnlessAskedTo() async throws {
-        let rig = try Rig()
-        await rig.press()
-        await rig.hearPiece()
-        #expect(rig.warmed.isEmpty)
+        #expect(rig.warmed == 1)
     }
 
     private func onlyEntry(_ store: HistoryStore) async throws -> HistoryEntry {

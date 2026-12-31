@@ -34,8 +34,6 @@ public actor DictationSession {
         /// they did not. What is discarded stays in history, with its recording.
         public var startOver: (@Sendable (String) -> (discarded: String, kept: String)?)?
         public var draftPolicy = DraftPolicy()
-        /// Work for the engine while the key is held. Nil, the default, means none.
-        public var warming: Warming?
 
         public init(
             microphone: any AudioSource, inserter: any TextInserter, history: HistoryStore,
@@ -76,6 +74,9 @@ public actor DictationSession {
     /// A shorter press is almost certainly accidental, and the engine tends to
     /// invent words for such short clips.
     private static let shortestDictation = AudioFormat.sampleRate * 3 / 10
+
+    /// On the M5, asking more often or for more work did not help.
+    static let warmingPause = Duration.milliseconds(500)
 
     /// For one listener. A slow listener skips old states but gets the latest.
     public nonisolated let states: AsyncStream<DictationState>
@@ -330,20 +331,17 @@ public actor DictationSession {
         stopEngine(dictation.engine)
     }
 
+    /// The graphics processor slows down while it waits for the person to finish
+    /// speaking. A tiny job now and then keeps it quick for the real work.
+    ///
     /// Paced by the audio that arrives, so there is no timer, and it ends with
     /// the recording. Hands-free recordings can last minutes, so they get none.
     private func keepEngineWarm(for dictation: Dictation) {
-        guard let warming = use.warming, !dictation.isHandsFree,
-            let engine = dictation.engine.current
-        else { return }
+        guard !dictation.isHandsFree, let engine = dictation.engine.current else { return }
         let now = use.clock.now
-        if let last = dictation.lastWarmed,
-            now - last < .milliseconds(warming.everyMilliseconds)
-        {
-            return
-        }
+        if let last = dictation.lastWarmed, now - last < Self.warmingPause { return }
         dictation.lastWarmed = now
-        engine.keepWarm(count: warming.count)
+        engine.keepWarm()
     }
 
     // MARK: - Drafts

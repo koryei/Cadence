@@ -113,7 +113,7 @@ final class TracedEngine: SpeechEngine {
         return transcript
     }
 
-    func keepWarm(count: Int) { engine.keepWarm(count: count) }
+    func keepWarm() { engine.keepWarm() }
 
     func stop() { engine.stop() }
 }

@@ -97,12 +97,12 @@ struct EngineProcessTests {
     @Test func onlyAnIdleEngineIsKeptWarm() async throws {
         let engine = try engine("counts")
         try await engine.waitUntilReady()
-        engine.keepWarm(count: 1)
+        engine.keepWarm()
         let first = Task { try await transcribe(engine) }
         await clock.waitForSleeper()
         // The request is registered just after its time limit starts.
         try await Task.sleep(for: .milliseconds(100))
-        engine.keepWarm(count: 1)
+        engine.keepWarm()
         let second = try await transcribe(engine)
         #expect(second.text == "1")
         _ = try await first.value

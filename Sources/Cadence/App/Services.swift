@@ -50,7 +50,6 @@ final class Services {
                 try EngineProcess(executable: engine, model: model.url, clock: clock)
             },
             cleanUp: { vocabulary.clean($0) })
-        parts.warming = settings.current.gpuWarming
         parts.startOver = { [settings] in
             settings.current.clearsByVoice ? StartOver.split($0) : nil
         }

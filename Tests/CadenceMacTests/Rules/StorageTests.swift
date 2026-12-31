@@ -1,4 +1,3 @@
-import CadenceCore
 import CadenceCleanup
 import Foundation
 import Testing
@@ -102,17 +101,5 @@ struct StorageTests {
         let reopened = SettingsStore(directory: folder.url).current
         #expect(reopened.hotkey == .globe)
         #expect(!reopened.updatesAutomatically)
-    }
-
-    @Test(arguments: [
-        (#"{"everyMilliseconds": 100, "count": 5}"#, Warming(everyMilliseconds: 100, count: 5)),
-        (#"{"everyMilliseconds": 1, "count": 5}"#, nil),
-        (#"{"everyMilliseconds": 100, "count": 500}"#, nil),
-    ])
-    func warmingIsOffUnlessTheFileAsksForItSensibly(saved: String, expected: Warming?) throws {
-        let folder = try ScratchFolder()
-        #expect(SettingsStore(directory: folder.url).current.gpuWarming == nil)
-        try folder.write(#"{"gpuWarming": \#(saved)}"#, to: "settings.json")
-        #expect(SettingsStore(directory: folder.url).current.gpuWarming == expected)
     }
 }

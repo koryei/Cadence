@@ -18,6 +18,7 @@ private final class PretendEngine: SpeechEngine {
         try await Task.sleep(for: delay)
         return Transcript(text: "heard \(count / 1600) tenths")
     }
+    func keepWarm() {}
     func stop() {}
 }
 

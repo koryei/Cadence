@@ -9,13 +9,9 @@ public protocol SpeechEngine: AnyObject, Sendable {
     func transcribe(_ recording: URL, timeout: Duration) async throws -> Transcript
     /// Gives an idle engine a little work, so that it stays quick. Returns at
     /// once, and nothing is reported if it cannot be done.
-    func keepWarm(count: Int)
+    func keepWarm()
     /// Ends the engine at once. Requests still waiting fail. Safe to repeat.
     func stop()
-}
-
-extension SpeechEngine {
-    public func keepWarm(count: Int) {}
 }
 
 public struct Transcript: Sendable, Equatable {
