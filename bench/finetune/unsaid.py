@@ -117,7 +117,7 @@ def stands_for(figure, said):
 
 
 def unsaid(text, spoken):
-    """(how many written words nobody said, how many words were written)."""
+    """(how many written words nobody said, how many words were said)."""
     written, said = written_words(text), spoken_words(spoken)
     number = [is_number_word(w) or w in BETWEEN for w in said]
     cost = [[0] * (len(said) + 1)]
@@ -133,10 +133,14 @@ def unsaid(text, spoken):
                         best = before[start]
             row.append(best)
         cost.append(row)
-    return cost[-1][-1], len(written)
+    return cost[-1][-1], len(said)
 
 
 def share(pairs):
-    """The share of written words nobody said, over many (text, spoken) pairs."""
+    """Written words that nobody said, for every word that was said, over many (text, spoken) pairs.
+
+    Divided by the words said and not by those written. Otherwise a model that leaves out more
+    would look worse without having added anything.
+    """
     counts = [unsaid(text, spoken) for text, spoken in pairs]
     return sum(c[0] for c in counts) / max(1, sum(c[1] for c in counts))

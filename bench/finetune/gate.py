@@ -3,7 +3,7 @@
 The rule that matters most: the tuned model may not write more words that nobody said than
 the model it started from. `unsaid.py` counts them. Training stops if
 
-1. their share over all validation speech is higher than the starting model's, by any amount;
+1. there are more of them for every word said, over all validation speech, by any amount;
 2. it is clearly higher in one source, even if another source hides that in the total
    (the lower end of a 95% interval, drawn clip by clip, is above zero);
 3. there are more words than before over recordings without speech;
@@ -24,9 +24,9 @@ def measure(records, texts):
     clips = []
     for record in records:
         text = texts[record["id"]]
-        extra, written = unsaid(text, record["said"])
+        extra, said = unsaid(text, record["said"])
         wanted = score.words(record["meant"])
-        clips.append({"id": record["id"], "source": record["source"], "extra": extra, "written": written, "words": len(wanted),
+        clips.append({"id": record["id"], "source": record["source"], "extra": extra, "said": said, "words": len(wanted),
                       "edits": score.distance(wanted, score.words(text)), "lost": unsaid(record["meant"], text)[0]})
     return clips
 
@@ -39,7 +39,7 @@ def summary(clips):
     out = {}
     for source in ("all", *sorted({c["source"] for c in clips})):
         some = [c for c in clips if c["source"] == source or (source == "all" and c["source"] != "silence")]
-        out[source] = {"clips": len(some), "unsaid": ratio(some, "extra", "written"), "unsaid_words": sum(c["extra"] for c in some),
+        out[source] = {"clips": len(some), "unsaid": ratio(some, "extra", "said"), "unsaid_words": sum(c["extra"] for c in some),
                        "wer": ratio(some, "edits", "words"), "lost": ratio(some, "lost", "words")}
     return out
 
@@ -50,7 +50,7 @@ def rise(before, after, draws=2000):
     found = []
     for _ in range(draws):
         picks = r.choices(range(n), k=n)
-        found.append(ratio([after[i] for i in picks], "extra", "written") - ratio([before[i] for i in picks], "extra", "written"))
+        found.append(ratio([after[i] for i in picks], "extra", "said") - ratio([before[i] for i in picks], "extra", "said"))
     return sorted(found)[int(0.025 * draws)]
 
 
@@ -59,7 +59,7 @@ def reasons_to_stop(before, after):
     assert [c["id"] for c in before] == [c["id"] for c in after], "not the same clips"
     old, new, found = summary(before), summary(after), []
     if new["all"]["unsaid"] > old["all"]["unsaid"]:
-        found.append(f"words nobody said rose from {old['all']['unsaid']:.3%} to {new['all']['unsaid']:.3%}")
+        found.append(f"words nobody said rose from {old['all']['unsaid']:.3%} to {new['all']['unsaid']:.3%}, {old['all']['unsaid_words']} to {new['all']['unsaid_words']}")
     for source in new:
         pairs = [(b, a) for b, a in zip(before, after) if b["source"] == source]
         if source == "silence":

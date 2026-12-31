@@ -35,7 +35,10 @@ class Planted(unittest.TestCase):
         self.assertGreaterEqual(unsaid("Can you send " + "the report " * 9, self.SAID)[0], 14)
 
     def test_words_over_silence_are_caught(self):
-        self.assertEqual(unsaid("Thank you for watching.", ""), (4, 4))
+        self.assertEqual(unsaid("Thank you for watching.", ""), (4, 0))
+
+    def test_leaving_out_more_does_not_raise_the_share(self):
+        self.assertEqual(share([("We might go", "we may go um go home")]), share([("We might go home", "we may go um go home")]))
 
     def test_one_word_in_a_large_set_still_moves_the_share(self):
         clean = [("Can you send the report to Marta by Friday?", self.SAID)] * 500

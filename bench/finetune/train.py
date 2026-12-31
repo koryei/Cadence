@@ -4,7 +4,7 @@
 
 It runs the same on a processor and on a rented GPU. In `run`, it leaves:
 
-- `log.jsonl`: every checkpoint with its scores
+- `log.jsonl` and `texts-STEP.json`: every checkpoint with its scores, and what it wrote
 - `HALTED.json`: only if the gate stopped the run, with the reasons
 - `lora.pt` and `ggml-tuned-q8_0.bin`: the best checkpoint that passed the gate. If none
   passed, there are none.
@@ -113,6 +113,8 @@ def train(args, spent=lambda: 0.0, saved=lambda: None):
     gate.self_test(records, base_texts)
     base = gate.measure(records, base_texts)
     show("start", base)
+    keep = lambda step, texts: (args.out / f"texts-{step}.json").write_text(json.dumps(texts))  # to see what changed
+    keep(0, base_texts)
     log = (args.out / "log.jsonl").open("w")
     log.write(json.dumps({"step": 0, **gate.summary(base)}) + "\n")
 
@@ -152,7 +154,9 @@ def train(args, spent=lambda: 0.0, saved=lambda: None):
         if step % args.every and step != args.steps and not over:
             continue
 
-        clips = gate.measure(records, score_all(model, records, args.batch))
+        texts = score_all(model, records, args.batch)
+        keep(step, texts)
+        clips = gate.measure(records, texts)
         show(f"step {step}", clips)
         reasons, now = gate.reasons_to_stop(base, clips), gate.summary(clips)
         log.write(json.dumps({"step": step, "loss": np.mean(losses[-args.every:]), "dollars": spent(), "stopped_for": reasons, **now}) + "\n")
