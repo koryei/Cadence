@@ -11,8 +11,9 @@ import CadenceRespell
 /// 3. Numbers, corrections and commands are written the way people write them.
 /// 4. The personal dictionary, so that nothing above can alter a chosen spelling.
 /// 5. Names we know, except where the person's own spelling is already in use.
-/// 6. The names of the person and the people they know.
-/// 7. Snippets, whose text is inserted exactly as it was saved.
+/// 6. The names of the person and the people they know, except in code.
+/// 7. The last touch for the app in front, such as the greeting of an email.
+/// 8. Snippets, whose text is inserted exactly as it was saved.
 struct TextPipeline: Sendable {
     private let dictionary: PersonalDictionary
     private let snippets: SnippetCollection
@@ -31,14 +32,24 @@ struct TextPipeline: Sendable {
         self.names = names
     }
 
-    func tidy(_ transcript: String, using terms: [ScreenTerm]) -> String {
-        let cleaned = TranscriptCleaner.clean(TranscriptFormatter.joinSegments(transcript))
-        let formatted = dictionary.apply(to: TranscriptFormatter.format(cleaned))
+    func tidy(
+        _ transcript: String, using terms: [ScreenTerm], style: WritingStyle = .plain,
+        startsLowercase: Bool = false
+    ) -> String {
+        let cleaned = TranscriptCleaner.clean(
+            TranscriptFormatter.joinSegments(transcript), shapesSentences: !style.isCode)
+        let formatted = dictionary.apply(to: TranscriptFormatter.format(cleaned, style: style))
         let named =
-            matcher?.respell(formatted, using: terms, keeping: spellings) ?? formatted
+            matcher?.respell(
+                formatted, using: terms, keeping: spellings, keepsCase: style.isCode) ?? formatted
         // A name we just recognised may be one the person spells their own way.
         let spelled = named == formatted ? named : dictionary.apply(to: named)
-        return snippets.expand(in: names?.respell(spelled, keeping: spellings) ?? spelled)
+        // In code, a word that no dictionary knows is most likely an identifier.
+        let addressed =
+            style.isCode ? spelled : names?.respell(spelled, keeping: spellings) ?? spelled
+        return snippets.expand(
+            in: TranscriptFormatter.finish(
+                addressed, style: style, startsLowercase: startsLowercase))
     }
 
     // MARK: - Entries that contain a number

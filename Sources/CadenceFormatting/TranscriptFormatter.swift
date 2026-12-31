@@ -10,8 +10,9 @@
 ///    marks they name.
 /// 3. Stutters and repeated words collapse to one.
 /// 4. Corrections said out loud, such as "wait no", withdraw what they correct.
-/// 5. Dates, times, money, percentages and numbers become figures.
-/// 6. Sentences get their capitals and their final full stop.
+/// 5. A list that was counted out loud becomes a list.
+/// 6. Dates, times, money, percentages and numbers become figures.
+/// 7. Sentences get their capitals and their final full stop.
 ///
 /// Removing the words of "wait no" can bring a spoken command next to a full
 /// stop, which changes what the command is set off by, so the rules are run
@@ -35,11 +36,11 @@ public enum TranscriptFormatter {
     /// The result is what should be inserted at the cursor. Empty input returns
     /// empty output; anything else always returns at least the words it was
     /// given.
-    public static func format(_ transcript: String) -> String {
+    public static func format(_ transcript: String, style: WritingStyle = .plain) -> String {
         guard !transcript.isEmpty else { return "" }
-        var text = run(transcript)
+        var text = run(transcript, style)
         for _ in 1..<mostRuns {
-            let next = run(text)
+            let next = run(text, style)
             if next == text { break }
             text = next
         }
@@ -60,14 +61,24 @@ public enum TranscriptFormatter {
     }
 
     /// One run of every rule.
-    private static func run(_ transcript: String) -> String {
+    private static func run(_ transcript: String, _ style: WritingStyle) -> String {
         var fragments = Fragment.split(transcript)
         guard !fragments.isEmpty else { return "" }
+
+        if style.isCode {
+            // "port eight thousand" is not "8,000", and "git add ." needs its dot.
+            // So only what the person took back or tripped over goes.
+            if style != .terminal { VoiceCommands.apply(to: &fragments) }
+            Repetition.collapse(in: &fragments)
+            SelfCorrection.apply(to: &fragments)
+            return Fragment.join(fragments)
+        }
 
         LineBreaks.repair(&fragments)
         VoiceCommands.apply(to: &fragments)
         Repetition.collapse(in: &fragments)
         SelfCorrection.apply(to: &fragments)
+        SpokenLists.apply(to: &fragments)
         SpokenDates.apply(to: &fragments)
         SpokenTimes.apply(to: &fragments)
         SpokenNumbers.apply(to: &fragments)

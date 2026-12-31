@@ -21,7 +21,10 @@ public enum TranscriptCleaner {
     }
 
     /// Applies the fixed rules only.
-    public static func clean(_ transcript: String) -> String {
+    ///
+    /// - Parameter shapesSentences: false for code, where capitals and full stops
+    ///   are not ours to add.
+    public static func clean(_ transcript: String, shapesSentences: Bool = true) -> String {
         let words = repairPunctuation(in: splitIntoWords(transcript))
         var cleaned = removeHesitations(from: words)
 
@@ -30,8 +33,10 @@ public enum TranscriptCleaner {
         // words" outranks tidiness. Only silence (empty input) returns nothing.
         guard cleaned.contains(where: \.hasLetterOrNumber) else { return join(words) }
 
-        capitaliseSentences(in: &cleaned)
-        addFinalFullStop(to: &cleaned)
+        if shapesSentences {
+            capitaliseSentences(in: &cleaned)
+            addFinalFullStop(to: &cleaned)
+        }
         return join(cleaned)
     }
 

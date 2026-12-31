@@ -12,12 +12,12 @@ public struct NameMatcher: TermMatcher {
     public init() throws { respeller = Respeller(lexicon: try .bundled()) }
 
     public func respell(
-        _ text: String, using terms: [ScreenTerm], keeping spellings: [String]
+        _ text: String, using terms: [ScreenTerm], keeping spellings: [String], keepsCase: Bool
     ) -> String {
         // An installed app says little about this sentence. Having Slack does not
         // make every "slack" a name.
         let visible = terms.filter { $0.source != .application }.map(\.spelling)
         return respeller.respell(
-            text, in: .init(harvested: Set(visible), keeping: spellings))
+            text, in: .init(harvested: Set(visible), keeping: spellings, keepsCase: keepsCase))
     }
 }

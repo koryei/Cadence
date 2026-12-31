@@ -46,6 +46,7 @@ let package = Package(
             name: "TidyTranscripts",
             dependencies: [
                 .product(name: "CadenceCleanup", package: "Cadence"),
+                .product(name: "CadenceFormatting", package: "Cadence"),
                 .product(name: "CadenceMac", package: "Cadence"),
                 .product(name: "CadenceRespell", package: "Cadence"),
             ]),
