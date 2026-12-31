@@ -31,24 +31,26 @@ private let deliberateRepeats = [
 
 private let formatting = Array(repeating: "Formatic.", count: 28).joined(separator: " ")
 
-/// A speech model can get stuck and write the same thing over and over. Three
+/// A speech model can get stuck and write the same thing over and over. Four
 /// or more copies in a row become one.
 private let loops = [
     Example(formatting, "Formatic."),
     Example("I said " + formatting + " Then I stopped.", "I said Formatic. Then I stopped."),
-    Example("Formatting formatting formatting", "Formatting"),
-    Example("go home go home go home.", "Go home."),
+    Example("Formatting formatting formatting formatting", "Formatting"),
+    Example("go home go home go home go home.", "Go home."),
     Example(
-        "Send the report today. Send the report today. Send the report today. Thanks.",
-        "Send the report today. Thanks."),
-    Example("no no no no no no no no", "No"),
+        "Send it today. Send it today. Send it today. Send it today. Thanks.",
+        "Send it today. Thanks."),
+    Example("no no no no", "No"),
 ]
 
-/// What people repeat on purpose stays, even three times over.
+/// What people repeat on purpose stays, up to three times.
 private let deliberateTriples = [
     Example.unchanged("No, no, no."),
     Example.unchanged("It was very very very good."),
     Example.unchanged("Ha ha ha, that was funny."),
+    Example.unchanged("New York, New York, New York."),
+    Example.unchanged("Row, row, row your boat."),
     Example.unchanged("Call 5 5 5 1 2 3 4."),
 ]
 

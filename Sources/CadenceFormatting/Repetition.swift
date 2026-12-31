@@ -18,12 +18,9 @@ enum Repetition {
     /// that gets stuck repeats anything from one word to a whole sentence.
     private static let longestLoop = 64
 
-    /// This many copies in a row is a stuck speech model, not a person.
-    private static let loopCopies = 3
-
-    /// People do say "no, no, no" and "very very very", so these words need
-    /// more copies before they count as a loop.
-    private static let emphaticCopies = 6
+    /// People say things up to three times on purpose, as in "no, no, no". This
+    /// many copies in a row is a stuck speech model.
+    private static let loopCopies = 4
 
     static func collapse(in fragments: inout [Fragment]) {
         collapseLoops(in: &fragments)
@@ -40,8 +37,8 @@ enum Repetition {
         }
     }
 
-    /// Keeps one copy of a word, phrase or sentence that comes three or more
-    /// times in a row, such as "Formatic. Formatic. Formatic."
+    /// Keeps one copy of a word, phrase or sentence that comes four or more
+    /// times in a row, such as "Formatic. Formatic. Formatic. Formatic."
     ///
     /// Numbers are never touched: "5 5 5" is part of a phone number.
     private static func collapseLoops(in fragments: inout [Fragment]) {
@@ -77,10 +74,6 @@ enum Repetition {
 
             let phrase = fragments[start..<(start + length)]
             if phrase.allSatisfy(isNumber) { continue }
-            let isEmphatic = phrase.allSatisfy {
-                FormatterVocabulary.emphaticWords.contains($0.key)
-            }
-            if isEmphatic, copies < emphaticCopies { continue }
             return (length, copies)
         }
         return nil

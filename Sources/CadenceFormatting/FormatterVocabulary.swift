@@ -80,13 +80,6 @@ enum FormatterVocabulary {
 
     /// Small words that people trip over. Leaves out the ones that can rightly
     /// stand twice in a row: "had had", "that that", "what it is is", "log in in".
-    /// Words that people repeat on purpose, several times over.
-    static let emphaticWords: Set<String> = [
-        "no", "yes", "yeah", "yep", "nope", "okay", "ok", "very", "really", "so", "many",
-        "far", "more", "never", "go", "wait", "stop", "bye", "knock", "ha", "haha", "ho",
-        "hey", "blah", "la", "na",
-    ]
-
     static let stutters: Set<String> = [
         "the", "a", "an", "i", "i'm", "we", "you", "he", "she", "they", "it's", "my",
         "your", "our", "their", "this", "to", "of", "for", "with", "if", "but",
