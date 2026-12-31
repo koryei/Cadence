@@ -14,6 +14,10 @@ import Foundation
 /// before anything else happens to it, text is on disk before it is inserted,
 /// and audio is deleted only after its text is on disk.
 ///
+/// In Live Stream Mode, phrases are transcribed and typed one by one while
+/// recording goes on; processing then only finishes the last ones. The recording of
+/// the whole session still stays on disk until every word of it is stored as text.
+///
 /// A press during processing is ignored: the pill still says "Processing", and
 /// running a second engine would double the memory used.
 public actor DictationSession {
@@ -29,11 +33,17 @@ public actor DictationSession {
         /// Called at each key press, after recording has started, and gives the
         /// tidying for that dictation alone. It must return at once. Without it,
         /// and for retries from history, `cleanUp` is used.
-        public var beginCleanUp: (@Sendable () -> @Sendable (String) -> String)?
+        public var beginCleanUp: (@Sendable () -> CleanUp)?
         /// Splits a finished transcript where the person said to start over. Nil if
         /// they did not. What is discarded stays in history, with its recording.
         public var startOver: (@Sendable (String) -> (discarded: String, kept: String)?)?
         public var draftPolicy = DraftPolicy()
+        public var phrasePolicy = PhrasePolicy()
+
+        /// Tidies a transcript. In Live Stream Mode it also gets everything written
+        /// before this phrase, which may be empty, and returns exactly what to type
+        /// after it, including the space in between. Otherwise that is nil.
+        public typealias CleanUp = @Sendable (_ transcript: String, _ before: String?) -> String
 
         public init(
             microphone: any AudioSource, inserter: any TextInserter, history: HistoryStore,
@@ -50,7 +60,18 @@ public actor DictationSession {
         }
     }
 
-    public enum RetryError: Error { case recordingNotFound }
+    public enum RetryError: Error { case recordingNotFound, stillRecording }
+
+    /// Another file is still being transcribed.
+    public struct FileInProgress: Error {}
+
+    /// The one dropped file being transcribed.
+    private final class FileJob {
+        var engine = EngineSlot()
+        var isCancelled = false
+        /// A dictation started, so this attempt is given up and made again later.
+        var isInterrupted = false
+    }
 
     private enum Phase {
         case idle
@@ -58,7 +79,7 @@ public actor DictationSession {
         case processing(Dictation)
     }
 
-    private enum KeyEvent { case press, release, cancel }
+    private enum KeyEvent { case press, live(Int32?), release, cancel }
 
     /// A shorter press is almost certainly accidental, and the engine tends to
     /// invent words for such short clips.
@@ -72,6 +93,8 @@ public actor DictationSession {
     private var phase = Phase.idle
     private var isClosed = false
     private var retries = 0
+    private var fileJob: FileJob?
+    private var waitingForIdle: [CheckedContinuation<Void, Never>] = []
     /// Every running engine, including retries from history, so that quitting
     /// can stop them all.
     private var engines: [ObjectIdentifier: any SpeechEngine] = [:]
@@ -96,6 +119,11 @@ public actor DictationSession {
     // MARK: - What the app calls
 
     public nonisolated func press() { keys.yield(.press) }
+    /// Switches the current recording to Live Stream Mode. Nothing said so far is lost.
+    ///
+    /// - Parameter app: the process number of the app that was in front at the first
+    ///   press. If unknown, the words only go to history.
+    public nonisolated func goLive(in app: Int32?) { keys.yield(.live(app)) }
     public nonisolated func release() { keys.yield(.release) }
     /// Stops without inserting. The dictation stays in history.
     public nonisolated func cancel() { keys.yield(.cancel) }
@@ -120,12 +148,83 @@ public actor DictationSession {
 
     /// Nothing is being recorded, transcribed or inserted, also not from history.
     public var isIdle: Bool {
-        if case .idle = phase { retries == 0 } else { false }
+        if case .idle = phase { retries == 0 && fileJob == nil } else { false }
+    }
+
+    /// Returns once nothing is being recorded, transcribed or inserted for a
+    /// dictation.
+    public func waitForDictation() async {
+        while true {
+            if case .idle = phase { return }
+            await withCheckedContinuation { waitingForIdle.append($0) }
+        }
+    }
+
+    /// Transcribes a whole audio file, already in Cadence's own WAV format, and
+    /// saves the text to history. Returns nil if it holds no words.
+    ///
+    /// Dictation goes first: a key press stops the file's engine at once, and
+    /// the file is started over when the dictation is done. So two engines never
+    /// compete for the GPU while someone is waiting for their words.
+    public func transcribeFile(_ recording: URL) async throws -> HistoryEntry? {
+        guard fileJob == nil else { throw FileInProgress() }
+        let job = FileJob()
+        fileJob = job
+        defer {
+            stopEngine(job.engine)
+            fileJob = nil
+        }
+        let sampleCount = try RecordingFile.repair(recording)
+
+        var finished: Transcript?
+        while finished == nil {
+            await waitForDictation()
+            guard !job.isCancelled, !isClosed else { throw CancellationError() }
+            job.engine = EngineSlot()
+            job.isInterrupted = false
+            do {
+                finished = try await transcribe(
+                    recording, sampleCount: sampleCount, with: job.engine)
+            } catch {
+                guard job.isInterrupted || job.isCancelled else { throw error }
+            }
+        }
+        guard let transcript = finished, !transcript.isBlank else {
+            guard !job.isCancelled, !isClosed else { throw CancellationError() }
+            return nil
+        }
+        // Tidying an hour of text takes long enough to delay a key press, so it
+        // is done away from the session.
+        let tidy = use.cleanUp
+        let original = transcript.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleaned = await Task.detached { tidy(original) }.value
+        guard !job.isCancelled, !isClosed else { throw CancellationError() }
+
+        var entry = HistoryEntry(
+            id: UUID(), date: use.clock.date, duration: AudioFormat.seconds(sampleCount),
+            outcome: .saved)
+        fill(&entry, with: transcript, cleanUp: { _, _ in cleaned })
+        try await use.history.save(entry)
+        return entry
+    }
+
+    /// Gives up on the file being transcribed, if there is one.
+    public func cancelFile() {
+        guard let job = fileJob else { return }
+        job.isCancelled = true
+        abandon(job.engine)
+    }
+
+    private func abandon(_ slot: EngineSlot) {
+        slot.isAbandoned = true
+        stopEngine(slot)
     }
 
     /// Transcribes a kept recording again. The text goes to history only, since
     /// the cursor has probably moved on. Dictation keeps working meanwhile.
     public func retry(_ id: UUID) async throws -> HistoryEntry {
+        // Its recording is still growing.
+        guard id != current?.id else { throw RetryError.stillRecording }
         retries += 1
         defer { retries -= 1 }
         guard var entry = await use.history.entry(id),
@@ -157,6 +256,8 @@ public actor DictationSession {
         switch (event, phase) {
         case (.press, .idle) where !isClosed:
             startRecording()
+        case (.live(let app), .recording(let dictation)):
+            startLiveStream(dictation, in: app)
         case (.release, .recording(let dictation)):
             endRecording(dictation)
         case (.cancel, .recording(let dictation)):
@@ -191,6 +292,10 @@ public actor DictationSession {
         let dictation = Dictation(id: id, date: use.clock.date, pressed: pressed, file: file)
         phase = .recording(dictation)
         publisher.yield(.listening(level: 0))
+        if let job = fileJob {
+            job.isInterrupted = true
+            abandon(job.engine)
+        }
         dictation.recording = Task { await self.record(audio, into: dictation) }
         // Only now, so that a slow or broken engine cannot delay the recording.
         prepareEngine(for: dictation)
@@ -204,9 +309,14 @@ public actor DictationSession {
             for try await samples in audio {
                 try dictation.file.append(samples)
                 dictation.silence.append(samples)
+                dictation.live?.hear(samples, &dictation.silence)
                 guard isRecording(dictation) else { continue }
                 publisher.yield(.listening(level: dictation.silence.inputLevel))
-                draftIfUseful(dictation)
+                if let live = dictation.live {
+                    if live.isOver(dictation.silence) { endRecording(dictation) }
+                } else {
+                    draftIfUseful(dictation)
+                }
             }
         } catch {
             dictation.problem = "Recording stopped early: \(error.localizedDescription)"
@@ -214,6 +324,15 @@ public actor DictationSession {
         // The microphone or the disk gave up before the user let go. Carry on
         // with what was captured, and let the pill show that listening is over.
         if isRecording(dictation) { endRecording(dictation) }
+    }
+
+    var isLive: Bool { current?.live != nil }
+
+    private var current: Dictation? {
+        switch phase {
+        case .idle: nil
+        case .recording(let dictation), .processing(let dictation): dictation
+        }
     }
 
     private func isRecording(_ dictation: Dictation) -> Bool {
@@ -234,6 +353,7 @@ public actor DictationSession {
         guard dictation.ending == nil else { return }
         dictation.ending = ending
         dictation.engine.isAbandoned = true
+        dictation.live?.permit.revoke()
         stopEngine(dictation.engine)
     }
 
@@ -274,10 +394,17 @@ public actor DictationSession {
     private func process(_ dictation: Dictation) async {
         // Wait for the last captured audio to reach the file.
         await dictation.recording?.value
-        let result = await finish(dictation)
+        let result =
+            if let live = dictation.live {
+                await finish(live, of: dictation)
+            } else {
+                await finish(dictation)
+            }
         stopEngine(dictation.engine)
         phase = .idle
         publisher.yield(result)
+        waitingForIdle.forEach { $0.resume() }
+        waitingForIdle = []
         await use.history.removeExpiredDaily()
     }
 
@@ -415,16 +542,139 @@ public actor DictationSession {
 
     private func fill(
         _ entry: inout HistoryEntry, with transcript: Transcript, keeping kept: String? = nil,
-        cleanUp: (@Sendable (String) -> String)? = nil
+        cleanUp: Dependencies.CleanUp? = nil
     ) {
         let original = transcript.text.trimmingCharacters(in: .whitespacesAndNewlines)
         // If nothing is left, the entry shows all of it, like a cancelled one.
         let wanted = kept.flatMap { $0.isBlank ? nil : $0 } ?? original
-        let cleaned = (cleanUp ?? use.cleanUp)(wanted)
+        let cleaned = cleanUp?(wanted, nil) ?? use.cleanUp(wanted)
         entry.originalText = original
         // Tidying must never make a whole dictation disappear.
         entry.text = cleaned.isBlank ? wanted : cleaned
         entry.mayBeIncomplete = transcript.hitLimit
+    }
+
+    // MARK: - Live Stream Mode
+
+    private func startLiveStream(_ dictation: Dictation, in app: Int32?) {
+        guard dictation.live == nil,
+            // Without it, this stays an ordinary dictation, typed at the end.
+            let audio = try? dictation.file.samples()
+        else { return }
+        let (id, history) = (dictation.id, use.history)
+        let live = LiveStream(audio: audio, app: app, policy: use.phrasePolicy) {
+            history.phraseURL(id, number: $0)
+        }
+        dictation.live = live
+        live.typing = Task { await self.typePhrases(of: live, in: dictation) }
+    }
+
+    /// Works through the phrases one at a time, so they arrive in order.
+    private func typePhrases(of live: LiveStream, in dictation: Dictation) async {
+        for await phrase in live.phrases {
+            defer { try? FileManager.default.removeItem(at: phrase.url) }
+            // After a gap, the whole recording has to be transcribed again anyway.
+            guard live.gap == nil else { continue }
+            let transcript: Transcript
+            do {
+                transcript = try await transcribe(
+                    phrase.url, sampleCount: phrase.sampleCount, with: dictation.engine)
+            } catch {
+                live.noteGap("\(error)")
+                continue
+            }
+            guard live.hasWords(transcript, in: phrase) else { continue }
+
+            let original = transcript.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            live.add(
+                original: original, text: tidy(original, after: live.text, in: dictation),
+                hitLimit: transcript.hitLimit)
+            // The text is on disk before it is typed. Until the session is over the
+            // entry counts as incomplete, which also keeps the recording.
+            var entry = liveEntry(live, of: dictation)
+            entry.mayBeIncomplete = true
+            try? await use.history.save(entry)
+            await type(live, of: dictation)
+        }
+        if let lostEnd = live.lostEnd { live.noteGap(lostEnd) }
+        // The person may be back in the right app by now.
+        if live.notTyped != nil { await type(live, of: dictation) }
+    }
+
+    private func tidy(_ phrase: String, after before: String, in dictation: Dictation) -> String {
+        if let cleanUp = dictation.cleanUp { return cleanUp(phrase, before) }
+        let text = use.cleanUp(phrase)
+        return before.isEmpty || text.isBlank ? text : " " + text
+    }
+
+    private func type(_ live: LiveStream, of dictation: Dictation) async {
+        guard live.hasTextToType, dictation.ending == nil else { return }
+        guard let app = live.app else { return live.noteTyping(.notSent(.noTextField)) }
+        live.noteTyping(
+            await use.inserter.insertPhrase(live.waiting, into: app, permit: live.permit))
+    }
+
+    private func liveEntry(_ live: LiveStream, of dictation: Dictation) -> HistoryEntry {
+        var entry = dictation.entry(.saved)
+        entry.originalText = live.original
+        entry.text = live.text.isBlank ? live.original : live.text
+        return entry
+    }
+
+    /// Types what is left and decides how the session went.
+    private func finish(_ live: LiveStream, of dictation: Dictation) async -> DictationState {
+        // Makes the recording a complete file. If that fails, a retry repairs it.
+        try? dictation.file.finish()
+        let isSilent = dictation.silence.isOnlySilence(since: 0)
+        live.finish(dictation.silence)
+        await live.typing?.value
+        stopEngine(dictation.engine)
+
+        if isSilent {
+            try? FileManager.default.removeItem(at: dictation.file.url)
+            return .failed(dictation.problem == nil ? .noSpeech : .microphoneUnavailable)
+        }
+        guard !live.original.isEmpty else {
+            return await keepRecording(
+                dictation, live.gap == nil ? .noWords : .notTranscribed, detail: live.gap)
+        }
+
+        var entry = liveEntry(live, of: dictation)
+        entry.mayBeIncomplete = live.gap != nil || live.mayMissWords || dictation.problem != nil
+        entry.timings.releaseToInserted = secondsSince(dictation.released)
+        let result: DictationState
+        if dictation.ending == .cancelled {
+            entry.outcome = .cancelled
+            result = .savedToHistoryOnly(.cancelled)
+        } else if let gap = live.gap {
+            entry.detail =
+                dictation.ending == .quit
+                ? "Cadence was closed before the last words were transcribed."
+                : dictation.problem ?? gap
+            result = .failed(.notTranscribed)
+        } else if let reason = live.notTyped {
+            entry.detail = "The end of the text could not be inserted: \(reason.rawValue)."
+            result = .savedToHistoryOnly(.insertionFailed(reason))
+        } else if dictation.problem != nil {
+            // Everything heard was typed, but the person may have spoken on.
+            result = .failed(.microphoneUnavailable)
+        } else if live.text.isBlank {
+            result = .savedToHistoryOnly(.noWords)
+        } else if live.waiting.isEmpty {
+            entry.outcome = .inserted
+            result = .inserted
+        } else {
+            // Quitting: the text is complete, but the end of it was not typed.
+            result = .savedToHistoryOnly(.cancelled)
+        }
+        do {
+            try await use.history.save(entry)
+            dictation.isStored = true
+        } catch {
+            return result == .inserted ? .inserted : .failed(.storageUnavailable)
+        }
+        await use.history.deleteRecordingIfTranscribed(entry.id)
+        return result
     }
 
     // MARK: - Engines
@@ -525,8 +775,10 @@ private final class Dictation {
     var recording: Task<Void, Never>?
     var processing: Task<Void, Never>?
     /// Tidies this dictation only, using what was on screen at the key press.
-    var cleanUp: (@Sendable (String) -> String)?
+    var cleanUp: DictationSession.Dependencies.CleanUp?
     var draft: Draft?
+    /// Set once the person has tapped twice.
+    var live: LiveStream?
     var draftInFlight = false
     var draftsDisabled = false
     var engineReplaced = false

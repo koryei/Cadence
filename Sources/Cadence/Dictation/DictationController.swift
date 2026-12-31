@@ -23,6 +23,8 @@ final class DictationController {
     var isDictating: Bool { isBusy || gesture.isActive }
     private var cancellation: HotkeyGesture.Cancellation?
     private var isHandsFree = false
+    /// Live Stream Mode only types there, whatever comes to the front later.
+    private var startApp: Int32?
     private var tapTimer: Task<Void, Never>?
     private var releaseWatch: Task<Void, Never>?
 
@@ -55,6 +57,7 @@ final class DictationController {
         case .finish: session.release()
         case .handsFree:
             isHandsFree = true
+            session.goLive(in: startApp)
             pill.update { $0.isHandsFree = true }
         case .cancel(let reason): cancel(reason)
         case nil: break
@@ -71,6 +74,7 @@ final class DictationController {
         isBusy = true
         isHandsFree = false
         cancellation = nil
+        startApp = NSWorkspace.shared.frontmostApplication?.processIdentifier
         session.press()
     }
 

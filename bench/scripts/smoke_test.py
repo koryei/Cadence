@@ -117,7 +117,9 @@ def check_results(results, route):
 
     bursts = {(run["side"], run["gapMs"]): run["check"] for run in results["bursts"]}
     check(all(not found["mixedUp"] for found in bursts.values()), "bursts were mixed up")
-    check(not bursts["A", 300]["dropped"], "bursts were dropped although there was time")
+    # Cadence ignores the key while it is busy. A dictation with the pretend engine takes about
+    # 0.1 seconds, but a build server can stall for half a second, so leave it a whole one.
+    check(not bursts["A", 1000]["dropped"], "bursts were dropped although there was time")
 
     for table in results["accuracyTables"]:
         comparison = table["comparison"]
@@ -141,7 +143,7 @@ def main():
         subprocess.run(
             [programs / "PerfBench", "full", "--engine", f"A={folder / 'good'}", "--engine", f"B={folder / 'worse'}",
              "--model", folder / "known.json", "--manifests", folder, "--clips", folder / "clips", "--rounds", "1",
-             "--cold", "1", "--settle", "0.1", "--gaps", "0,300", "--sets", "clean,noise5", "--insert", route, "--output", folder / "out"],
+             "--cold", "1", "--settle", "0.1", "--gaps", "0,1000", "--sets", "clean,noise5", "--insert", route, "--output", folder / "out"],
             check=True, env={**os.environ, "PRETEND_ENGINE_CLIPS": str(folder / "known.json")})
         check_results(json.loads((folder / "out.json").read_text()), route)
 

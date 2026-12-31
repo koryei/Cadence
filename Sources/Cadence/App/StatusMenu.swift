@@ -14,6 +14,10 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         var openSetup: @MainActor () -> Void
         var openHistory: @MainActor () -> Void
         var openSettings: @MainActor () -> Void
+        var transcribeFiles: @MainActor ([URL]) -> Void
+        /// The name of the dropped file being transcribed, if there is one.
+        var transcribing: @MainActor () -> String?
+        var cancelTranscription: @MainActor () -> Void
     }
 
     private let actions: Actions
@@ -28,6 +32,9 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         menu.delegate = self
         menu.autoenablesItems = false
         item.menu = menu
+        if let button = item.button {
+            _ = FileDropTarget(over: button, onDrop: actions.transcribeFiles)
+        }
         updateIcon()
     }
 
@@ -49,6 +56,12 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             menu.addItem(ready)
         case .needsSetup:
             menu.addItem(entry("Finish Setup…", #selector(openSetup)))
+        }
+        if let name = actions.transcribing() {
+            let working = NSMenuItem(title: "Transcribing \(name)", action: nil, keyEquivalent: "")
+            working.isEnabled = false
+            menu.addItem(working)
+            menu.addItem(entry("Cancel Transcription", #selector(cancelTranscription)))
         }
         menu.addItem(.separator())
 
@@ -85,6 +98,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         guard let lastText else { return }
         Clipboard.copy(lastText)
     }
+    @objc private func cancelTranscription() { actions.cancelTranscription() }
     @objc private func openSetup() { actions.openSetup() }
     @objc private func openHistory() { actions.openHistory() }
     @objc private func openSettings() { actions.openSettings() }

@@ -8,7 +8,8 @@ import Foundation
 /// - `ID.wav` is the recording. It is there from the first moment of a
 ///   dictation and is deleted only once a complete transcript is on disk. A
 ///   recording without an entry therefore means Cadence stopped unexpectedly.
-/// - `ID.draft` is a temporary copy of the recording for the engine.
+/// - `ID.draft` is a temporary copy of the recording for the engine, and
+///   `ID.NUMBER.draft` one phrase of it in Live Stream Mode.
 public actor HistoryStore {
     /// Thirty days is long enough to go back for something from last month, and
     /// short enough that years of private speech do not quietly pile up.
@@ -111,8 +112,18 @@ public actor HistoryStore {
         Folder(url: directory).recordingURL(id)
     }
 
+    /// Where a dropped audio file is converted to before it is transcribed. It
+    /// is a copy of the person's own file, so a leftover is deleted at launch.
+    public nonisolated func newImportURL() -> URL {
+        Folder(url: directory).file(UUID(), "import")
+    }
+
     nonisolated func draftURL(_ id: UUID) -> URL {
         Folder(url: directory).file(id, "draft")
+    }
+
+    nonisolated func phraseURL(_ id: UUID, number: Int) -> URL {
+        directory.appendingPathComponent("\(id.uuidString).\(number).draft")
     }
 
     private var folder: Folder { Folder(url: directory) }
@@ -149,8 +160,10 @@ private struct Folder {
 
     /// A problem with one file never stops the others from being recovered.
     func recover() {
-        // Drafts and half-written entries are copies of something still here.
-        for leftover in files(withExtension: "draft") + files(withExtension: "tmp") {
+        // Drafts, imports and half-written entries are copies of something still here.
+        for leftover in files(withExtension: "draft") + files(withExtension: "tmp")
+            + files(withExtension: "import")
+        {
             try? remove(leftover)
         }
         for recording in files(withExtension: "wav") {

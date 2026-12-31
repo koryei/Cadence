@@ -16,7 +16,7 @@ private final class UntouchedPasteboard: PasteboardAccess {
         return PasteboardContents()
     }
     func write(_ contents: PasteboardContents) { writes.withLock { $0 += 1 } }
-    func writePrivately(_ text: String) { writes.withLock { $0 += 1 } }
+    func writePrivately(_ offer: OfferedText) { writes.withLock { $0 += 1 } }
 }
 
 /// Uses real apps, the real clipboard and the real microphone of a build server.
@@ -48,7 +48,9 @@ struct DesktopTests {
         #expect(NSPasteboard.general.string(forType: .string) == "the user's own text")
     }
 
-    @Test func textCarriesOnTheSentenceBeforeTheCursor() async throws {
+    /// Also for a Live Stream phrase, which takes its own way to the cursor.
+    @Test(arguments: [false, true])
+    func textCarriesOnTheSentenceBeforeTheCursor(asPhrase: Bool) async throws {
         let folder = try ScratchFolder()
         try folder.write("I think", to: "note.txt")
         let app = try open("com.apple.TextEdit", [folder.file("note.txt").path])
@@ -64,7 +66,13 @@ struct DesktopTests {
         for _ in 1...5 where screen.cursor == nil { screen = try await screenContext() }
         let inserter = CursorInserter()
         inserter.fitNext(to: screen)
-        #expect(await insert("The plan works.", with: inserter) == .inserted)
+        if asPhrase {
+            let result = await inserter.insertPhrase(
+                "The plan works.", into: app.processIdentifier, permit: TypingPermit())
+            #expect(result == .inserted)
+        } else {
+            #expect(await insert("The plan works.", with: inserter) == .inserted)
+        }
         pause(1.5)
         waitFor { text(of: app) != nil }
         #expect(text(of: app) == "I think the plan works.")
@@ -106,6 +114,30 @@ struct DesktopTests {
         #expect(NSPasteboard.general.string(forType: .string) == "the user's own text")
     }
 
+    /// A busy page reads the clipboard late. It used to get what the user had copied
+    /// before, while Cadence reported success.
+    @Test(arguments: [(1.6, true), (5.0, false)])
+    func aSlowPageNeverGetsTheUsersClipboard(busyFor seconds: Double, arrives: Bool) async throws {
+        let page = """
+            <title>empty</title><textarea autofocus
+            onkeydown="if (event.metaKey) { const end = Date.now() + \(seconds * 1000); while (Date.now() < end); }"
+            oninput="document.title = 'got:' + this.value + ':end'"></textarea>
+            """
+        let (app, folder) = try openInChrome(page)
+        defer { withExtendedLifetime(folder) { _ = app.forceTerminate() } }
+        putOnClipboard("the user's own text")
+
+        let result = await insert("One.", with: CursorInserter(alwaysPastes: true))
+        #expect(result == (arrives ? .inserted : .notInserted(.rejectedByApp)))
+        pause(arrives ? 1.5 : 3.5)
+        let title = windowTitle(of: app) ?? "none"
+        #expect(title.contains("got:One.:end") == arrives, "title: \(title)")
+        #expect(!title.contains("the user's own text"), "title: \(title)")
+        // Given back in the end, whatever the page did.
+        waitFor { NSPasteboard.general.string(forType: .string) == "the user's own text" }
+        #expect(NSPasteboard.general.string(forType: .string) == "the user's own text")
+    }
+
     @Test func passwordFieldsStayEmpty() async throws {
         let page = """
             <title>empty</title><input type=password autofocus
@@ -124,6 +156,13 @@ struct DesktopTests {
         pause(1)
         note("title: \(windowTitle(of: app) ?? "none")")
         #expect(result == .notInserted(.rejectedByApp))
+        // Live Stream Mode may try both again, so it has to know nothing was sent.
+        let inserter = CursorInserter()
+        let (pid, permit) = (app.processIdentifier, TypingPermit())
+        #expect(await inserter.insertPhrase("secret", into: pid, permit: permit) == .notSent(.rejectedByApp))
+        #expect(await inserter.insertPhrase("secret", into: pid + 1, permit: permit)
+            == .notSent(.otherAppInFront))
+        pause(0.5)
         #expect(windowTitle(of: app)?.contains("got") != true)
     }
 
@@ -242,6 +281,13 @@ struct DesktopTests {
         #expect(monitor.isEscapeDown)
         try press(escape, isDown: false, flags: nil)
         try press(61, isDown: false, flags: 0)
+        // Our own Command-V is not typing: it would undo the tap that ends a session.
+        #expect(PasteShortcut.press(key: PasteShortcut.currentKey()))
+        handleEvents(for: 0.3)
+        // If Command seemed to be down still, the next Esc would be a shortcut of macOS.
+        let flags = CGEventSource.flagsState(.combinedSessionState)
+        note("modifiers after pasting: \(flags.rawValue)")
+        #expect(!flags.contains(.maskCommand))
         try press(escape, isDown: true, flags: nil)
         try press(escape, isDown: false, flags: nil)
         // Leaves out Option-Esc, so that a macOS that reports it passes as well.

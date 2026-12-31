@@ -17,6 +17,7 @@ final class Services {
     private let session: DictationSession
     private let monitor: HotkeyMonitor
     private let controller: DictationController
+    private let files: FileTranscription
     private let updater: Updater
     private var loadingNames: Task<Void, Never>?
     private var statusMenu: StatusMenu?
@@ -58,31 +59,30 @@ final class Services {
             parts.beginCleanUp = { [settings, inserter] in
                 let seen = screen.begin()
                 let choices = settings.current
-                return { transcript in
-                    let context = seen.finish()
-                    let style = choices.style(for: context.app)
-                    let text = vocabulary.clean(
-                        transcript, using: context.terms, style: style,
-                        startsLowercase: choices.startsCasualLowercase)
-                    // Code goes in as heard, and saved text exactly as it was saved.
-                    if !style.isCode, !vocabulary.beginsWithSavedText(text) {
-                        inserter.fitNext(to: context)
-                    }
-                    return text
-                }
+                return DictationText(
+                    vocabulary: vocabulary, settings: choices, screen: seen,
+                    fit: inserter.fitNext
+                ).tidy
             }
         }
         session = DictationSession(parts)
         monitor = HotkeyMonitor(choice: settings.current.hotkey)
-        let controller = DictationController(session: session, monitor: monitor, pill: Pill())
+        let pill = Pill()
+        let controller = DictationController(session: session, monitor: monitor, pill: pill)
         self.controller = controller
         // A cancelled dictation never reaches the inserter, so drop its text here.
         controller.didFinish = { [inserter] in inserter.forgetCursor() }
+        files = FileTranscription(
+            session: session, history: history, inserter: inserter, pill: pill,
+            isDictating: { controller.isDictating })
         updater = Updater(
             workFolder: folder.update, isAutomatic: settings.current.updatesAutomatically
-        ) { [session] in
-            .init(
-                isDictating: controller.isDictating, isTranscribing: await !session.isIdle,
+        ) { [session, files] in
+            let isSessionBusy = await !session.isIdle
+            return .init(
+                isDictating: controller.isDictating,
+                // A dropped file is also busy while it is being converted.
+                isTranscribing: isSessionBusy || files.current != nil,
                 hasOpenWindow: AppWindow.isAnyOpen, secondsLeftAlone: LastInput.secondsAgo)
         }
     }
@@ -96,13 +96,23 @@ final class Services {
             return false
         }
         controller.start()
+        // A file goes to the clipboard, so it needs the model and nothing else.
+        files.isReady = { [weak self] in
+            guard let self else { return false }
+            if facts.hasModel { return true }
+            setupWindow.show()
+            return false
+        }
         statusMenu = StatusMenu(
             .init(
                 status: { [weak self] in self?.status ?? .needsSetup },
                 lastText: { [history] in await history.entries().lazy.compactMap(\.text).first },
                 openSetup: { [weak self] in self?.setupWindow.show() },
                 openHistory: { [weak self] in self?.historyWindow.show() },
-                openSettings: { [weak self] in self?.settingsWindow.show() }))
+                openSettings: { [weak self] in self?.settingsWindow.show() },
+                transcribeFiles: { [files] in files.transcribe($0) },
+                transcribing: { [files] in files.current },
+                cancelTranscription: { [files] in files.cancel() }))
         observers.append(Permissions.onAccessibilityChange { [weak self] in self?.refresh() })
         observers.append(PeopleNames.onChange { [weak self] in self?.loadNames(after: .seconds(5)) })
         loadNames()

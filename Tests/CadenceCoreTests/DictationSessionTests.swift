@@ -5,7 +5,7 @@ import Testing
 @testable import CadenceCore
 
 /// A session with stand-ins around it, and real files on disk.
-private final class Rig: Sendable {
+final class Rig: Sendable {
     let folder: TemporaryFolder
     let clock = ManualClock()
     let microphone: FakeMicrophone
@@ -19,7 +19,7 @@ private final class Rig: Sendable {
         microphone: FakeMicrophone = FakeMicrophone(), inserter: FakeInserter = FakeInserter(),
         folder: TemporaryFolder? = nil,
         startEngine: (@Sendable () throws -> any SpeechEngine)? = nil,
-        beginCleanUp: (@Sendable () -> @Sendable (String) -> String)? = nil,
+        beginCleanUp: (@Sendable () -> DictationSession.Dependencies.CleanUp)? = nil,
         startOver: (@Sendable (String) -> (discarded: String, kept: String)?)? = nil,
         cleanUp: @escaping @Sendable (String) -> String = { $0 }
     ) throws {
@@ -48,6 +48,13 @@ private final class Rig: Sendable {
         await state { if case .listening = $0 { true } else { false } }
     }
 
+    /// Presses twice, as far as the session can tell.
+    func goLive(in app: Int32? = 7) async {
+        await press()
+        session.goLive(in: app)
+        await session.waitUntilLive()
+    }
+
     func nextRequest() async -> FakeEngine.Request {
         for await request in requests { return request }
         fatalError("The session went away")
@@ -65,8 +72,12 @@ private final class Rig: Sendable {
     var inserted: [String] { inserter.inserted.withLock { $0 } }
 }
 
+extension DictationSession {
+    func waitUntilLive() async { while !isLive { await Task.yield() } }
+}
+
 /// A lock that can be captured by a closure.
-private final class Locked<Value: Sendable>: Sendable {
+final class Locked<Value: Sendable>: Sendable {
     let value: Mutex<Value>
     init(_ value: Value) { self.value = Mutex(value) }
 }
@@ -108,7 +119,7 @@ struct DictationSessionTests {
         let presses = Locked(0)
         let rig = try Rig(beginCleanUp: {
             let number = presses.value.withLock { $0 += 1; return $0 }
-            return { "\($0) \(number)" }
+            return { text, _ in "\(text) \(number)" }
         })
         for _ in 1...2 {
             await rig.press()
@@ -538,4 +549,61 @@ struct DictationSessionTests {
         // The fake engine answers with the path it was given.
         #expect(rig.inserted.first?.hasSuffix(".wav") == true)
     }
+}
+
+/// An audio file as the app would hand it over: already converted.
+private func droppedFile(in rig: Rig, seconds: Double = 2) throws -> URL {
+    let url = rig.history.newImportURL()
+    let file = try RecordingFile(creating: url)
+    try file.append(speech(seconds))
+    try file.finish()
+    return url
+}
+
+@Test func aDroppedFileIsSavedToHistoryAndNotInserted() async throws {
+    let rig = try Rig(cleanUp: { $0.uppercased() })
+    let url = try droppedFile(in: rig)
+    let transcribed = Task { try await rig.session.transcribeFile(url) }
+    await rig.nextRequest().reply("hello", hitLimit: true)
+    let entry = try #require(try await transcribed.value)
+
+    #expect(entry.text == "HELLO")
+    #expect(entry.mayBeIncomplete)
+    #expect(await rig.history.entry(entry.id) == entry)
+    #expect(rig.inserted.isEmpty)
+    #expect(await rig.session.isIdle)
+}
+
+@Test func dictationGoesFirstAndTheFileIsStartedOver() async throws {
+    let rig = try Rig()
+    let url = try droppedFile(in: rig, seconds: 90)
+    let transcribed = Task { try await rig.session.transcribeFile(url) }
+    let first = await rig.nextRequest()
+
+    await rig.press()
+    #expect(first.engine.isStopped)
+    rig.microphone.hear(speech(1))
+    rig.session.release()
+    await rig.nextRequest().reply("dictated")
+    await rig.result()
+
+    // The whole file again, with a fresh engine.
+    let again = await rig.nextRequest()
+    #expect(again.sampleCount == first.sampleCount)
+    again.reply("from the file")
+
+    #expect(try await transcribed.value?.text == "from the file")
+    #expect(rig.inserted == ["dictated"])
+}
+
+@Test func aCancelledFileLeavesNoEntry() async throws {
+    let rig = try Rig()
+    let url = try droppedFile(in: rig)
+    let transcribed = Task { try await rig.session.transcribeFile(url) }
+    let request = await rig.nextRequest()
+    await rig.session.cancelFile()
+
+    await #expect(throws: CancellationError.self) { _ = try await transcribed.value }
+    #expect(request.engine.isStopped)
+    #expect(await rig.history.entries().isEmpty)
 }
