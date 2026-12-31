@@ -477,7 +477,7 @@ public actor DictationSession {
                 live.noteGap("\(error)")
                 continue
             }
-            if live.isNoise(transcript, in: phrase) { continue }
+            guard live.hasWords(transcript, in: phrase) else { continue }
 
             let original = transcript.text.trimmingCharacters(in: .whitespacesAndNewlines)
             live.add(
@@ -531,7 +531,7 @@ public actor DictationSession {
         }
 
         var entry = liveEntry(live, of: dictation)
-        entry.mayBeIncomplete = live.gap != nil || live.hitLimit
+        entry.mayBeIncomplete = live.gap != nil || live.mayMissWords
         entry.timings.releaseToInserted = secondsSince(dictation.released)
         let result: DictationState
         if dictation.ending == .cancelled {

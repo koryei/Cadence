@@ -44,7 +44,8 @@ final class LiveStream {
     private(set) var isTypingOver = false
     /// Some sound has no text. The recording is needed to get it back.
     private(set) var gap: String?
-    private(set) var hitLimit = false
+    /// Some words may be missing from the text, so the recording is kept.
+    private(set) var mayMissWords = false
 
     /// - Parameter audio: everything since the first press of the key.
     init(audio: [Int16], policy: PhrasePolicy, phraseURL: @escaping (Int) -> URL) {
@@ -111,12 +112,15 @@ final class LiveStream {
         self.original += (self.original.isEmpty ? "" : " ") + original
         text += piece
         waiting += piece
-        if hitLimit { self.hitLimit = true }
+        if hitLimit { mayMissWords = true }
     }
 
-    func isNoise(_ transcript: Transcript, in phrase: Phrase) -> Bool {
-        policy.isNoise(
+    /// False for sounds that are not speech. If that is not certain, it is noted.
+    func hasWords(_ transcript: Transcript, in phrase: Phrase) -> Bool {
+        let verdict = policy.judge(
             transcript, soundSamples: phrase.sampleCount, speechSamples: phrase.speechSamples)
+        if verdict == .doubtful { mayMissWords = true }
+        return verdict == .words
     }
 
     var hasTextToType: Bool { !waiting.isEmpty && !isTypingOver }

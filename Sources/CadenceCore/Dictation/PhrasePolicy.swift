@@ -41,15 +41,24 @@ public struct PhrasePolicy: Sendable, Equatable {
         silence.sampleCount - max(silence.lastSpeechEnd ?? 0, start) >= silenceLimit
     }
 
+    enum Verdict {
+        case words
+        /// Not typed, but it could have been a quiet word, so the recording is kept.
+        case doubtful
+        /// Certainly made up by the engine.
+        case nothing
+    }
+
     /// The engine invents words for clicks and breaths, often the same one over and
-    /// over, and those would be typed. It takes two signs, so that a quiet word is not
-    /// dropped: hardly any loud sound, and a transcript that is doubtful in itself.
-    func isNoise(_ transcript: Transcript, soundSamples: Int, speechSamples: Int) -> Bool {
+    /// over, and those would be typed. Only sounds too short for a word are suspected.
+    func judge(_ transcript: Transcript, soundSamples: Int, speechSamples: Int) -> Verdict {
         let words = transcript.text.split(whereSeparator: \.isWhitespace)
             .filter { $0.contains { $0.isLetter || $0.isNumber } }
-        guard !words.isEmpty else { return true }
-        guard speechSamples < shortestWord else { return false }
-        return transcript.noSpeechProbability >= doubtfulProbability
-            || Double(words.count) > 2 + AudioFormat.seconds(soundSamples) * fastestSpeech
+        if words.isEmpty { return .nothing }
+        guard speechSamples < shortestWord else { return .words }
+        if Double(words.count) > 2 + AudioFormat.seconds(soundSamples) * fastestSpeech {
+            return .nothing
+        }
+        return transcript.noSpeechProbability >= doubtfulProbability ? .doubtful : .words
     }
 }

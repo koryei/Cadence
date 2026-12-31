@@ -56,7 +56,7 @@ def cuts(pcm, policy):
 
 
 def is_noise(text, no_speech, samples, loud):
-    """PhrasePolicy.isNoise: what the app does not type."""
+    """PhrasePolicy.judge: what the app does not type."""
     count = sum(any(c.isalnum() for c in word) for word in text.split())
     if not count:
         return True

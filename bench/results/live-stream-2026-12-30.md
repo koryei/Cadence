@@ -35,8 +35,9 @@ not type a transcript if less than 0.3 s was loud **and** the model itself doubt
 anyone spoke, or it has more words than fit into the time.
 
 Over all 151 clips it dropped 13 transcripts: "Okay" loops, single dots, one "You" and one
-invented sentence. None of them had been said. A real, very quiet word that the model also
-doubts would be dropped too; it stays only in the recording until the session ends.
+invented sentence. None of them had been said. If the dropped text could have been spoken
+in the time, as with "You", the app keeps the recording, so that a very quiet word can
+still be recovered from History.
 
 ## Checking the choice: the 100 clips not used above, 4,747 words
 

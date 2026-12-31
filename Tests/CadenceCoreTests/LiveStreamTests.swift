@@ -175,20 +175,21 @@ struct LiveStreamTests {
     // MARK: - Noise
 
     /// For a click, the engine writes "Okay. Okay. Okay." and says it is unsure.
-    @Test func clicksAreNotTypedButQuietWordsAre() async throws {
+    /// If it might have been a word after all, the recording stays.
+    @Test(arguments: [true, false])
+    func clicksAreNotTypedButQuietWordsAre(isPlausible: Bool) async throws {
         let rig = try Rig()
         await rig.goLive()
         rig.microphone.hear(speech(0.1) + room(1.6))
-        await rig.nextRequest().reply("Okay. Okay.", noSpeech: 0.64)
-        rig.microphone.hear(speech(0.1) + room(1.6))
-        let looped = Array(repeating: "Okay.", count: 30).joined(separator: " ")
-        await rig.nextRequest().reply(looped, noSpeech: 0.51)
+        let words = Array(repeating: "Okay.", count: isPlausible ? 1 : 30)
+        await rig.nextRequest().reply(words.joined(separator: " "), noSpeech: 0.64)
         rig.microphone.hear(speech(0.1) + room(1.6))
         await rig.nextRequest().reply("yes", noSpeech: 0.3)
         rig.microphone.hear(phrase)
         await rig.nextRequest().reply("of course", noSpeech: 0.7)
         #expect(await finished(rig) == .inserted)
         #expect(rig.inserted == ["yes", " of course"])
+        #expect(rig.folder.files("wav").count == (isPlausible ? 1 : 0))
     }
 
     /// Only a longer pause is likely to be the end of a sentence.
