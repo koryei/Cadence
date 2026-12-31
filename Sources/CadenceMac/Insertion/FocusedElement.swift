@@ -17,6 +17,9 @@ struct FocusedElement {
 
     let element: AXUIElement
 
+    /// The same for every description of one field.
+    var identity: UInt { CFHash(element) }
+
     static func find(in app: pid_t) -> Lookup {
         let application = AXUIElementCreateApplication(app)
         AXUIElementSetMessagingTimeout(application, timeout)

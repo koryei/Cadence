@@ -319,6 +319,14 @@ memory (tighter than the 250 MB above), about 22 MB idle, and no worse word erro
    position). Cadence already reads up to 1,000 characters around the cursor for names,
    off the path to insertion and never in password fields; what is new is using the last
    200 for shape. It must never delay the text.
+   Built 2026-12-30, not yet tried on a person's Mac. `CursorFit.swift` holds the rule: a
+   missing space, a lowercase everyday word when a sentence is carried on, and no second
+   bullet or number. The text comes from the read made at the key press, and is used only
+   if the field and cursor are still as they were, so no new question is put to the app.
+   Code, terminals, snippets and dictionary spellings are left alone. History keeps the
+   unfitted text. In Live Stream Mode only the first phrase is fitted; later ones are
+   joined to what was typed. Known limit: a heading followed by a space, on the same
+   line, looks like an unfinished sentence.
 
 ### Zero setup: how 2.0 gets names right
 

@@ -1,5 +1,6 @@
 import CadenceFormatting
 import Foundation
+import Synchronization
 import Testing
 
 @testable import CadenceMac
@@ -13,6 +14,20 @@ struct DictationTextTests {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("no such folder")
         return DictationText(
             vocabulary: VocabularyStore(directory: folder), settings: settings, screen: screen)
+    }
+
+    /// Later phrases are joined to what was typed, never fitted to the old screen.
+    @Test func onlyTheStartOfASessionIsFittedToTheCursor() {
+        let offers = Mutex(0)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("no such folder")
+        let notes = DictationText(
+            vocabulary: VocabularyStore(directory: folder), settings: Settings(),
+            screen: TermCollector(), fit: { _ in offers.withLock { $0 += 1 } })
+
+        _ = notes.tidy("The plan.", after: nil)
+        _ = notes.tidy("The plan.", after: "")
+        _ = notes.tidy("It works.", after: "The plan")
+        #expect(offers.withLock { $0 } == 2)
     }
 
     /// The screen is read once. If the second phrase had forgotten the terminal, its

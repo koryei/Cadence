@@ -48,6 +48,36 @@ struct DesktopTests {
         #expect(NSPasteboard.general.string(forType: .string) == "the user's own text")
     }
 
+    /// Also for a Live Stream phrase, which takes its own way to the cursor.
+    @Test(arguments: [false, true])
+    func textCarriesOnTheSentenceBeforeTheCursor(asPhrase: Bool) async throws {
+        let folder = try ScratchFolder()
+        try folder.write("I think", to: "note.txt")
+        let app = try open("com.apple.TextEdit", [folder.file("note.txt").path])
+        defer { app.forceTerminate() }
+        waitFor { text(of: app) == "I think" }
+        let field = try #require(focusedElement(of: app))
+        var end = CFRange(location: 7, length: 0)
+        let range = try #require(AXValueCreate(.cfRange, &end))
+        AXUIElementSetAttributeValue(field, "AXSelectedTextRange" as CFString, range)
+
+        // The reader can be too slow for a TextEdit that has only just opened.
+        var screen = try await screenContext()
+        for _ in 1...5 where screen.cursor == nil { screen = try await screenContext() }
+        let inserter = CursorInserter()
+        inserter.fitNext(to: screen)
+        if asPhrase {
+            let result = await inserter.insertPhrase(
+                "The plan works.", into: app.processIdentifier, permit: TypingPermit())
+            #expect(result == .inserted)
+        } else {
+            #expect(await insert("The plan works.", with: inserter) == .inserted)
+        }
+        pause(1.5)
+        waitFor { text(of: app) != nil }
+        #expect(text(of: app) == "I think the plan works.")
+    }
+
     /// Someone can switch apps while a slow clipboard is being read.
     @Test func nothingIsPastedIntoAnotherApp() async throws {
         let folder = try ScratchFolder()
@@ -116,7 +146,9 @@ struct DesktopTests {
         let (app, folder) = try openInChrome(page)
         defer { withExtendedLifetime(folder) { _ = app.forceTerminate() } }
         noteFocus()
-        let terms = try await screenTerms()
+        let screen = try await screenContext()
+        let terms = screen.terms
+        #expect(screen.cursor == nil)
         // The names of apps show that the reader did run.
         #expect(!terms.isEmpty)
         #expect(terms.allSatisfy { $0.source == .application })
@@ -291,9 +323,13 @@ struct DesktopTests {
 
     /// Waits without blocking the main thread, which the reader needs at first.
     private func screenTerms() async throws -> [ScreenTerm] {
-        let terms = ScreenReader().begin()
+        try await screenContext().terms
+    }
+
+    private func screenContext() async throws -> ScreenContext {
+        let seen = ScreenReader().begin()
         try await Task.sleep(for: .seconds(1))
-        return terms.finish().terms
+        return seen.finish()
     }
 
     /// The folder holds the page and has to outlive the app.

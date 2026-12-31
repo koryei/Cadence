@@ -8,6 +8,8 @@ final class DictationController {
     /// Asked before each dictation. If it returns false, it has already shown
     /// the user what is missing.
     var isReady: () -> Bool = { true }
+    /// Called after each dictation, however it ended.
+    var didFinish: () -> Void = {}
 
     private let session: DictationSession
     private let monitor: HotkeyMonitor
@@ -103,6 +105,7 @@ final class DictationController {
             gesture.reset()
             followGesture()
             isBusy = false
+            didFinish()
             if let message = PillMessage(state, cancellation: cancellation) {
                 pill.show(message)
             } else {

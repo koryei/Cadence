@@ -10,12 +10,19 @@ public final class DictationText: Sendable {
     private let vocabulary: VocabularyStore
     private let settings: Settings
     private let screen: TermCollector
+    private let fit: @Sendable (ScreenContext) -> Void
     private let context = Mutex<ScreenContext?>(nil)
 
-    public init(vocabulary: VocabularyStore, settings: Settings, screen: TermCollector) {
+    /// - Parameter fit: called when the text about to be typed may be fitted to
+    ///   what stands before the cursor.
+    public init(
+        vocabulary: VocabularyStore, settings: Settings, screen: TermCollector,
+        fit: @escaping @Sendable (ScreenContext) -> Void = { _ in }
+    ) {
         self.vocabulary = vocabulary
         self.settings = settings
         self.screen = screen
+        self.fit = fit
     }
 
     /// - Parameter before: what this session wrote so far, or nil for a dictation
@@ -33,6 +40,11 @@ public final class DictationText: Sendable {
         let text = vocabulary.clean(
             transcript, using: context.terms, style: style,
             startsLowercase: settings.startsCasualLowercase)
+        // Only the start of a session meets the text that was there before. Code
+        // goes in as heard, and saved text exactly as it was saved.
+        if before?.isEmpty ?? true, !style.isCode, !vocabulary.beginsWithSavedText(text) {
+            fit(context)
+        }
         guard let before else { return text }
         return TranscriptFormatter.phrase(text, from: transcript, after: before, style: style)
     }
