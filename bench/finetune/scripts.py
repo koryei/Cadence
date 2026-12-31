@@ -188,6 +188,23 @@ Do you know what {person} likes to eat?
 There is no actual reason to wait.
 What I mean is that {team} needs more time.""".split("\n"),
 }
+# Beginnings that BEGINNINGS uses for false starts, here as the start of what is really meant.
+KEEP_MORE = """What I want is {thing} by {day}.
+What we need is a quiet room in {place}.
+The thing is, {team} already has {thing}.
+I think we should move {meeting} to {day}.
+I think {person} is right about {tech}.
+We should ask {person} before {day}.
+We should buy {count} chairs, not {count}.
+Can we meet in {place} at {time}?
+Maybe if {person} helps, we can finish {thing} by {day}.
+Let's just take the train to {place}.
+I was going to call {person}, but {team} got there first.
+Could you tell me where {thing} is?
+So the budget is {money}, and that includes {thing}.
+{meeting} is on {day}. No changes there.
+I like {place}, and I like {place} even more.
+{person} said it was fine, and {person} said so too.""".split("\n")
 CUES = ["no wait", "sorry", "I mean", "no", "actually no", "or rather", "make that", "no sorry", "wait no", "scratch that", "actually"]
 BEGINNINGS = ["I think we", "So the", "Can we", "What I want", "We should", "I was going to", "Maybe if", "Let's just", "The thing is, we", "Could you"]
 FILLERS = ["um", "uh", "um", "uh", "you know", "I mean", "like"]
@@ -250,21 +267,33 @@ def stumble(r, said):
     return said
 
 
-def sentence(r, part):
+def sentence(r, part, more=False):
     kind = r.random()
-    if kind < .18:
-        said, meant = fill(r, r.choice(KEEP[part]), False)
+    if kind < (.3 if more else .18):
+        said, meant = fill(r, r.choice(KEEP[part] + KEEP_MORE * more), False)
         return (stumble(r, said) if r.random() < .3 else said), meant
     said, meant = fill(r, r.choice(FRAMES[part]), kind > .72)
-    if r.random() < .06:  # a whole sentence taken back
-        other, _ = fill(r, r.choice(FRAMES[part]), False)
-        return f"{other} {r.choice(['Scratch that.', 'No, scratch that.', 'Actually, scratch that.'])} {said}", meant
+    if r.random() < .06:
+        # Clearing by voice is off unless a person switches it on, so the model must write this
+        # down as it was said. Taught to drop the sentence, it began to drop others too.
+        other, kept = fill(r, r.choice(FRAMES[part]), False)
+        clear = r.choice(["Scratch that.", "No, scratch that.", "Actually, scratch that."])
+        return f"{other} {clear} {said}", f"{kept} {clear} {meant}"
     return (stumble(r, said) if r.random() < .5 else said), meant
 
 
-def dictation(r, part):
-    """One recording: a list of (said, meant), a sentence each."""
-    return [sentence(r, part) for _ in range(r.choice([1, 1, 2, 2, 3, 3, 4, 5]))]
+def dictation(r, part, more=False):
+    """One recording: a list of (said, meant), a sentence each.
+
+    `more` adds what the first exploratory run lacked: beginnings such as "I think we" that are
+    meant, and sentences alike in a row, which the model had begun to melt into one.
+    """
+    out = [sentence(r, part, more) for _ in range(r.choice([1, 1, 2, 2, 3, 3, 4, 5]))]
+    if more and r.random() < .3:
+        frame, at = r.choice([f for f in FRAMES[part] if "{" in f]), r.randint(0, len(out))
+        alike = [fill(r, frame, r.random() < .2) for _ in range(r.choice([2, 2, 3]))]
+        out[at:at] = [(stumble(r, said) if r.random() < .3 else said, meant) for said, meant in alike]
+    return out
 
 
 if __name__ == "__main__":

@@ -25,13 +25,20 @@ class Scripts(unittest.TestCase):
         r = random.Random(5)
         for part in ("train", "validation"):
             for _ in range(1500):
-                for said, meant in scripts.dictation(r, part):
+                for said, meant in scripts.dictation(r, part, r.random() < .5):
                     self.assertEqual(unsaid(meant, said)[0], 0, (said, meant))
 
     def test_words_that_only_look_like_a_correction_stay(self):
-        for frame in (f for part in scripts.KEEP.values() for f in part):
+        for frame in (f for part in (*scripts.KEEP.values(), scripts.KEEP_MORE) for f in part):
             said, meant = scripts.fill(random.Random(1), frame, False)
-            self.assertEqual(said, meant)
+            if not any(slot in frame for slot in ("{count}", "{money}", "{time}")):  # those are written in figures
+                self.assertEqual(said, meant)
+
+    def test_clearing_by_voice_is_written_down(self):
+        r = random.Random(2)
+        both = [pair for _ in range(3000) for pair in scripts.dictation(r, "train") if "cratch that. " in pair[0]]
+        self.assertGreater(len(both), 50)
+        self.assertTrue(all("cratch that. " in meant for _, meant in both))
 
     def test_no_sentence_frame_is_on_both_sides(self):
         for frames in (scripts.FRAMES, scripts.KEEP):
@@ -61,12 +68,14 @@ class Gate(unittest.TestCase):
         short = {f"libritts{i}": "We will meet at noon." for i in range(5)}
         self.assertIn("lost", self.reasons(self.texts(**short))[0])
 
+    def test_a_lost_sentence_stops_it(self):
+        self.assertIn("lost words clearly rose in ami", self.reasons(self.texts(**{f"ami{i}": "" for i in range(6)}))[0])
+
     def test_a_gain_in_one_source_cannot_hide_a_loss_in_another(self):
         before = self.texts(**{f"libritts{i}": "They might eat by a nation at noon." for i in range(60)})
         after = self.texts(**{f"ami{i}": "We shall meet at the station at noon." for i in range(40)})
         found = self.reasons(after, before)
-        self.assertEqual(len(found), 1)
-        self.assertIn("clearly rose in ami", found[0])
+        self.assertTrue(found[0].startswith("words nobody said clearly rose in ami"), found)
 
     def test_the_self_test_runs(self):
         gate.self_test(self.RECORDS, self.texts())

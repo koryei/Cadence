@@ -54,19 +54,20 @@ class Sentence:
 class Writer:
     """Appends windows to NAME.PART.jsonl and their sound to NAME.PART.pcm."""
 
-    def __init__(self, folder, name, part):
-        self.name, self.part, self.at, self.count = name, part, 0, 0
-        self.rows = (folder / f"{name}.{part}.jsonl").open("w")
-        self.sound = (folder / f"{name}.{part}.pcm").open("wb")
+    def __init__(self, folder, name, part, piece=""):
+        self.name, self.part, self.piece, self.at, self.count = name, part, piece, 0, 0
+        self.rows = (folder / f"{name}{piece}.{part}.jsonl").open("w", buffering=1)  # a line at a time, so a stop loses little
+        self.sound = (folder / f"{name}{piece}.{part}.pcm").open("wb")
 
     def add(self, speaker, pcm, sentences, cut=None):
         """`cut` is the time at which a sentence starts that the window does not hold to its end."""
         said, meant = (SPACE.join(filter(None, (getattr(s, k) for s in sentences))) for k in ("said", "meant"))
-        row = {"id": f"{self.name}-{self.part}-{self.count}", "source": self.name, "speaker": speaker, "at": self.at,
+        row = {"id": f"{self.name}{self.piece}-{self.part}-{self.count}", "source": self.name, "speaker": speaker, "at": self.at,
                "samples": len(pcm), "said": said, "meant": meant, "cut": cut,
                "sentences": [[round(s.start, 2), round(s.end, 2), s.meant] for s in sentences if s.meant]}
-        self.rows.write(json.dumps(row) + "\n")
         self.sound.write(pcm.astype("<i2").tobytes())
+        self.sound.flush()  # the sound first, so that every row has its sound
+        self.rows.write(json.dumps(row) + "\n")
         self.at += len(pcm)
         self.count += 1
 
@@ -302,12 +303,12 @@ def open_voice(models):
 
 def speak(job):
     """One dictation: its sound, and its sentences with their times."""
-    part, seed = job
+    part, seed, more = job
     r = random.Random(f"{part}-{seed}")
     voice, speed = r.choice(VOICES[part]), r.uniform(0.9, 1.3)
     clips, sentences, at = [np.zeros(int(r.uniform(0.1, 0.5) * RATE), np.int16)], [], 0.0
     at = len(clips[0]) / RATE
-    for said, meant in scripts.dictation(r, part):
+    for said, meant in scripts.dictation(r, part, more):
         sound, rate = VOICE.create(said, voice=voice, speed=speed, lang="en-gb" if voice[0] == "b" else "en-us")
         sound = resample(sound, rate)
         pause = np.zeros(int(r.uniform(0.1, 0.8) * RATE), np.int16)
@@ -317,11 +318,13 @@ def speak(job):
     return voice, np.concatenate(clips), sentences
 
 
-def build_synthetic(data, count, workers, models):
+def build_synthetic(data, first, count, workers, models):
     with multiprocessing.Pool(workers, open_voice, (models,)) as pool:
-        for part, number in (("validation", 260), ("train", count)):
-            writer = Writer(data / "windows", "synthetic", part)
-            for voice, sound, sentences in pool.imap(speak, [(part, seed) for seed in range(number)], chunksize=4):
+        for part, start, number in (("validation", 0, 260), ("train", first, count)):
+            if first and part == "validation":
+                continue
+            writer = Writer(data / "windows", "synthetic", part, f"-{first}" if first else "")
+            for voice, sound, sentences in pool.imap(speak, [(part, seed, first > 0) for seed in range(start, number)], chunksize=4):
                 if len(sound) <= WINDOW * RATE or part == "validation":
                     writer.add(voice, sound, sentences)
                 if writer.count % 200 == 0:
@@ -342,13 +345,13 @@ def check(data, manifest):
     banned = set().union(*(phrases(c[key]) for c in clips for key in ("reference", "spoken")))
     people, faults = collections.defaultdict(set), []
     for path in sorted((data / "windows").glob("*.jsonl")):
-        source, part = path.name.split(".")[:2]
+        part = path.name.split(".")[1]
         rows = [json.loads(line) for line in path.read_text().splitlines()]
         people[part] |= {row["speaker"] for row in rows}
         left = said = 0
         for row in rows:
-            if source not in ("ami", "libritts", "synthetic"):
-                faults.append(f"{row['id']}: {source} is not an approved source")
+            if row["source"] not in ("ami", "libritts", "synthetic"):
+                faults.append(f"{row['id']}: {row['source']} is not an approved source")
             if unsaid(row["meant"], row["said"])[0]:
                 faults.append(f"{row['id']}: the meant text holds a word nobody said")
             if phrases(row["said"]) & banned or phrases(row["meant"]) & banned:
@@ -374,6 +377,7 @@ def main():
     parser.add_argument("--voice-models", type=pathlib.Path, help="the folder with kokoro-v1.0.onnx and voices-v1.0.bin")
     parser.add_argument("--hours", type=float, default=12, help="libritts: hours of training sound")
     parser.add_argument("--count", type=int, default=2600, help="synthetic: training dictations")
+    parser.add_argument("--first", type=int, default=0, help="synthetic: a second set from this number on, in files of its own (see scripts.dictation)")
     parser.add_argument("--workers", type=int, default=10)
     args = parser.parse_args()
     (args.data / "windows").mkdir(parents=True, exist_ok=True)
@@ -382,7 +386,7 @@ def main():
     elif args.what == "libritts":
         build_libritts(args.data, args.hours)
     elif args.what == "synthetic":
-        build_synthetic(args.data, args.count, args.workers, args.voice_models)
+        build_synthetic(args.data, args.first, args.count, args.workers, args.voice_models)
     elif not check(args.data, args.voicearena):
         sys.exit("The data must not be used.")
 
