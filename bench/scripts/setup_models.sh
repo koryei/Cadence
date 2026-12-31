@@ -2,8 +2,9 @@
 # Fetches the stronger speech models to compare with base.en, about 940 MB. Safe to rerun:
 # finished steps are skipped. Needs Apple's command line tools for the expander.
 #
-# The engine reads only 16-bit models, so the two quantized ones are expanded first. They
-# then show the accuracy of quantizing, but not its speed or memory. See bench/README.md.
+# The two quantized models are also expanded to 16 bits, because the engine cannot read the
+# 5-bit one. Expanded models show the accuracy of quantizing, but not its speed or memory.
+# See bench/README.md.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 MODELS=https://huggingface.co/ggerganov/whisper.cpp/resolve/main

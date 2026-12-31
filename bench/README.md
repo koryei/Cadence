@@ -92,13 +92,12 @@ bench/scripts/setup_models.sh     # downloads about 940 MB, uses 1.9 GB of space
 bench/perf.sh full --model A=models/ggml-base.en.bin --model B=models/ggml-small.en.bin
 ```
 
-The engine cannot read quantized models, which store each weight in about 5 or 8 bits
-instead of 16. Its loader refuses them and its GPU code only reads 16-bit weights.
-[`unquantize.cpp`](scripts/unquantize.cpp) therefore expands them to 16 bits, as
-`models/ggml-small.en-q5_1-as-fp16.bin` and `-q8_0-as-fp16.bin`. **Only the accuracy of
-these files means anything:** the lost precision stays lost, but they are as large as the
-original, so their speed and memory are those of `small.en`. That is enough to decide
-whether quantized weights are worth teaching to the engine.
+Quantized models store each weight in about 5 or 8 bits instead of 16. The engine reads the
+8-bit one, `models/ggml-small.en-q8_0.bin`, directly, so all its results count. It refuses the
+5-bit one. [`unquantize.cpp`](scripts/unquantize.cpp) therefore expands both to 16 bits, as
+`models/ggml-small.en-q5_1-as-fp16.bin` and `-q8_0-as-fp16.bin`. **Only the accuracy of these
+two files means anything:** the lost precision stays lost, but they are as large as the
+original, so their speed and memory are those of `small.en`.
 
 ### Try difficult conditions
 
