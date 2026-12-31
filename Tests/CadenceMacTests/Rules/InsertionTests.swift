@@ -68,6 +68,38 @@ struct InsertionRulesTests {
     }
 }
 
+struct OfferedTextTests {
+    /// Trying again would otherwise insert the text twice.
+    @Test func aPasteReportedAsFailedNeverArrives() {
+        let offer = OfferedText("Hello")
+        #expect(offer.withdraw())
+        #expect(offer.take() == "")
+        #expect(offer.takenAt == nil)
+    }
+
+    @Test func aPasteThatArrivedIsNeverReportedAsFailed() {
+        let offer = OfferedText("Hello")
+        #expect(offer.take() == "Hello")
+        #expect(!offer.withdraw())
+        #expect(offer.take() == "Hello")
+    }
+
+    /// The app would paste what the user had copied before.
+    @Test func theClipboardIsNotReturnedBeforeTheAppHasReadIt() {
+        #expect(!ClipboardLoan.isOver(age: .seconds(1), sinceTaken: nil))
+        #expect(!ClipboardLoan.isOver(age: .seconds(5), sinceTaken: .milliseconds(10)))
+        #expect(ClipboardLoan.isOver(age: .seconds(5), sinceTaken: .seconds(1)))
+    }
+
+    @Test func aClipboardManagerDoesNotEndTheLoanEarly() {
+        #expect(!ClipboardLoan.isOver(age: .milliseconds(500), sinceTaken: .milliseconds(490)))
+    }
+
+    @Test func anAppThatHangsDoesNotKeepTheClipboard() {
+        #expect(ClipboardLoan.isOver(age: .seconds(10), sinceTaken: nil))
+    }
+}
+
 struct PasteboardSwapTests {
     private let picture = PasteboardContents(items: [
         [.init(type: "public.png", data: Data([1, 2])), .init(type: "public.tiff", data: Data([3]))],
@@ -78,7 +110,7 @@ struct PasteboardSwapTests {
         _ text: String, with swap: inout PasteboardSwap, on pasteboard: FakePasteboard
     ) -> Int {
         let original = swap.original(on: pasteboard)
-        return swap.place(text, keeping: original, on: pasteboard)
+        return swap.place(OfferedText(text), keeping: original, on: pasteboard)
     }
 
     @Test func everythingComesBack() {
@@ -89,6 +121,16 @@ struct PasteboardSwapTests {
         swap.giveBack(id, on: pasteboard)
         #expect(pasteboard.read() == picture)
         #expect(!swap.isActive)
+    }
+
+    @Test func quittingReturnsTheUsersContents() {
+        let pasteboard = FakePasteboard(picture)
+        var swap = PasteboardSwap()
+        _ = paste("Hello", with: &swap, on: pasteboard)
+        swap.giveBackNow(on: pasteboard)
+        #expect(pasteboard.read() == picture)
+        swap.giveBackNow(on: pasteboard)
+        #expect(pasteboard.read() == picture)
     }
 
     @Test func somethingCopiedInTheMeantimeStays() {
@@ -108,6 +150,7 @@ struct PasteboardSwapTests {
         // The first restore is due while the second paste is still under way.
         swap.giveBack(first, on: pasteboard)
         #expect(pasteboard.read() == .text("Two"))
+        #expect(!swap.isCurrent(first) && swap.isCurrent(second))
         swap.giveBack(second, on: pasteboard)
         #expect(pasteboard.read() == picture)
     }
@@ -128,5 +171,5 @@ private final class FakePasteboard: PasteboardAccess {
     func write(_ contents: PasteboardContents) {
         state.withLock { $0 = (contents, $0.count + 1) }
     }
-    func writePrivately(_ text: String) { write(.text(text)) }
+    func writePrivately(_ offer: OfferedText) { write(.text(offer.text)) }
 }

@@ -74,7 +74,7 @@ When its input closes, including when the app crashes, the engine exits.
 | Default to the `base.en` model | Published figures suggest `small.en` misses the 500 ms limit |
 | Tidy text with fixed rules in the standard mode | Rules take almost no time. They remove "um" and "uh" and fix basic punctuation and capitals |
 | Put AI cleanup in an optional Polished mode, off by default | It probably cannot finish within 500 ms |
-| Insert text through Accessibility; paste only where that is unsupported | This leaves the clipboard alone in most apps. When pasting, Cadence restores the clipboard straight afterwards |
+| Insert text through Accessibility; paste only where that is unsupported | This leaves the clipboard alone in most apps. When pasting, Cadence restores the clipboard once the app has read the text |
 | Save the recording until its transcript is safely stored | Principle 1 |
 | Start the engine at key press and transcribe during pauses | A source study found that loading and transcribing after release cannot get far below today's speed. The work has to start earlier |
 | No paid Apple Developer membership | Owner's decision. See how people install Cadence, below |
