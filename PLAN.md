@@ -302,10 +302,9 @@ request of its own, so that any of them can be taken out again.
    What is cleared, text and audio, stays in History.
 4. **Learning from corrections** watches for 4 seconds after the text is inserted.
 
-**For the owner to record:** the choice of a style per app, the casual chat style and the
-"start over" switch are settings, so they are exceptions to principle 6, "One good default
-beats a setting". `PRINCIPLES.md` is only changed with the owner's approval, and this has
-not been added there.
+The choice of a style per app, the casual chat style and the "start over" switch are
+settings. The owner approved them as exceptions to principle 6, "One good default beats a
+setting", on 2026-12-30. See `PRINCIPLES.md`.
 
 **Why "start over" works at release and not while the key is held.** The only text we have
 during a recording is the draft made at a pause of 0.3 seconds, and a draft cannot tell a
