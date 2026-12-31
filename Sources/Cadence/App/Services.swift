@@ -55,14 +55,20 @@ final class Services {
         // Without a matcher nothing would use the names, so the screen stays unread.
         if matcher != nil {
             let screen = ScreenReader()
-            parts.beginCleanUp = { [settings] in
+            parts.beginCleanUp = { [settings, inserter] in
                 let seen = screen.begin()
                 let choices = settings.current
                 return { transcript in
                     let context = seen.finish()
-                    return vocabulary.clean(
-                        transcript, using: context.terms, style: choices.style(for: context.app),
+                    let style = choices.style(for: context.app)
+                    let text = vocabulary.clean(
+                        transcript, using: context.terms, style: style,
                         startsLowercase: choices.startsCasualLowercase)
+                    // Code goes in as heard, and saved text exactly as it was saved.
+                    if !style.isCode, !vocabulary.beginsWithSavedText(text) {
+                        inserter.fitNext(to: context)
+                    }
+                    return text
                 }
             }
         }
@@ -70,6 +76,8 @@ final class Services {
         monitor = HotkeyMonitor(choice: settings.current.hotkey)
         let controller = DictationController(session: session, monitor: monitor, pill: Pill())
         self.controller = controller
+        // A cancelled dictation never reaches the inserter, so drop its text here.
+        controller.didFinish = { [inserter] in inserter.forgetCursor() }
         updater = Updater(
             workFolder: folder.update, isAutomatic: settings.current.updatesAutomatically
         ) { [session] in

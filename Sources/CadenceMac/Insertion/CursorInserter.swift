@@ -1,5 +1,6 @@
 import AppKit
 import CadenceCore
+import CadenceFormatting
 import Carbon.HIToolbox
 import Synchronization
 
@@ -28,6 +29,8 @@ public final class CursorInserter: TextInserter, @unchecked Sendable {
     /// Apps that claimed to insert text but did not, so that only the first
     /// dictation into them pays for finding out.
     private var deafApps: Set<pid_t> = []
+    /// Read at the key press of the dictation that is inserted next.
+    private let cursor = Mutex<CursorSnapshot?>(nil)
 
     private let alwaysPastes: Bool
     private let corrections: CorrectionWatcher?
@@ -52,13 +55,28 @@ public final class CursorInserter: TextInserter, @unchecked Sendable {
         self.corrections = corrections
     }
 
+    /// The next text is fitted to what stood before the cursor, if the field is
+    /// still as it was. Nothing is read from the other app to do so.
+    public func fitNext(to screen: ScreenContext) {
+        cursor.withLock { $0 = screen.cursor }
+    }
+
+    /// Call when a dictation has ended, whether or not its text was inserted.
+    public func forgetCursor() {
+        cursor.withLock { $0 = nil }
+    }
+
     public func insert(_ text: String) async -> InsertionResult {
+        let before = cursor.withLock { snapshot in
+            defer { snapshot = nil }
+            return snapshot
+        }
         switch await Target.find(for: text) {
         case .ownWindow(let result): return result
         case .none: return .notInserted(.noTextField)
         case .app(let app, let pasteKey):
             guard AXIsProcessTrusted() else { return .notInserted(.permissionMissing) }
-            return await insert(text, into: app, pasteKey: pasteKey)
+            return await insert(text, into: app, pasteKey: pasteKey, after: before)
         }
     }
 
@@ -75,13 +93,14 @@ public final class CursorInserter: TextInserter, @unchecked Sendable {
     // MARK: - Steps
 
     private func insert(
-        _ text: String, into app: pid_t, pasteKey: CGKeyCode
+        _ text: String, into app: pid_t, pasteKey: CGKeyCode, after cursor: CursorSnapshot?
     ) async -> InsertionResult {
         let attempt = InsertionAttempt()
         return await withCheckedContinuation { continuation in
             let answer = SingleAnswer(continuation)
             queue.async { [self] in
-                answer.give(perform(text, app: app, pasteKey: pasteKey, attempt: attempt))
+                answer.give(
+                    perform(text, app: app, pasteKey: pasteKey, cursor: cursor, attempt: attempt))
             }
             DispatchQueue.global().asyncAfter(deadline: .now() + Self.timeLimit) {
                 if attempt.giveUp() { answer.give(.notInserted(.rejectedByApp)) }
@@ -90,7 +109,8 @@ public final class CursorInserter: TextInserter, @unchecked Sendable {
     }
 
     private func perform(
-        _ text: String, app: pid_t, pasteKey: CGKeyCode, attempt: InsertionAttempt
+        _ text: String, app: pid_t, pasteKey: CGKeyCode, cursor: CursorSnapshot?,
+        attempt: InsertionAttempt
     ) -> InsertionResult {
         let started = ContinuousClock.now
         var element: FocusedElement?
@@ -102,6 +122,12 @@ public final class CursorInserter: TextInserter, @unchecked Sendable {
         let field = element?.describe()
         guard ContinuousClock.now - started < Self.longestDescription else {
             return .notInserted(.rejectedByApp)
+        }
+        var text = text
+        if let element, let field,
+            let before = cursor?.textBefore(in: element.identity, content: field.content)
+        {
+            text = CursorFit.fit(text, after: before)
         }
 
         switch InsertionRules.firstStep(
