@@ -1,8 +1,17 @@
 diff --git a/src/decoder.blood b/src/decoder.blood
-index d014c36..1d38d9d 100644
+index b62377f..2812b00 100644
 --- a/src/decoder.blood
 +++ b/src/decoder.blood
-@@ -61,38 +61,38 @@ pub fn Decoder.open(g: Gpu, m: Model, l: Lanes, en: Encoder) -> Decoder needs {
+@@ -27,7 +27,7 @@ pub struct Pick { pub token: u32, pub logprob: f32, pub no_speech: f32 }
+ pub struct Decoder {
+     pub cfg: Config
+     pub n_slots: u32
+-    /// Logits [rows of the last step][51864].
++    /// Logits [rows of the last step][51864]. With one row, only those its ranges allow are new.
+     pub logits: Buf
+     priv kc: Buf
+     priv vc: Buf
+@@ -74,40 +74,40 @@ pub fn Decoder.open(g: Gpu, m: Model, l: Lanes, en: Encoder) -> Decoder needs {
      let rd = rows * d * 4
      let full: Vec<u8> = []
      for _r in 0u32..MAX_ROWS { full.push_u32_le(CROSS_CAP) }
@@ -58,13 +67,17 @@ index d014c36..1d38d9d 100644
 +        ranges: g.buffer(rows * 16)?.label("decoder ranges"),
          mask: mask,
 -        out: g.buffer(rows * 16)?,
+-        state: g.buffer(8)?,
+-        picks: g.buffer(SAMPLE_LEN.to_u64() * 16)?,
 +        out: g.buffer(rows * 16)?.label("decoder out"),
++        state: g.buffer(8)?.label("decoder state"),
++        picks: g.buffer(SAMPLE_LEN.to_u64() * 16)?.label("decoder picks"),
+         queued: [],
          mm: DecMatmulPipes.open(g, l)?,
          attn: DecAttnPipes.open(g, l)?,
-         ops: OpsPipes.open(g, l)?,
-@@ -106,9 +106,9 @@ pub fn Decoder.grow(mut dc: Decoder, g: Gpu, en: Encoder) needs { GpuSys } fails
+@@ -122,9 +122,9 @@ pub fn Decoder.fit(mut dc: Decoder, g: Gpu, en: Encoder) needs { GpuSys } fails
      dc.vc = en.vc
-     if en.n_slots <= dc.n_slots { return }
+     if en.n_slots == dc.n_slots { return }
      let bytes = en.n_slots.to_u64() * dc.self_stride.to_u64() * 2
 -    let ks = g.buffer(bytes)?
 +    let ks = g.buffer(bytes)?.label("decoder ks")
@@ -74,18 +87,30 @@ index d014c36..1d38d9d 100644
      dc.ks.free()
      dc.vs.free()
      dc.ks = ks
-@@ -145,7 +145,10 @@ pub fn Decoder.step(dc: Decoder, g: Gpu, m: Model, rows: [Row], want_no_speech:
+@@ -136,10 +136,13 @@ pub fn Decoder.fit(mut dc: Decoder, g: Gpu, en: Encoder) needs { GpuSys } fails
+ /// returns one pick per row in the same order. `want_no_speech` is set on a window's first step.
+ pub fn Decoder.step(dc: Decoder, g: Gpu, m: Model, rows: [Row], want_no_speech: bool) -> Vec<Pick> needs { GpuSys } fails { GpuError } {
+     dc.write_inputs(rows)?
++    probe_step("decoder.inputs")
+     let e = g.begin()?
+     dc.enc_step(e, m, rows.len().to_u32(), want_no_speech)?
+     e.submit()?
++    probe_step("decoder.encode")
+     let _span = e.wait()?
++    probe_step("decoder.gpu")
+     read_picks(dc.out, 0, rows.len())?
+ }
+ 
+@@ -174,6 +177,8 @@ priv fn Decoder.enc_step(dc: Decoder, e: Enc, m: Model, b: u32, want_no_speech:
      let w = m.weights
      let d = dc.cfg.d
      let hh = dc.cfg.n_head
-+    probe_step("decoder.inputs")
-     let e = g.begin()?
 +    e.label("decoder step", b)
 +    e.stage("embed", 0)
      dc.ops.enc_embed(e, z(dc.tok), z(dc.pos), w, m.embed, m.dec_pos, z(dc.a), z(dc.b), b)?
      e.barrier()?
      dc.ops.enc_add_ln(e, z(dc.a), z(dc.b), w, m.dec[0].self_attn.ln, z(dc.h), z(dc.y), b, d, b)?
-@@ -155,6 +158,7 @@ pub fn Decoder.step(dc: Decoder, g: Gpu, m: Model, rows: [Row], want_no_speech:
+@@ -183,6 +188,7 @@ priv fn Decoder.enc_step(dc: Decoder, e: Enc, m: Model, b: u32, want_no_speech:
      let n_layers = m.dec.len()
      for l in 0u64..n_layers {
          let blk = m.dec[l]
@@ -93,7 +118,7 @@ index d014c36..1d38d9d 100644
          let s = blk.self_attn
          let .Some(c) = blk.cross else { fail GpuError { message: "decoder layer $l has no cross attention" } }
          let ks = At { buf: dc.ks, off: l * self_layer }
-@@ -190,11 +194,15 @@ pub fn Decoder.step(dc: Decoder, g: Gpu, m: Model, rows: [Row], want_no_speech:
+@@ -218,8 +224,10 @@ priv fn Decoder.enc_step(dc: Decoder, e: Enc, m: Model, b: u32, want_no_speech:
          dc.ops.enc_add_ln(e, z(dc.h), z(dc.o), w, next, z(dc.h), z(dc.y), b, d, b)?
          e.barrier()?
      }
@@ -102,14 +127,9 @@ index d014c36..1d38d9d 100644
      e.barrier()?
 +    e.stage("pick", 0)
      dc.ops.enc_pick(e, z(dc.logits), z(dc.ranges), z(dc.mask), z(dc.out), N_VOCAB, b, want_no_speech)?
-     e.submit()?
-+    probe_step("decoder.encode")
-     let _span = e.wait()?
-+    probe_step("decoder.gpu")
-     let raw: Vec<u8> = Vec.filled(n * 16, 0u8)
-     dc.out.read(0, mut raw)?
-     let picks: Vec<Pick> = []
-@@ -205,6 +213,7 @@ pub fn Decoder.step(dc: Decoder, g: Gpu, m: Model, rows: [Row], want_no_speech:
+ }
+ 
+@@ -235,6 +243,7 @@ priv fn read_picks(b: Buf, first: u64, n: u64) -> Vec<Pick> needs { GpuSys } fai
              no_speech: std.f32.from_bits(std.bytes.load_u32_le(raw, 16 * i + 8)),
          })
      }
@@ -117,7 +137,39 @@ index d014c36..1d38d9d 100644
      picks
  }
  
-@@ -259,6 +268,7 @@ pub fn Decoder.greedy(dc: Decoder, g: Gpu, m: Model, slots: [u32], mut step_ns:
+@@ -261,6 +270,7 @@ priv fn Decoder.queue_step(mut dc: Decoder, g: Gpu, m: Model, step: u32) needs {
+     dc.ops.enc_advance(e, z(dc.out), next, step)?
+     e.submit()?
+     dc.queued.push(e)
++    probe_step("decoder.encode")
+ }
+ 
+ /// `greedy` for one slot, with the next step always queued. May leave steps in the queue that are no
+@@ -273,6 +283,7 @@ priv fn Decoder.greedy_one(mut dc: Decoder, g: Gpu, m: Model, slot: u32, mut ste
+     state.push_u32_le(TS_BEGIN)
+     state.push_u32_le(TS_BEGIN)
+     dc.state.write(0, state)?
++    probe_step("decoder.inputs")
+     let toks: Vec<u32> = []
+     let sum: f64 = 0.0
+     let no_speech: f32 = 0.0
+@@ -285,6 +296,7 @@ priv fn Decoder.greedy_one(mut dc: Decoder, g: Gpu, m: Model, slot: u32, mut ste
+         }
+         let oldest = dc.queued.remove(0) catch { std.NotFound { .. } => fail GpuError { message: "no decoder step is queued" } }
+         let _span = oldest.wait()?
++        probe_step("decoder.gpu")
+         let p = read_picks(dc.picks, step.to_u64(), 1)?[0]
+         let t1 = std.perf.now_ns()
+         step_ns.push(t1 - t0)
+@@ -292,6 +304,7 @@ priv fn Decoder.greedy_one(mut dc: Decoder, g: Gpu, m: Model, slot: u32, mut ste
+         if p.token >= N_VOCAB { fail GpuError { message: "the decoder found no valid token at position $step" } }
+         if step == 0 { no_speech = p.no_speech }
+         sum += p.logprob.to_f64()
++        probe_step("decoder.choose")
+         if p.token == EOT { break }
+         toks.push(p.token)
+     }
+@@ -349,6 +362,7 @@ pub fn Decoder.greedy(mut dc: Decoder, g: Gpu, m: Model, slots: [u32], mut step_
              }
          }
          step += 1
@@ -126,11 +178,15 @@ index d014c36..1d38d9d 100644
      let out: Vec<Decoded> = []
      for i in 0u64..n {
 diff --git a/src/encoder.blood b/src/encoder.blood
-index 8eddd2f..82eb43f 100644
+index 00343e2..a3f1ea2 100644
 --- a/src/encoder.blood
 +++ b/src/encoder.blood
-@@ -48,30 +48,30 @@ pub fn Encoder.open(g: Gpu, m: Model, l: Lanes, n_slots: u32) -> Encoder needs {
-     let td = ctx * d * 4
+@@ -68,16 +68,16 @@ pub fn Encoder.open(g: Gpu, m: Model, l: Lanes, n_slots: u32) -> Encoder needs {
+     // Six columns, or more for a model so narrow that x1 and h1 or the mel step need the room.
+     let work_bytes: u64 = MEL_SCRATCH
+     for need in [6 * td, x1_bytes + 2 * td] { if need > work_bytes { work_bytes = need } }
+-    let work = g.buffer(work_bytes)?
++    let work = g.buffer(work_bytes)?.label("encoder work")
      let slot_ids: Vec<u8> = []
      for i in 0u32..MAX_ROWS { slot_ids.push_u32_le(i) }
 -    let slots = g.buffer(MAX_ROWS.to_u64() * 4)?
@@ -144,43 +200,20 @@ index 8eddd2f..82eb43f 100644
 +        kc: g.buffer(n_slots.to_u64() * slot_stride * 2)?.label("encoder kc"),
 +        vc: g.buffer(n_slots.to_u64() * slot_stride * 2)?.label("encoder vc"),
          slot_stride: slot_stride.to_u32(),
--        x1: g.buffer(WIN.to_u64() * 256 * 4)?,
--        conv: g.buffer(td)?,
--        y: g.buffer(td)?,
--        ck: g.buffer(layers * td)?,
--        cv: g.buffer(layers * td)?,
--        h1: g.buffer(WIN.to_u64() * d * 4)?,
--        x2: g.buffer(3 * td)?,
--        h: g.buffer(td)?,
--        q: g.buffer(td)?,
--        k: g.buffer(td)?,
--        v: g.buffer(td)?,
--        a: g.buffer(td)?,
--        o: g.buffer(td)?,
--        g: g.buffer(4 * td)?,
-+        x1: g.buffer(WIN.to_u64() * 256 * 4)?.label("encoder x1"),
-+        conv: g.buffer(td)?.label("encoder conv"),
-+        y: g.buffer(td)?.label("encoder y"),
-+        ck: g.buffer(layers * td)?.label("encoder ck"),
-+        cv: g.buffer(layers * td)?.label("encoder cv"),
-+        h1: g.buffer(WIN.to_u64() * d * 4)?.label("encoder h1"),
-+        x2: g.buffer(3 * td)?.label("encoder x2"),
-+        h: g.buffer(td)?.label("encoder h"),
-+        q: g.buffer(td)?.label("encoder q"),
-+        k: g.buffer(td)?.label("encoder k"),
-+        v: g.buffer(td)?.label("encoder v"),
-+        a: g.buffer(td)?.label("encoder a"),
-+        o: g.buffer(td)?.label("encoder o"),
-+        g: g.buffer(4 * td)?.label("encoder g"),
+         work: work,
+         x1: At { buf: work, off: 0 },
+@@ -94,7 +94,7 @@ pub fn Encoder.open(g: Gpu, m: Model, l: Lanes, n_slots: u32) -> Encoder needs {
+         ck: At { buf: work, off: 2 * td },
+         cv: At { buf: work, off: (2 + CROSS_GROUP) * td },
          slots: slots,
 -        zero: g.buffer(16)?,
 +        zero: g.buffer(16)?.label("encoder zero"),
          mm: EncMatmulPipes.open(g, l)?,
          att: EncAttnPipes.open(g, l)?,
          ops: OpsPipes.open(g, l)?,
-@@ -83,9 +83,9 @@ pub fn Encoder.open(g: Gpu, m: Model, l: Lanes, n_slots: u32) -> Encoder needs {
- pub fn Encoder.grow(mut en: Encoder, g: Gpu, n_slots: u32) needs { GpuSys } fails { GpuError } {
-     if n_slots <= en.n_slots { return }
+@@ -107,9 +107,9 @@ pub fn Encoder.open(g: Gpu, m: Model, l: Lanes, n_slots: u32) -> Encoder needs {
+ pub fn Encoder.fit(mut en: Encoder, g: Gpu, n_slots: u32) needs { GpuSys } fails { GpuError } {
+     if n_slots == en.n_slots { return }
      let bytes = n_slots.to_u64() * en.slot_stride.to_u64() * 2
 -    let kc = g.buffer(bytes)?
 +    let kc = g.buffer(bytes)?.label("encoder kc")
@@ -190,46 +223,46 @@ index 8eddd2f..82eb43f 100644
      en.kc.free()
      en.vc.free()
      en.kc = kc
-@@ -106,6 +106,7 @@ pub fn Encoder.enc_window(en: Encoder, e: Enc, mel: Mel, first: u32, n: u32) nee
- pub fn Encoder.enc_body(en: Encoder, e: Enc, m: Model) needs { GpuSys } fails { GpuError } {
+@@ -130,6 +130,7 @@ pub fn Encoder.enc_window(en: Encoder, e: Enc, mel: Mel, first: u32, n: u32) nee
+ pub fn Encoder.enc_conv(en: Encoder, e: Enc, m: Model) needs { GpuSys } fails { GpuError } {
      let w = m.weights
      let d = en.cfg.d
 +    e.stage("conv", 0)
-     en.mm.enc(e, w, m.conv1, at0(en.x1), at0(en.h1), WIN, true)?
+     en.mm.enc(e, w, m.conv1, en.x1, en.h1, WIN, true)?
      e.barrier()?
-     en.ops.enc_unfold2(e, at0(en.h1), at0(en.x2), WIN, CTX, d, 2)?
-@@ -118,6 +119,7 @@ pub fn Encoder.enc_body(en: Encoder, e: Enc, m: Model) needs { GpuSys } fails {
+     en.ops.enc_unfold2(e, en.h1, en.x2, WIN, CTX, d, 2)?
+@@ -148,6 +149,7 @@ pub fn Encoder.enc_blocks(en: Encoder, e: Enc, m: Model) needs { GpuSys } fails
      for i in 0u64..n_layers {
          let b = m.enc[i]
          let s = b.self_attn
 +        e.stage("block", i.to_u32())
-         en.mm.enc(e, w, s.q, at0(en.y), at0(en.q), CTX, false)?
-         en.mm.enc(e, w, s.k, at0(en.y), at0(en.k), CTX, false)?
-         en.mm.enc(e, w, s.v, at0(en.y), at0(en.v), CTX, false)?
-@@ -143,6 +145,7 @@ pub fn Encoder.enc_cross(en: Encoder, e: Enc, m: Model, slot: u32) needs { GpuSy
-     if slot >= en.n_slots { fail GpuError { message: "slot $slot of ${en.n_slots}" } }
-     let w = m.weights
-     let td = CTX.to_u64() * en.cfg.d.to_u64() * 4
-+    e.stage("cross matmul", 0)
-     for l in 0u64..m.dec.len() {
-         let .Some(c) = m.dec[l].cross else { fail GpuError { message: "decoder layer $l has no cross attention" } }
-         en.mm.enc(e, w, c.k, at0(en.y), At { buf: en.ck, off: l * td }, CTX, false)?
-@@ -150,6 +153,7 @@ pub fn Encoder.enc_cross(en: Encoder, e: Enc, m: Model, slot: u32) needs { GpuSy
-     }
-     e.barrier()?
-     let layer = en.cfg.n_head.to_u64() * CTX.to_u64() * 64 * 2
-+    e.stage("cross store", 0)
-     for l in 0u64..m.dec.len() {
-         let sl = At { buf: en.slots, off: 4 * slot.to_u64() }
-         en.ops.enc_kv_store(e, At { buf: en.ck, off: l * td }, At { buf: en.kc, off: l * layer }, sl, at0(en.zero), CTX, CTX, en.cfg.n_head, CTX, en.slot_stride)?
-@@ -160,9 +164,14 @@ pub fn Encoder.enc_cross(en: Encoder, e: Enc, m: Model, slot: u32) needs { GpuSy
+         en.mm.enc(e, w, s.q, en.y, en.q, CTX, false)?
+         en.mm.enc(e, w, s.k, en.y, en.k, CTX, false)?
+         en.mm.enc(e, w, s.v, en.y, en.v, CTX, false)?
+@@ -181,12 +183,14 @@ pub fn Encoder.enc_cross(en: Encoder, e: Enc, m: Model, slot: u32) needs { GpuSy
+         let end = if first + CROSS_GROUP < n_layers { first + CROSS_GROUP } else { n_layers }
+         // The group before this one must be stored before its K and V are overwritten.
+         if first > 0 { e.barrier()? }
++        e.stage("cross matmul", first.to_u32())
+         for l in first..end {
+             let .Some(c) = m.dec[l].cross else { fail GpuError { message: "decoder layer $l has no cross attention" } }
+             en.mm.enc(e, w, c.k, en.y, en.ck.plus((l - first) * td), CTX, false)?
+             en.mm.enc(e, w, c.v, en.y, en.cv.plus((l - first) * td), CTX, false)?
+         }
+         e.barrier()?
++        e.stage("cross store", first.to_u32())
+         for l in first..end {
+             en.ops.enc_kv_store(e, en.ck.plus((l - first) * td), At { buf: en.kc, off: l * layer }, sl, at0(en.zero), CTX, CTX, en.cfg.n_head, CTX, en.slot_stride)?
+             en.ops.enc_kv_store(e, en.cv.plus((l - first) * td), At { buf: en.vc, off: l * layer }, sl, at0(en.zero), CTX, CTX, en.cfg.n_head, CTX, en.slot_stride)?
+@@ -198,10 +202,15 @@ pub fn Encoder.enc_cross(en: Encoder, e: Enc, m: Model, slot: u32) needs { GpuSy
  /// One whole window: mel frames `first` to `first + n` into slot `slot`.
  pub fn Encoder.run(en: Encoder, g: Gpu, m: Model, mel: Mel, first: u32, n: u32, slot: u32) -> GpuSpan needs { GpuSys } fails { GpuError } {
      let e = g.begin()?
 +    e.label("encoder", slot)
 +    e.stage("mel window", 0)
      en.enc_window(e, mel, first, n)?
-     en.enc_body(e, m)?
+     en.enc_conv(e, m)?
+     en.enc_blocks(e, m)?
      en.enc_cross(e, m, slot)?
      e.submit()?
 -    e.wait()?
@@ -271,10 +304,10 @@ index b5cbcda..7b5573f 100644
  
  /// `v[2 * lane + k]` is `row * 8 + col` of the k-th element that `lane` holds.
 diff --git a/src/lanes.blood b/src/lanes.blood
-index bfa0d9e..8c23f5d 100644
+index 651f0fc..f7473b1 100644
 --- a/src/lanes.blood
 +++ b/src/lanes.blood
-@@ -133,9 +133,11 @@ pub fn run_lanes(g: Gpu, m: Model, mel: Mel, en: Encoder, dc: Decoder, cuts: [u3
+@@ -133,9 +133,11 @@ pub fn run_lanes(g: Gpu, m: Model, mel: Mel, en: Encoder, mut dc: Decoder, cuts:
          for j in 0u64..live.len() {
              let i = live[j]
              let r = res[j]
@@ -287,13 +320,13 @@ index bfa0d9e..8c23f5d 100644
      Transcript { windows: windows, lanes: lanes, times: times }
  }
 diff --git a/src/main.blood b/src/main.blood
-index ac17d0c..d1eb6cd 100644
+index 88e2aff..4ea3448 100644
 --- a/src/main.blood
 +++ b/src/main.blood
-@@ -47,13 +47,18 @@ priv fn transcribe(args: [str]) needs { GpuSys, std.sys.Stdio } fails { GpuError
+@@ -48,13 +48,18 @@ priv fn transcribe(args: [str]) needs { GpuSys, std.sys.Stdio } fails { GpuError
      let g = Gpu.open()?
      let l = Lanes.probe(g)?
-     let m = open_model(g, args[1])?
+     let m = open_model(g, args[1], "")?
 +    probe_stage("model.index")
      let w = try { Wav.open(g, args[2])? } catch { GpuError { message } => fail GpuError { message: about(args[2], message) } }
      let t1 = std.perf.now_ns()
@@ -306,19 +339,22 @@ index ac17d0c..d1eb6cd 100644
 +    probe_stage("encoder.open")
      let dc = Decoder.open(g, m, l, en)?
 +    probe_stage("decoder.open")
-     let tr = run_lanes(g, m, mel, en, dc, cuts)?
+     let tr = run_lanes(g, m, mel, en, mut dc, cuts)?
      let t3 = std.perf.now_ns()
      let rt = RunTimes { load_ns: t1 - t0, mel_ns: t2 - t1, encode_ns: tr.times.encode_ns, decode_ns: tr.times.decode_ns, total_ns: t3 - t0 }
-@@ -67,6 +72,8 @@ priv fn transcribe(args: [str]) needs { GpuSys, std.sys.Stdio } fails { GpuError
+@@ -68,8 +73,11 @@ priv fn transcribe(args: [str]) needs { GpuSys, std.sys.Stdio } fails { GpuError
          "json" => out_bytes(json_out(tr, rt))?
          _ => out_bytes(text_out(m.vocab, tr))?
      }
 +    probe_stage("answer")
-+    probe_report("transcribe", 0)
      if stats { std.sys.Stdio.eprintln(stats_text(tr, rt)) }
+     dc.settle()
++    probe_step("spare step")
++    probe_report("transcribe", 0)
  }
  
-@@ -94,6 +101,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } {
+ /// Names the file in an error that does not name it already.
+@@ -96,6 +104,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } {
      let command = if args.len() > 0 { args[0].clone() } else { "help" }
      provide { GpuSys } {
          try {
@@ -327,10 +363,10 @@ index ac17d0c..d1eb6cd 100644
                  "selfcheck" => selfcheck()?
                  "info" => {
 diff --git a/src/mel.blood b/src/mel.blood
-index f85b34b..047ea04 100644
+index 37e5f7f..083776d 100644
 --- a/src/mel.blood
 +++ b/src/mel.blood
-@@ -26,32 +26,39 @@ pub fn Mel.run_with(g: Gpu, m: Model, w: Wav, p: MelPipes) -> Mel needs { GpuSys
+@@ -33,29 +33,36 @@ pub fn Mel.run_with(g: Gpu, m: Model, w: Wav, p: MelPipes, scratch: Buf) -> Mel
      // Frames n and n + 1 can still overlap the last samples; OpenAI's maximum includes them.
      // Frame t overlaps the audio while 160 t - 200 <= n_samples - 1.
      let n_ext = if w.n_samples == 0 { 1u32 } else { ((w.n_samples.to_u64() + 199) / 160 + 1).to_u32() }
@@ -343,13 +379,8 @@ index f85b34b..047ea04 100644
 -    let fmax = g.buffer(n_ext.to_u64() * 4)?
 +    let fmax = g.buffer(n_ext.to_u64() * 4)?.label("mel fmax")
      defer fmax.free()
-     let rows = if n_ext < MEL_GROUP { n_ext } else { MEL_GROUP }
--    let x = g.buffer(rows.to_u64() * 416 * 4)?
-+    let x = g.buffer(rows.to_u64() * 416 * 4)?.label("mel x")
-     defer x.free()
--    let spec = g.buffer(rows.to_u64() * 402 * 4)?
-+    let spec = g.buffer(rows.to_u64() * 402 * 4)?.label("mel spec")
-     defer spec.free()
+     let x = At { buf: scratch, off: 0 }
+     let spec = At { buf: scratch, off: MEL_GROUP.to_u64() * X_ROW }
      let pcm = At { buf: w.buf, off: w.data_off }
 +    probe_step("mel.buffers")
      let e = g.begin()?
@@ -358,13 +389,13 @@ index f85b34b..047ea04 100644
      while first < n_ext {
          let k = if n_ext - first < MEL_GROUP { n_ext - first } else { MEL_GROUP }
 +        e.stage("mel unfold", first)
-         p.audio.enc_unfold(e, pcm, At { buf: x, off: 0 }, At { buf: energy, off: 0 }, first, k, w.n_samples)?
+         p.audio.enc_unfold(e, pcm, x, At { buf: energy, off: 0 }, first, k, w.n_samples)?
          e.barrier()?
 +        e.stage("mel dft", first)
-         p.mm.enc_f32(e, m.weights, m.dft, At { buf: x, off: 0 }, At { buf: spec, off: 0 }, k)?
+         p.mm.enc_f32(e, m.weights, m.dft, x, spec, k)?
          e.barrier()?
 +        e.stage("mel log", first)
-         p.audio.enc_mel_log(e, At { buf: spec, off: 0 }, At { buf: m.weights, off: m.filters }, At { buf: logmel, off: 0 }, At { buf: fmax, off: 0 }, first, k)?
+         p.audio.enc_mel_log(e, spec, At { buf: m.weights, off: m.filters }, At { buf: logmel, off: 0 }, At { buf: fmax, off: 0 }, first, k)?
          e.barrier()?
          first += k
      }
@@ -375,7 +406,7 @@ index f85b34b..047ea04 100644
      let fb: Vec<u8> = Vec.filled(n_ext.to_u64() * 4, 0u8)
      fmax.read(0, mut fb)?
      let gmax = std.f32.from_bits(std.bytes.load_u32_le(fb, 0))
-@@ -63,5 +70,6 @@ pub fn Mel.run_with(g: Gpu, m: Model, w: Wav, p: MelPipes) -> Mel needs { GpuSys
+@@ -67,5 +74,6 @@ pub fn Mel.run_with(g: Gpu, m: Model, w: Wav, p: MelPipes, scratch: Buf) -> Mel
      if n > 0 { energy.read(0, mut eb)? }
      let en: Vec<u64> = []
      for i in 0u64..n.to_u64() { en.push(std.bytes.load_u32_le(eb, 8 * i).to_u64() | (std.bytes.load_u32_le(eb, 8 * i + 4).to_u64() << 32)) }
@@ -383,10 +414,10 @@ index f85b34b..047ea04 100644
      Mel { buf: logmel, n_frames: n, gmax: gmax, energy: en, span: span }
  }
 diff --git a/src/metal.blood b/src/metal.blood
-index 4f1a9a6..d1a0143 100644
+index 545a5f7..99cf18f 100644
 --- a/src/metal.blood
 +++ b/src/metal.blood
-@@ -25,6 +25,12 @@ pub shareable extern service GpuSys {
+@@ -28,6 +28,12 @@ pub shareable extern service GpuSys {
      priv fn wb_cb_commit(cb: u64, enc: u64) -> i32 = "wb_cb_commit";
      priv fn wb_cb_wait(cb: u64, mut out_t0: u64, mut out_t1: u64) -> i32 = "wb_cb_wait";
      priv fn wb_release(handle: u64) = "wb_release";
@@ -399,7 +430,7 @@ index 4f1a9a6..d1a0143 100644
  }
  
  pub struct GpuError { pub message: str }
-@@ -67,8 +73,10 @@ pub fn Gpu.open() -> Gpu needs { GpuSys } fails { GpuError } {
+@@ -70,8 +76,10 @@ pub fn Gpu.open() -> Gpu needs { GpuSys } fails { GpuError } {
      let dev: u64 = 0
      let queue: u64 = 0
      check(GpuSys.wb_device_open(mut dev, mut queue))?
@@ -410,7 +441,7 @@ index 4f1a9a6..d1a0143 100644
      Gpu { dev: dev, queue: queue, lib: lib }
  }
  
-@@ -151,3 +159,30 @@ pub fn Enc.wait(e: Enc) -> GpuSpan needs { GpuSys } fails { GpuError } {
+@@ -171,3 +179,30 @@ pub fn Enc.wait(e: Enc) -> GpuSpan needs { GpuSys } fails { GpuError } {
      check(GpuSys.wb_cb_wait(e.cb, mut t0, mut t1))?
      GpuSpan { start_ns: t0, end_ns: t1 }
  }
@@ -442,10 +473,10 @@ index 4f1a9a6..d1a0143 100644
 +/// What is encoded from here on is the GPU stage `name`. Only right after a barrier or `Gpu.begin`.
 +pub fn Enc.stage(e: Enc, name: str, index: u32) needs { GpuSys } { GpuSys.wb_probe_gpu_stage(e.cb, e.enc, name, index) }
 diff --git a/src/metal_bridge.m b/src/metal_bridge.m
-index e67b21e..8b0f417 100644
+index 1e00304..ecd74a2 100644
 --- a/src/metal_bridge.m
 +++ b/src/metal_bridge.m
-@@ -7,6 +7,7 @@
+@@ -9,6 +9,7 @@
  #include <sys/stat.h>
  #include <unistd.h>
  #include "metal_bridge.h"
@@ -453,7 +484,7 @@ index e67b21e..8b0f417 100644
  
  static const char wb_msl[] = {
  #embed "kernels/common.metal"
-@@ -29,6 +30,8 @@ static int32_t wb_fail(const char *msg) { strlcpy(wb_err, msg ? msg : "unknown e
+@@ -31,6 +32,8 @@ static int32_t wb_fail(const char *msg) { strlcpy(wb_err, msg ? msg : "unknown e
  static int32_t wb_fail_ns(NSError *e, const char *fb) { return wb_fail(e ? e.localizedDescription.UTF8String : fb); }
  static uint64_t wb_keep(id o) { return (uint64_t)(uintptr_t)(__bridge_retained void *)o; }
  #define WB_OBJ(T, h) ((__bridge T)(void *)(uintptr_t)(h))
@@ -462,7 +493,7 @@ index e67b21e..8b0f417 100644
  
  uint64_t wb_last_error(uint8_t *buf, size_t len) {
      size_t n = strlen(wb_err);
-@@ -42,6 +45,7 @@ int32_t wb_device_open(uint64_t *out_dev, uint64_t *out_queue) {
+@@ -44,6 +47,7 @@ int32_t wb_device_open(uint64_t *out_dev, uint64_t *out_queue) {
          id<MTLCommandQueue> q = [d newCommandQueue];
          if (!q) return wb_fail("no command queue");
          *out_dev = wb_keep(d); *out_queue = wb_keep(q);
@@ -470,7 +501,7 @@ index e67b21e..8b0f417 100644
          return 0;
      }
  }
-@@ -58,6 +62,7 @@ uint64_t wb_device_info(uint64_t dev, uint32_t what) {
+@@ -60,6 +64,7 @@ uint64_t wb_device_info(uint64_t dev, uint32_t what) {
  }
  int32_t wb_map_file(uint64_t dev, const uint8_t *path, size_t path_len, uint64_t *out_buf, uint64_t *out_file_len) {
      @autoreleasepool {
@@ -478,7 +509,7 @@ index e67b21e..8b0f417 100644
          char p[4096];
          if (path_len >= sizeof p) return wb_fail("path too long");
          memcpy(p, path, path_len); p[path_len] = 0;
-@@ -74,14 +79,17 @@ int32_t wb_map_file(uint64_t dev, const uint8_t *path, size_t path_len, uint64_t
+@@ -76,6 +81,7 @@ int32_t wb_map_file(uint64_t dev, const uint8_t *path, size_t path_len, uint64_t
              options:MTLResourceStorageModeShared
              deallocator:^(void *ptr, NSUInteger len) { munmap(ptr, len); }];
          if (!b) { munmap(m, map_len); return wb_fail("newBufferWithBytesNoCopy failed"); }
@@ -486,6 +517,7 @@ index e67b21e..8b0f417 100644
          *out_buf = wb_keep(b); *out_file_len = (uint64_t)st.st_size;
          return 0;
      }
+@@ -140,8 +146,10 @@ int32_t wb_buffer_same(uint64_t a, uint64_t b, uint64_t len) {
  }
  int32_t wb_buffer_new(uint64_t dev, uint64_t len, uint64_t *out_buf) {
      @autoreleasepool {
@@ -496,7 +528,7 @@ index e67b21e..8b0f417 100644
          *out_buf = wb_keep(b);
          return 0;
      }
-@@ -119,6 +127,7 @@ int32_t wb_library_new(uint64_t dev, uint64_t *out_lib) {
+@@ -179,6 +187,7 @@ int32_t wb_library_new(uint64_t dev, uint64_t *out_lib) {
  int32_t wb_pipeline_new(uint64_t dev, uint64_t lib, const uint8_t *name, size_t name_len,
                          const uint32_t *consts, size_t n_consts, uint64_t *out_pipe) {
      @autoreleasepool {
@@ -504,7 +536,7 @@ index e67b21e..8b0f417 100644
          NSError *e = nil;
          NSString *s = [[NSString alloc] initWithBytes:name length:name_len encoding:NSUTF8StringEncoding];
          MTLFunctionConstantValues *v = [MTLFunctionConstantValues new];
-@@ -127,6 +136,7 @@ int32_t wb_pipeline_new(uint64_t dev, uint64_t lib, const uint8_t *name, size_t
+@@ -187,6 +196,7 @@ int32_t wb_pipeline_new(uint64_t dev, uint64_t lib, const uint8_t *name, size_t
          if (!f) return wb_fail_ns(e, "kernel not found");
          id<MTLComputePipelineState> p = [WB_OBJ(id<MTLDevice>, dev) newComputePipelineStateWithFunction:f error:&e];
          if (!p) return wb_fail_ns(e, "pipeline failed");
@@ -512,7 +544,7 @@ index e67b21e..8b0f417 100644
          *out_pipe = wb_keep(p);
          return 0;
      }
-@@ -152,57 +162,66 @@ int32_t wb_residency_new(uint64_t dev, uint64_t queue, const uint64_t *bufs, siz
+@@ -212,57 +222,66 @@ int32_t wb_residency_new(uint64_t dev, uint64_t queue, const uint64_t *bufs, siz
  }
  int32_t wb_cb_begin(uint64_t queue, uint64_t *out_cb, uint64_t *out_enc) {
      @autoreleasepool {
@@ -589,12 +621,12 @@ index e67b21e..8b0f417 100644
 -void wb_release(uint64_t h) { if (h) { id o = (__bridge_transfer id)(void *)(uintptr_t)h; (void)o; } }
 +void wb_release(uint64_t h) { wb_probe_buffer_freed(h); if (h) { id o = (__bridge_transfer id)(void *)(uintptr_t)h; (void)o; } }
 diff --git a/src/model.blood b/src/model.blood
-index 52be5b6..67b119f 100644
+index 8c4711e..ed3db57 100644
 --- a/src/model.blood
 +++ b/src/model.blood
-@@ -237,7 +237,8 @@ priv fn dft_bytes() -> Vec<u8> {
- 
- pub fn Model.open(g: Gpu, path: str) -> Model needs { GpuSys } fails { GpuError } {
+@@ -294,7 +294,8 @@ pub fn Model.open(g: Gpu, path: str) -> Model needs { GpuSys } fails { GpuError
+ pub fn Model.open_with(g: Gpu, path: str, prepared: str) -> Model needs { GpuSys } fails { GpuError } {
+     let stamp = FileStamp.of(path)?
      let file_len: u64 = 0
 -    let file = g.map_file(path, mut file_len)?
 +    let file = g.map_file(path, mut file_len)?.label("model file")
@@ -602,7 +634,7 @@ index 52be5b6..67b119f 100644
      let head: Vec<u8> = Vec.filled(if file_len < HEAD_MAX { file_len } else { HEAD_MAX }, 0u8)
      file.read(0, mut head)?
      need(head, file_len, 0, 48, "the header")?
-@@ -254,6 +255,8 @@ pub fn Model.open(g: Gpu, path: str) -> Model needs { GpuSys } fails { GpuError
+@@ -311,6 +312,8 @@ pub fn Model.open_with(g: Gpu, path: str, prepared: str) -> Model needs { GpuSys
      let pos: u64 = FILTERS_AT + filters_len
      let vocab = read_vocab(head, file_len, mut pos, cfg.n_vocab)?
  
@@ -611,7 +643,7 @@ index 52be5b6..67b119f 100644
      // Walk every tensor header; nothing is copied until the whole file checks out.
      let tensors: Vec<Tensor> = []
      let seen: Map<str, u64> = Map.new()
-@@ -280,6 +283,8 @@ pub fn Model.open(g: Gpu, path: str) -> Model needs { GpuSys } fails { GpuError
+@@ -337,6 +340,8 @@ pub fn Model.open_with(g: Gpu, path: str, prepared: str) -> Model needs { GpuSys
          if t.ty != ty { fail GpuError { message: "tensor ${t.name} has type ${t.ty}, expected type $ty" } }
      }
  
@@ -620,23 +652,34 @@ index 52be5b6..67b119f 100644
      // Layout: each tensor at the next multiple of 256, then the filters and the DFT matrix.
      let index: Vec<Entry> = []
      let cursor: u64 = 0
-@@ -301,7 +306,8 @@ pub fn Model.open(g: Gpu, path: str) -> Model needs { GpuSys } fails { GpuError
-     let total = align256(dft_off + DFT_ROWS.to_u64() * dft_row)
- 
-     // New Metal buffers start zeroed, so conv1's padding columns are 0.
--    let weights = g.buffer(total)?
-+    let weights = g.buffer(total)?.label("weights")
-+    probe_stage("model.buffer")
-     for i in 0u64..tensors.len() {
-         let t = tensors[i]
-         let e = index[i]
-@@ -313,7 +319,9 @@ pub fn Model.open(g: Gpu, path: str) -> Model needs { GpuSys } fails { GpuError
+@@ -360,10 +365,11 @@ pub fn Model.open_with(g: Gpu, path: str, prepared: str) -> Model needs { GpuSys
+     let mark = seal(index, stamp, total)
+     let ready: Option<Buf> = if prepared == "" { .None } else { map_prepared(g, prepared, mark, total) }
+     let weights = match ready {
+-        .Some(b) => b
++        .Some(b) => b.label("prepared weights")
+         .None => {
+             // New Metal buffers start zeroed, so conv1's padding columns are 0.
+-            let copy = g.buffer(total + SEAL_BYTES)?
++            let copy = g.buffer(total + SEAL_BYTES)?.label("weights")
++            probe_stage("model.buffer")
+             for i in 0u64..tensors.len() {
+                 let t = tensors[i]
+                 let e = index[i]
+@@ -375,13 +381,16 @@ pub fn Model.open_with(g: Gpu, path: str, prepared: str) -> Model needs { GpuSys
+                 }
+             }
+             file.copy_to(FILTERS_AT, copy, filters, filters_len)?
++            probe_stage("model.copy")
+             copy.write(dft_off, dft_bytes())?
++            probe_stage("model.dft")
+             copy.write(total, mark)?
+             copy
          }
      }
-     file.copy_to(FILTERS_AT, weights, filters, filters_len)?
-+    probe_stage("model.copy")
-     weights.write(dft_off, dft_bytes())?
-+    probe_stage("model.dft")
+     // Everything needed is in `weights`. Keeping the file mapped would keep a second set of weights.
+     file.free()
++    probe_stage("model.unmap")
  
      let at: Map<str, u64> = Map.new()
      for i in 0u64..index.len() { at.insert(index[i].name.clone(), i) }
@@ -1078,13 +1121,13 @@ index 0000000..0a868ae
 +    step_began = wb_probe_now(); // writing the report belongs to no step
 +}
 diff --git a/src/session.blood b/src/session.blood
-index e03b73e..4cf65ce 100644
+index 8c552f4..9ebc670 100644
 --- a/src/session.blood
 +++ b/src/session.blood
-@@ -86,11 +86,15 @@ priv fn Session.open(path: str) -> Session needs { GpuSys } fails { GpuError } {
+@@ -89,11 +89,15 @@ priv fn Session.open(path: str, prepared: str) -> Session needs { GpuSys } fails
      let g = Gpu.open()?
      let l = Lanes.probe(g)?
-     let m = open_model(g, path)?
+     let m = open_model(g, path, prepared)?
 +    probe_stage("model.index")
      let mel = MelPipes.open(g, l)?
 +    probe_stage("mel.open")
@@ -1096,22 +1139,22 @@ index e03b73e..4cf65ce 100644
 -    let pcm = g.buffer(WARM_SAMPLES.to_u64() * 2)?
 +    let pcm = g.buffer(WARM_SAMPLES.to_u64() * 2)?.label("warm-up silence")
      let silence = Wav { buf: pcm, data_off: 0, n_samples: WARM_SAMPLES }
-     let quiet = Mel.run_with(g, m, silence, mel)?
+     let quiet = Mel.run_with(g, m, silence, mel, en.work)?
      defer quiet.buf.free()
-@@ -116,16 +120,21 @@ priv fn Session.run(mut s: Session, req: Request) -> str needs { GpuSys } fails
+@@ -119,16 +123,21 @@ priv fn Session.run(mut s: Session, req: Request) -> str needs { GpuSys } fails
      let w = Wav.open(s.g, req.path)?
      defer w.buf.free()
      let t1 = std.perf.now_ns()
 +    probe_stage("audio file")
-     let mel = Mel.run_with(s.g, s.m, w, s.mel)?
+     let mel = Mel.run_with(s.g, s.m, w, s.mel, s.en.work)?
      defer mel.buf.free()
      let t2 = std.perf.now_ns()
      let cuts = plan_cuts(mel.energy, SESSION_LANES)
 +    probe_step("plan")
-     s.en.grow(s.g, (cuts.len() - 1).to_u32())?
-     s.dc.grow(s.g, s.en)?
+     s.en.fit(s.g, (cuts.len() - 1).to_u32())?
+     s.dc.fit(s.g, s.en)?
 +    probe_stage("caches")
-     let tr = run_lanes(s.g, s.m, mel, s.en, s.dc, cuts)?
+     let tr = run_lanes(s.g, s.m, mel, s.en, mut s.dc, cuts)?
      let t3 = std.perf.now_ns()
      let rt = RunTimes { load_ns: t1 - t0, mel_ns: t2 - t1, encode_ns: tr.times.encode_ns, decode_ns: tr.times.decode_ns, total_ns: t3 - t0 }
 -    result_line(req.id, text_out(s.m.vocab, tr), tr.windows, rt)
@@ -1121,23 +1164,26 @@ index e03b73e..4cf65ce 100644
  }
  
  /// The answer to one input line. Every failure becomes an error line.
-@@ -138,6 +147,9 @@ priv fn Session.answer(mut s: Session, line: str) -> str needs { GpuSys } {
- pub fn session(path: str) needs { GpuSys, std.sys.Stdio } fails { GpuError } {
-     let s = Session.open(path)?
-     out("{\"event\":\"ready\"}\n")?
+@@ -142,6 +151,9 @@ pub fn session(path: str, prepared: str) needs { GpuSys, std.sys.Stdio } fails {
+     let s = Session.open(path, prepared)?
+     let source = if prepared == "" { "" } else if s.m.mapped { ",\"weights\":\"mapped\"" } else { ",\"weights\":\"copied\"" }
+     out("{\"event\":\"ready\"$source}\n")?
 +    probe_stage("ready")
 +    probe_report("startup", 0)
 +    let n: u64 = 0
      let lines = std.io.StdinLineReader.new(std.io.Options.default())
      while true {
          let next = try { lines.next_line_bytes()? } catch {
-@@ -150,6 +162,10 @@ pub fn session(path: str) needs { GpuSys, std.sys.Stdio } fails { GpuError } {
+@@ -154,8 +166,13 @@ pub fn session(path: str, prepared: str) needs { GpuSys, std.sys.Stdio } fails {
              s.keep_warm(count)
              continue
          }
 +        probe_step("wait for request")
          out(s.answer(request))?
 +        probe_stage("answer")
+         // After the answer, so that nobody waits for it. The next request may free or write buffers.
+         s.dc.settle()
++        probe_step("spare step")
 +        n += 1
 +        probe_report("request", n)
      }

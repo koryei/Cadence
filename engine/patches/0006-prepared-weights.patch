@@ -1,0 +1,371 @@
+diff --git a/src/main.blood b/src/main.blood
+index ac17d0c1f88ebec900fd2a6635269f355fa901b1..366b45f1ae397c10f3b3406aeefa23d1770e3c0e 100644
+--- a/src/main.blood
++++ b/src/main.blood
+@@ -2,10 +2,11 @@
+ ///   whisper_blood selfcheck
+ ///   whisper_blood info MODEL
+ ///   whisper_blood transcribe MODEL AUDIO.wav [--srt | --json] [--lanes N] [--stats]
+-///   whisper_blood session MODEL        (requests on standard input, see session.blood)
++///   whisper_blood prepare MODEL PREPARED   (saves the weights as the GPU reads them, for session)
++///   whisper_blood session MODEL [PREPARED] (requests on standard input, see session.blood)
+ namespace wb
+ 
+-priv const USAGE: str = "usage: whisper_blood selfcheck | info MODEL | transcribe MODEL AUDIO.wav [--srt | --json] [--lanes N] [--stats] | session MODEL"
++priv const USAGE: str = "usage: whisper_blood selfcheck | info MODEL | transcribe MODEL AUDIO.wav [--srt | --json] [--lanes N] [--stats] | prepare MODEL PREPARED | session MODEL [PREPARED]"
+ 
+ priv fn out_bytes(bytes: [u8]) needs { std.sys.Stdio } fails { GpuError } {
+     try { std.sys.Stdio.write_out(bytes)? } catch {
+@@ -46,7 +47,7 @@ priv fn transcribe(args: [str]) needs { GpuSys, std.sys.Stdio } fails { GpuError
+     let t0 = std.perf.now_ns()
+     let g = Gpu.open()?
+     let l = Lanes.probe(g)?
+-    let m = open_model(g, args[1])?
++    let m = open_model(g, args[1], "")?
+     let w = try { Wav.open(g, args[2])? } catch { GpuError { message } => fail GpuError { message: about(args[2], message) } }
+     let t1 = std.perf.now_ns()
+     let mel = Mel.run(g, m, w, l)?
+@@ -73,13 +74,13 @@ priv fn transcribe(args: [str]) needs { GpuSys, std.sys.Stdio } fails { GpuError
+ /// Names the file in an error that does not name it already.
+ priv fn about(path: str, message: str) -> str { if std.text.contains(message, path) { message.clone() } else { "$path: $message" } }
+ 
+-priv fn open_model(g: Gpu, path: str) -> Model needs { GpuSys } fails { GpuError } {
+-    try { Model.open(g, path)? } catch { GpuError { message } => fail GpuError { message: about(path, message) } }
++priv fn open_model(g: Gpu, path: str, prepared: str) -> Model needs { GpuSys } fails { GpuError } {
++    try { Model.open_with(g, path, prepared)? } catch { GpuError { message } => fail GpuError { message: about(path, message) } }
+ }
+ 
+ priv fn info(path: str) needs { GpuSys, std.sys.Stdio } fails { GpuError } {
+     let g = Gpu.open()?
+-    let m = open_model(g, path)?
++    let m = open_model(g, path, "")?
+     out(m.info_text())?
+ }
+ 
+@@ -101,9 +102,14 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } {
+                     info(args[1])?
+                 }
+                 "transcribe" => transcribe(args)?
++                "prepare" => {
++                    if args.len() != 3 { fail GpuError { message: "usage: whisper_blood prepare MODEL PREPARED" } }
++                    let written = Model.prepare(Gpu.open()?, args[1], args[2])?
++                    out(if written { "prepared\n" } else { "already prepared\n" })?
++                }
+                 "session" => {
+-                    if args.len() != 2 { fail GpuError { message: "usage: whisper_blood session MODEL" } }
+-                    session(args[1])?
++                    if args.len() < 2 || args.len() > 3 { fail GpuError { message: "usage: whisper_blood session MODEL [PREPARED]" } }
++                    session(args[1], if args.len() == 3 { args[2].clone() } else { "" })?
+                 }
+                 _ => fail GpuError { message: USAGE }
+             }
+diff --git a/src/metal.blood b/src/metal.blood
+index 4f1a9a64965c358c94d1be522ac1f5140e5c9838..545a5f70b206112993e48fedd5b5dc8d064aa1ba 100644
+--- a/src/metal.blood
++++ b/src/metal.blood
+@@ -7,6 +7,9 @@ pub shareable extern service GpuSys {
+     priv fn wb_device_open(mut out_dev: u64, mut out_queue: u64) -> i32 = "wb_device_open";
+     priv fn wb_device_info(dev: u64, what: u32) -> u64 = "wb_device_info";
+     priv fn wb_map_file(dev: u64, path: [u8], mut out_buf: u64, mut out_file_len: u64) -> i32 = "wb_map_file";
++    priv fn wb_file_stamp(path: [u8], mut out_len: u64, mut out_changed_ns: u64) -> i32 = "wb_file_stamp";
++    priv fn wb_buffer_save(buf: u64, path: [u8]) -> i32 = "wb_buffer_save";
++    priv fn wb_buffer_same(a: u64, b: u64, len: u64) -> i32 = "wb_buffer_same";
+     priv fn wb_buffer_new(dev: u64, len: u64, mut out_buf: u64) -> i32 = "wb_buffer_new";
+     priv fn wb_buffer_write(buf: u64, off: u64, src: [u8]) -> i32 = "wb_buffer_write";
+     priv fn wb_buffer_read(buf: u64, off: u64, mut dst: [u8]) -> i32 = "wb_buffer_read";
+@@ -80,6 +83,23 @@ pub fn Gpu.map_file(g: Gpu, path: str, mut file_len: u64) -> Buf needs { GpuSys
+     Buf { raw: raw }
+ }
+ 
++/// Size of a file and when its contents last changed, in nanoseconds.
++@derive(Copy)
++pub struct FileStamp { pub len: u64, pub changed_ns: u64 }
++
++pub fn FileStamp.of(path: str) -> FileStamp needs { GpuSys } fails { GpuError } {
++    let len: u64 = 0
++    let changed: u64 = 0
++    check(GpuSys.wb_file_stamp(path, mut len, mut changed))?
++    FileStamp { len: len, changed_ns: changed }
++}
++
++/// Saves the whole buffer as `path`. After a crash or a full disk, `path` is as it was before.
++pub fn Buf.save(b: Buf, path: str) needs { GpuSys } fails { GpuError } { check(GpuSys.wb_buffer_save(b.raw, path))? }
++
++/// Whether both buffers hold the same first `len` bytes.
++pub fn Buf.same(a: Buf, b: Buf, len: u64) -> bool needs { GpuSys } { GpuSys.wb_buffer_same(a.raw, b.raw, len) == 1 }
++
+ pub fn Gpu.buffer(g: Gpu, len: u64) -> Buf needs { GpuSys } fails { GpuError } {
+     let raw: u64 = 0
+     check(GpuSys.wb_buffer_new(g.dev, len, mut raw))?
+diff --git a/src/metal_bridge.h b/src/metal_bridge.h
+index 481d9fe6a81078ba1b3d717bc988a53930b2d203..f84401ed7af1e0a62446e46eb112af6150c4e36a 100644
+--- a/src/metal_bridge.h
++++ b/src/metal_bridge.h
+@@ -7,6 +7,10 @@ uint64_t wb_last_error(uint8_t *buf, size_t len);
+ int32_t  wb_device_open(uint64_t *out_dev, uint64_t *out_queue);
+ uint64_t wb_device_info(uint64_t dev, uint32_t what); // 0 max buffer, 1 recommended working set, 2 allocated, 3 Apple9, 5 page size
+ int32_t  wb_map_file(uint64_t dev, const uint8_t *path, size_t path_len, uint64_t *out_buf, uint64_t *out_file_len);
++int32_t  wb_file_stamp(const uint8_t *path, size_t path_len, uint64_t *out_len, uint64_t *out_changed_ns); // size, last change
++// Writes the buffer to PATH.partial, checks it, and renames it to PATH. PATH is complete or untouched.
++int32_t  wb_buffer_save(uint64_t buf, const uint8_t *path, size_t path_len);
++int32_t  wb_buffer_same(uint64_t a, uint64_t b, uint64_t len); // 1 the same bytes, 0 different or too short
+ int32_t  wb_buffer_new(uint64_t dev, uint64_t len, uint64_t *out_buf);
+ int32_t  wb_buffer_write(uint64_t buf, uint64_t off, const uint8_t *src, size_t len);
+ int32_t  wb_buffer_read(uint64_t buf, uint64_t off, uint8_t *dst, size_t len);
+diff --git a/src/metal_bridge.m b/src/metal_bridge.m
+index e67b21e769dd13179d4af7898236a0e751289f68..1e00304998c45445d5820a81899a959a6c281c54 100644
+--- a/src/metal_bridge.m
++++ b/src/metal_bridge.m
+@@ -1,7 +1,9 @@
+ // Metal bridge, copied from llama.blood with the prefix renamed to wb_. See THIRD_PARTY.md.
+ #import <Foundation/Foundation.h>
+ #import <Metal/Metal.h>
++#include <errno.h>
+ #include <fcntl.h>
++#include <stdio.h>
+ #include <string.h>
+ #include <sys/mman.h>
+ #include <sys/stat.h>
+@@ -78,6 +80,64 @@ int32_t wb_map_file(uint64_t dev, const uint8_t *path, size_t path_len, uint64_t
+         return 0;
+     }
+ }
++static int wb_path(char *out, size_t cap, const uint8_t *path, size_t len, const char *suffix) {
++    if (len + strlen(suffix) >= cap || memchr(path, 0, len)) return 0;
++    memcpy(out, path, len);
++    strcpy(out + len, suffix);
++    return 1;
++}
++int32_t wb_file_stamp(const uint8_t *path, size_t path_len, uint64_t *out_len, uint64_t *out_changed_ns) {
++    char p[4096];
++    if (!wb_path(p, sizeof p, path, path_len, "")) return wb_fail("path too long");
++    struct stat st;
++    if (stat(p, &st) != 0) return wb_fail(strerror(errno));
++    *out_len = (uint64_t)st.st_size;
++    *out_changed_ns = (uint64_t)st.st_mtimespec.tv_sec * 1000000000ull + (uint64_t)st.st_mtimespec.tv_nsec;
++    return 0;
++}
++// 0, or the error number.
++static int wb_write_all(int fd, const uint8_t *src, size_t len) {
++    while (len > 0) {
++        ssize_t n = write(fd, src, len < (1u << 24) ? len : (1u << 24));
++        if (n < 0 && errno == EINTR) continue;
++        if (n < 0) return errno;
++        if (n == 0) return EIO;
++        src += n; len -= (size_t)n;
++    }
++    // F_FULLFSYNC asks the drive to finish too. Some file systems only know fsync.
++    return fcntl(fd, F_FULLFSYNC) == 0 || fsync(fd) == 0 ? 0 : errno;
++}
++static int wb_file_equals(const char *p, const uint8_t *want, size_t len) {
++    int fd = open(p, O_RDONLY | O_CLOEXEC);
++    if (fd < 0) return 0;
++    struct stat st;
++    int sized = fstat(fd, &st) == 0 && (uint64_t)st.st_size == len;
++    void *m = sized ? mmap(NULL, len, PROT_READ, MAP_SHARED, fd, 0) : MAP_FAILED;
++    close(fd);
++    if (m == MAP_FAILED) return 0;
++    int same = memcmp(m, want, len) == 0;
++    munmap(m, len);
++    return same;
++}
++int32_t wb_buffer_save(uint64_t buf, const uint8_t *path, size_t path_len) {
++    id<MTLBuffer> b = WB_OBJ(id<MTLBuffer>, buf);
++    char p[4096], partial[4096];
++    if (!wb_path(p, sizeof p, path, path_len, "") || !wb_path(partial, sizeof partial, path, path_len, ".partial"))
++        return wb_fail("path too long");
++    // A file left by a crash is simply written again from the start.
++    int fd = open(partial, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
++    if (fd < 0) return wb_fail(strerror(errno));
++    int e = wb_write_all(fd, b.contents, b.length);
++    if (close(fd) != 0 && e == 0) e = errno;
++    if (e == 0 && !wb_file_equals(partial, b.contents, b.length)) e = EIO;
++    if (e == 0 && rename(partial, p) != 0) e = errno;
++    if (e != 0) { unlink(partial); return wb_fail(strerror(e)); }
++    return 0;
++}
++int32_t wb_buffer_same(uint64_t a, uint64_t b, uint64_t len) {
++    id<MTLBuffer> x = WB_OBJ(id<MTLBuffer>, a), y = WB_OBJ(id<MTLBuffer>, b);
++    return len <= x.length && len <= y.length && memcmp(x.contents, y.contents, len) == 0;
++}
+ int32_t wb_buffer_new(uint64_t dev, uint64_t len, uint64_t *out_buf) {
+     @autoreleasepool {
+         id<MTLBuffer> b = [WB_OBJ(id<MTLDevice>, dev) newBufferWithLength:len options:MTLResourceStorageModeShared];
+diff --git a/src/model.blood b/src/model.blood
+index f78dce497b50e8c6f68c5276f4efd6d3b931eb18..8c4711e92611a3bdb3010e4457b71081faee4d63 100644
+--- a/src/model.blood
++++ b/src/model.blood
+@@ -35,11 +35,18 @@ pub struct Block { pub self_attn: Attn, pub cross: Option<Attn>, pub mlp_ln: Nor
+ /// `off`. `ty` is 0 for FP32 and 1 for FP16.
+ pub struct Entry { pub name: str, pub ty: u32, pub off: u64, pub row_len: u64, pub n_rows: u64, pub row_bytes: u64 }
+ 
++/// Marks a file of prepared weights, and changes with the meaning of its bytes ("CDNWGT01").
++priv const PREPARED_MAGIC: u64 = 0x31305447574e4443
++/// The last bytes of a prepared file say which model and which layout it was made for.
++priv const SEAL_BYTES: u64 = 256
++
+ pub struct Model {
+     pub cfg: Config
+     /// The 11 header integers, in file order.
+     pub header: Vec<u32>
+     pub weights: Buf
++    /// The weights are a prepared file that the GPU reads in place, not a copy in memory.
++    pub mapped: bool
+     pub weights_len: u64
+     pub vocab: Vocab
+     pub enc: Vec<Block>
+@@ -235,7 +242,57 @@ priv fn dft_bytes() -> Vec<u8> {
+     out
+ }
+ 
+-pub fn Model.open(g: Gpu, path: str) -> Model needs { GpuSys } fails { GpuError } {
++/// The end of a prepared file: what it was made from. It differs when the model file was replaced or
++/// when this engine lays the weights out in another way.
++priv fn seal(index: [Entry], model: FileStamp, total: u64) -> Vec<u8> {
++    let layout: str = ""
++    for e in index { layout.push("${e.name} ${e.ty} ${e.off} ${e.row_len} ${e.n_rows} ${e.row_bytes}\n") }
++    // FNV-1a, enough to notice a change. Nobody is trying to fool this check.
++    let hash: u64 = 14695981039346656037
++    for b in std.bytes.of_str(layout) { hash = (hash ^ b.to_u64()).wrapping_mul(1099511628211) }
++    let out: Vec<u8> = []
++    for v in [PREPARED_MAGIC, total, model.len, model.changed_ns, hash] {
++        out.push_u32_le((v & 0xffffffff).to_u32())
++        out.push_u32_le((v >> 32).to_u32())
++    }
++    while out.len() < SEAL_BYTES { out.push(0u8) }
++    out
++}
++
++/// Maps the prepared weights at `path`, or returns none if they are missing or belong to something else.
++/// The person must never wait or fail because of this file, so every problem means "copy instead".
++priv fn map_prepared(g: Gpu, path: str, want: [u8], total: u64) -> Option<Buf> needs { GpuSys } {
++    let len: u64 = 0
++    let file = g.map_file(path, mut len) catch { GpuError { .. } => return .None }
++    let found: Vec<u8> = Vec.filled(SEAL_BYTES, 0u8)
++    let good = len == total + SEAL_BYTES && (try { file.read(total, mut found)?; true } catch { GpuError { .. } => false })
++    if good { for i in 0u64..SEAL_BYTES { if found[i] != want[i] { good = false } } }
++    if good { return .Some(file) }
++    file.free()
++    .None
++}
++
++/// Writes the weights of the model at `path` to `prepared`, in the layout the GPU reads. A file that is
++/// already right, byte for byte, is kept. Returns whether it was written.
++pub fn Model.prepare(g: Gpu, path: str, prepared: str) -> bool needs { GpuSys } fails { GpuError } {
++    let m = Model.open(g, path)?
++    let len: u64 = 0
++    let old: Option<Buf> = try { .Some(g.map_file(prepared, mut len)?) } catch { GpuError { .. } => .None }
++    if old is .Some(file) {
++        let same = len == m.weights_len + SEAL_BYTES && m.weights.same(file, len)
++        file.free()
++        if same { return false }
++    }
++    try { m.weights.save(prepared)? } catch { GpuError { message } => fail GpuError { message: "cannot write $prepared: $message" } }
++    true
++}
++
++pub fn Model.open(g: Gpu, path: str) -> Model needs { GpuSys } fails { GpuError } { Model.open_with(g, path, "")? }
++
++/// Uses the weights that `Model.prepare` wrote to `prepared` if they fit this model. Otherwise, and
++/// when `prepared` is empty, copies them from the model file.
++pub fn Model.open_with(g: Gpu, path: str, prepared: str) -> Model needs { GpuSys } fails { GpuError } {
++    let stamp = FileStamp.of(path)?
+     let file_len: u64 = 0
+     let file = g.map_file(path, mut file_len)?
+     let head: Vec<u8> = Vec.filled(if file_len < HEAD_MAX { file_len } else { HEAD_MAX }, 0u8)
+@@ -300,21 +357,30 @@ pub fn Model.open(g: Gpu, path: str) -> Model needs { GpuSys } fails { GpuError
+     index.push(Entry { name: "dft", ty: 0, off: dft_off, row_len: DFT_COLS.to_u64(), n_rows: DFT_ROWS.to_u64(), row_bytes: dft_row })
+     let total = align256(dft_off + DFT_ROWS.to_u64() * dft_row)
+ 
+-    // New Metal buffers start zeroed, so conv1's padding columns are 0.
+-    let weights = g.buffer(total)?
+-    for i in 0u64..tensors.len() {
+-        let t = tensors[i]
+-        let e = index[i]
+-        if e.row_bytes == e.row_len * (if t.ty == 0 { 4u64 } else { 2u64 }) {
+-            file.copy_to(t.data, weights, e.off, t.bytes)?
+-        } else {
+-            let len = e.row_len * 2
+-            for r in 0u64..e.n_rows { file.copy_to(t.data + r * len, weights, e.off + r * e.row_bytes, len)? }
++    let mark = seal(index, stamp, total)
++    let ready: Option<Buf> = if prepared == "" { .None } else { map_prepared(g, prepared, mark, total) }
++    let weights = match ready {
++        .Some(b) => b
++        .None => {
++            // New Metal buffers start zeroed, so conv1's padding columns are 0.
++            let copy = g.buffer(total + SEAL_BYTES)?
++            for i in 0u64..tensors.len() {
++                let t = tensors[i]
++                let e = index[i]
++                if e.row_bytes == e.row_len * (if t.ty == 0 { 4u64 } else { 2u64 }) {
++                    file.copy_to(t.data, copy, e.off, t.bytes)?
++                } else {
++                    let len = e.row_len * 2
++                    for r in 0u64..e.n_rows { file.copy_to(t.data + r * len, copy, e.off + r * e.row_bytes, len)? }
++                }
++            }
++            file.copy_to(FILTERS_AT, copy, filters, filters_len)?
++            copy.write(dft_off, dft_bytes())?
++            copy.write(total, mark)?
++            copy
+         }
+     }
+-    file.copy_to(FILTERS_AT, weights, filters, filters_len)?
+-    weights.write(dft_off, dft_bytes())?
+-    // Everything needed has been copied. Keeping the file mapped would keep a second set of weights.
++    // Everything needed is in `weights`. Keeping the file mapped would keep a second set of weights.
+     file.free()
+ 
+     let at: Map<str, u64> = Map.new()
+@@ -329,6 +395,7 @@ pub fn Model.open(g: Gpu, path: str) -> Model needs { GpuSys } fails { GpuError
+         cfg: cfg,
+         header: header,
+         weights: weights,
++        mapped: ready is .Some(_),
+         weights_len: total,
+         vocab: vocab,
+         enc: enc,
+diff --git a/src/session.blood b/src/session.blood
+index ecfc2e1ed565e69ed217824e1138e9d4ddded8aa..181605245081c662a11cfa0ef66ea458b89d01be 100644
+--- a/src/session.blood
++++ b/src/session.blood
+@@ -1,8 +1,11 @@
+-/// `whisper_blood session MODEL`: one warm engine that serves many files.
++/// `whisper_blood session MODEL [PREPARED]`: one warm engine that serves many files.
+ ///
+ /// It prints {"event":"ready"} once everything is loaded, then answers each input line
+ /// `transcribe ID PATH` with one JSON line, in order, until standard input ends. PATH is the rest of
+ /// the line and may hold spaces. A request that fails gets an error line and the session goes on.
++///
++/// PREPARED is a file that `prepare` made. With it, the ready line also says whether the weights are
++/// read from that file ("mapped") or had to be copied from MODEL ("copied").
+ namespace wb
+ 
+ /// One second of silence for the warm-up pass.
+@@ -63,10 +66,10 @@ pub fn result_line(id: u64, text: [u8], windows: [Window], rt: RunTimes) -> str
+ }
+ 
+ /// Opens everything for one lane, the usual case for dictation, and runs it once on silence.
+-priv fn Session.open(path: str) -> Session needs { GpuSys } fails { GpuError } {
++priv fn Session.open(path: str, prepared: str) -> Session needs { GpuSys } fails { GpuError } {
+     let g = Gpu.open()?
+     let l = Lanes.probe(g)?
+-    let m = open_model(g, path)?
++    let m = open_model(g, path, prepared)?
+     let mel = MelPipes.open(g, l)?
+     let en = Encoder.open(g, m, l, 1)?
+     let dc = Decoder.open(g, m, l, en)?
+@@ -107,9 +110,10 @@ priv fn Session.answer(mut s: Session, line: str) -> str needs { GpuSys } {
+ }
+ 
+ /// Serves requests until standard input ends. Fails only when the session cannot go on.
+-pub fn session(path: str) needs { GpuSys, std.sys.Stdio } fails { GpuError } {
+-    let s = Session.open(path)?
+-    out("{\"event\":\"ready\"}\n")?
++pub fn session(path: str, prepared: str) needs { GpuSys, std.sys.Stdio } fails { GpuError } {
++    let s = Session.open(path, prepared)?
++    let source = if prepared == "" { "" } else if s.m.mapped { ",\"weights\":\"mapped\"" } else { ",\"weights\":\"copied\"" }
++    out("{\"event\":\"ready\"$source}\n")?
+     let lines = std.io.StdinLineReader.new(std.io.Options.default())
+     while true {
+         let next = try { lines.next_line_bytes()? } catch {
