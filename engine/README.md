@@ -100,6 +100,16 @@ Details worth knowing:
 - **`decode_ms`** still ends when the answer is known, so the extra step above is not in
   it.
 
+**`patches/0008-warm-request.patch`** adds the request `warm COUNT` to a session. It gives the
+GPU about 0.6 ms of work for each count, 1 to 100, and has no answer. After three seconds
+without work the GPU clocks down, and in our first measurements on the M5 a request then
+took 20 to 40 ms longer. Small jobs while the key is held may avoid that. **The app does not send this
+yet**, because whether it helps has not been measured. This does, in about a minute:
+
+```sh
+python3 engine/diagnostics/warm.py build/engine/whisper_blood MODEL.bin CLIP.wav
+```
+
 ## Build it
 
 You need git, a Mac with Apple silicon, Apple's Xcode or its command line tools, and

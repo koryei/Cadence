@@ -1121,10 +1121,10 @@ index 0000000..0a868ae
 +    step_began = wb_probe_now(); // writing the report belongs to no step
 +}
 diff --git a/src/session.blood b/src/session.blood
-index 9c295d7..6f7cbef 100644
+index 8c552f4..9ebc670 100644
 --- a/src/session.blood
 +++ b/src/session.blood
-@@ -70,11 +70,15 @@ priv fn Session.open(path: str, prepared: str) -> Session needs { GpuSys } fails
+@@ -89,11 +89,15 @@ priv fn Session.open(path: str, prepared: str) -> Session needs { GpuSys } fails
      let g = Gpu.open()?
      let l = Lanes.probe(g)?
      let m = open_model(g, path, prepared)?
@@ -1138,10 +1138,10 @@ index 9c295d7..6f7cbef 100644
      // New Metal buffers start zeroed, so this is silence.
 -    let pcm = g.buffer(WARM_SAMPLES.to_u64() * 2)?
 +    let pcm = g.buffer(WARM_SAMPLES.to_u64() * 2)?.label("warm-up silence")
-     defer pcm.free()
-     let quiet = Mel.run_with(g, m, Wav { buf: pcm, data_off: 0, n_samples: WARM_SAMPLES }, mel, en.work)?
+     let silence = Wav { buf: pcm, data_off: 0, n_samples: WARM_SAMPLES }
+     let quiet = Mel.run_with(g, m, silence, mel, en.work)?
      defer quiet.buf.free()
-@@ -91,16 +95,21 @@ priv fn Session.run(mut s: Session, req: Request) -> str needs { GpuSys } fails
+@@ -119,16 +123,21 @@ priv fn Session.run(mut s: Session, req: Request) -> str needs { GpuSys } fails
      let w = Wav.open(s.g, req.path)?
      defer w.buf.free()
      let t1 = std.perf.now_ns()
@@ -1164,7 +1164,7 @@ index 9c295d7..6f7cbef 100644
  }
  
  /// The answer to one input line. Every failure becomes an error line.
-@@ -114,6 +123,9 @@ pub fn session(path: str, prepared: str) needs { GpuSys, std.sys.Stdio } fails {
+@@ -142,6 +151,9 @@ pub fn session(path: str, prepared: str) needs { GpuSys, std.sys.Stdio } fails {
      let s = Session.open(path, prepared)?
      let source = if prepared == "" { "" } else if s.m.mapped { ",\"weights\":\"mapped\"" } else { ",\"weights\":\"copied\"" }
      out("{\"event\":\"ready\"$source}\n")?
@@ -1174,12 +1174,12 @@ index 9c295d7..6f7cbef 100644
      let lines = std.io.StdinLineReader.new(std.io.Options.default())
      while true {
          let next = try { lines.next_line_bytes()? } catch {
-@@ -121,8 +133,13 @@ pub fn session(path: str, prepared: str) needs { GpuSys, std.sys.Stdio } fails {
-             std.io.TooLong { max } => fail GpuError { message: "input line longer than $max bytes" }
+@@ -154,8 +166,13 @@ pub fn session(path: str, prepared: str) needs { GpuSys, std.sys.Stdio } fails {
+             s.keep_warm(count)
+             continue
          }
-         let .Some(line) = next else { return }
 +        probe_step("wait for request")
-         out(s.answer(std.text.from_utf8_lossy(line)))?
+         out(s.answer(request))?
 +        probe_stage("answer")
          // After the answer, so that nobody waits for it. The next request may free or write buffers.
          s.dc.settle()
