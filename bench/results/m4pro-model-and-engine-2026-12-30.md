@@ -32,6 +32,24 @@ Measured on 2026-12-30 with `bench/perf.sh` / PerfBench, full mode, `held-out` c
 - Trimming at 500 ms made this engine **slower and less accurate**. Do not ship it as it is.
 - Reading weights in place halved peak memory with identical text and about the same speed.
 
+## small.en with weights read in place (added later, on battery)
+
+Stacked engine (999c78f), `ggml-small.en.bin`, same Mac. Accuracy does not depend on power.
+
+| weights | engine peak memory, MB | clean word error rate |
+|---|---|---|
+| copied | 682 | 4.83% |
+| read in place | 193 | 4.83% |
+
+- All 1,260 `held-out` clip and condition pairs gave **identical text** both ways
+  (clean, noise10, noise5, quiet12, quiet20; error rates 4.83, 6.54, 9.33, 4.91, 5.18%).
+- `engine/test_session.py` passed 8 of 8 with `small.en`.
+- **The memory figures are indicative only:** one engine process each on two clips, read with
+  `/usr/bin/time -l`, without Cadence's own code, on battery. The counted measurement, with speed,
+  still has to run on mains power.
+- A first repeat of the base.en against small.en timing was stopped and discarded because the Mac
+  was in use. Timing is still to be repeated.
+
 ---
 
 ## Run: base-vs-small
