@@ -79,9 +79,15 @@ struct DesktopTests {
         let app = try open("com.apple.TextEdit", [folder.file("Koryei.txt").path])
         defer { app.forceTerminate() }
 
-        let found = try await screenTerms()
+        // The reader gives up after a quarter of a second, and a TextEdit that has only
+        // just opened can be slower than that on a busy build server. So look again.
+        func namesTheDocument(_ terms: [ScreenTerm]) -> Bool {
+            terms.contains { $0.spelling == "Koryei" && $0.source == .documentPath }
+        }
+        var found = try await screenTerms()
+        for _ in 1...5 where !namesTheDocument(found) { found = try await screenTerms() }
         note("screen terms: \(found.filter { $0.source != .application }.map(\.spelling))")
-        #expect(found.contains { $0.spelling == "Koryei" && $0.source == .documentPath })
+        #expect(namesTheDocument(found))
 
         var learned: [Correction] = []
         let watcher = CorrectionWatcher { learned.append($0) }
