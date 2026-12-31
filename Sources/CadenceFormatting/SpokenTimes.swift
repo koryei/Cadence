@@ -16,6 +16,7 @@ enum SpokenTimes {
                 index += 1
                 continue
             }
+            dropAbbreviationDot(at: index + time.length - 1, in: &fragments)
             SpokenNumbers.replace(
                 index..<(index + time.length), with: time.pieces, in: &fragments)
             index += 1
@@ -95,6 +96,17 @@ enum SpokenTimes {
             pieces = [hourText, suffix]
         }
         return (pieces, cursor + 1 - start)
+    }
+
+    /// The last dot of "p.m." belongs to the abbreviation, which "PM" no longer
+    /// has. Left behind, it would end the sentence in "three p.m. on Friday". A
+    /// lowercase word after it shows that the sentence goes on. Before a capital
+    /// letter the dot stays, because it may well be a full stop.
+    private static func dropAbbreviationDot(at index: Int, in fragments: inout [Fragment]) {
+        guard ["a.m", "p.m"].contains(fragments[index].key), fragments[index].mark == ".",
+            index + 1 < fragments.count, fragments[index + 1].stem.first?.isLowercase == true
+        else { return }
+        fragments[index].text.removeLast()
     }
 
     /// "Which one am I?"
