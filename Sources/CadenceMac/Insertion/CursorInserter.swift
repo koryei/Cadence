@@ -56,12 +56,13 @@ public final class CursorInserter: TextInserter, @unchecked Sendable {
         await insert(text, onlyInto: nil, attempt: InsertionAttempt(), learns: true)
     }
 
-    public func frontApp() async -> Int32? {
-        await MainActor.run { NSWorkspace.shared.frontmostApplication?.processIdentifier }
-    }
-
-    public func insertPhrase(_ text: String, into app: Int32?) async -> PhraseResult {
-        let attempt = InsertionAttempt()
+    public func insertPhrase(
+        _ text: String, into app: Int32, permit: TypingPermit
+    ) async -> PhraseResult {
+        // The app may not have read the previous phrase from the clipboard yet, and
+        // would then paste this one twice.
+        await returnClipboard()
+        let attempt = InsertionAttempt(permit: permit)
         // Learning compares a text with what became of it. That says nothing while
         // the next phrase is already being typed behind it.
         corrections?.stop()
@@ -75,7 +76,7 @@ public final class CursorInserter: TextInserter, @unchecked Sendable {
     private func insert(
         _ text: String, onlyInto wanted: pid_t?, attempt: InsertionAttempt, learns: Bool
     ) async -> InsertionResult {
-        switch await Target.find(for: text, onlyInto: wanted) {
+        switch await Target.find(for: text, onlyInto: wanted, attempt: attempt) {
         case .ownWindow(let result): return result
         case .none: return .notInserted(.noTextField)
         case .otherApp: return .notInserted(.otherAppInFront)
@@ -85,7 +86,7 @@ public final class CursorInserter: TextInserter, @unchecked Sendable {
         }
     }
 
-    /// Call before quitting, so that the user gets their clipboard back.
+    /// Waits until a borrowed clipboard is back. Call before quitting as well.
     public func returnClipboard() async {
         await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
             queue.async { [self] in
@@ -218,7 +219,9 @@ private enum Target: Sendable {
     /// setup, is inserted right here. An app cannot safely send Accessibility
     /// messages to itself from a background queue.
     @MainActor
-    static func find(for text: String, onlyInto wanted: pid_t?) -> Target {
+    static func find(
+        for text: String, onlyInto wanted: pid_t?, attempt: InsertionAttempt
+    ) -> Target {
         guard let app = NSWorkspace.shared.frontmostApplication else { return .none }
         if let wanted, app.processIdentifier != wanted { return .otherApp }
         guard app.processIdentifier == getpid() else {
@@ -227,6 +230,7 @@ private enum Target: Sendable {
         guard let field = NSApp.keyWindow?.firstResponder as? NSTextView, field.isEditable else {
             return .none
         }
+        guard attempt.commit() else { return .ownWindow(.notInserted(.rejectedByApp)) }
         field.insertText(text, replacementRange: field.selectedRange())
         return .ownWindow(.inserted)
     }

@@ -98,7 +98,6 @@ final class FakeInserter: TextInserter {
     let inserted = Mutex<[String]>([])
     /// Answers for the next phrases of a live stream. Afterwards all are typed.
     let phraseResults = Mutex<[PhraseResult]>([])
-    private let (wentLive, askedForApp) = AsyncStream.makeStream(of: Void.self)
     let result: InsertionResult
     let beforeInserting: @Sendable () async -> Void
 
@@ -116,17 +115,11 @@ final class FakeInserter: TextInserter {
         return result
     }
 
-    func frontApp() async -> Int32? {
-        askedForApp.yield()
-        return 7
-    }
-
-    func waitUntilLive() async {
-        for await _ in wentLive { return }
-    }
-
-    func insertPhrase(_ text: String, into app: Int32?) async -> PhraseResult {
+    func insertPhrase(
+        _ text: String, into app: Int32, permit: TypingPermit
+    ) async -> PhraseResult {
         await beforeInserting()
+        guard permit.ifValid({ true }) else { return .notSent(.rejectedByApp) }
         let answer = phraseResults.withLock { $0.isEmpty ? .inserted : $0.removeFirst() }
         if answer == .inserted, app == 7 { inserted.withLock { $0.append(text) } }
         return answer

@@ -102,9 +102,10 @@ struct DesktopTests {
         #expect(result == .notInserted(.rejectedByApp))
         // Live Stream Mode may try both again, so it has to know nothing was sent.
         let inserter = CursorInserter()
-        let pid = app.processIdentifier
-        #expect(await inserter.insertPhrase("secret", into: pid) == .notSent(.rejectedByApp))
-        #expect(await inserter.insertPhrase("secret", into: pid + 1) == .notSent(.otherAppInFront))
+        let (pid, permit) = (app.processIdentifier, TypingPermit())
+        #expect(await inserter.insertPhrase("secret", into: pid, permit: permit) == .notSent(.rejectedByApp))
+        #expect(await inserter.insertPhrase("secret", into: pid + 1, permit: permit)
+            == .notSent(.otherAppInFront))
         pause(0.5)
         #expect(windowTitle(of: app)?.contains("got") != true)
     }
@@ -227,6 +228,10 @@ struct DesktopTests {
         // Our own Command-V is not typing: it would undo the tap that ends a session.
         #expect(PasteShortcut.press(key: PasteShortcut.currentKey()))
         handleEvents(for: 0.3)
+        // If Command seemed to be down still, the next Esc would be a shortcut of macOS.
+        let flags = CGEventSource.flagsState(.combinedSessionState)
+        note("modifiers after pasting: \(flags.rawValue)")
+        #expect(!flags.contains(.maskCommand))
         try press(escape, isDown: true, flags: nil)
         try press(escape, isDown: false, flags: nil)
         // Leaves out Option-Esc, so that a macOS that reports it passes as well.

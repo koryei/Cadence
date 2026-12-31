@@ -27,26 +27,30 @@ what was said, fillers included, before any tidying.
 - The differences in wrong words are small for a set of this size. The full stops are not.
 - Cuts are counted where the word before them could be matched with the reference.
 
-## The noise rule
+The owner chose 0.7 s on 2026-12-30 with this table in view.
 
-A phrase with hardly any loud sound makes the model invent text, such as "Okay." thirty
-times. Without the rule, wrong words at 0.3 seconds were 1,120 instead of 225. The app does
-not type a transcript if less than 0.3 s was loud **and** the model itself doubts that
-anyone spoke, or it has more words than fit into the time.
+## As the app cuts now
 
-Over all 151 clips it dropped 13 transcripts: "Okay" loops, single dots, one "You" and one
-invented sentence. None of them had been said. If the dropped text could have been spoken
-in the time, as with "You", the app keeps the recording, so that a very quiet word can
-still be recovered from History.
+A second review led to a simpler rule: 0.7 s of quiet ends a phrase, whatever its length,
+once it holds at least 0.3 s of sound loud enough for speech. A click or breath stays with
+the words that follow.
 
-## Checking the choice: the 100 clips not used above, 4,747 words
+| | Wrong words, whole clips | Wrong words, phrases |
+|---|---:|---:|
+| All 151 clips, 6,924 words | 698 (10.1%) | 675 (9.7%) |
+| The 100 clips not used to choose the pause, 4,747 words | 471 (9.9%) | 475 (10.0%) |
 
-| | Wrong words |
-|---|---:|
-| Whole clip at once | 471 (9.9%) |
-| Phrases, as the app cuts them | 471 (9.9%) |
+- **Cutting costs no accuracy in words worth mentioning.** It does cost sentences: in the
+  100 clips, 10 of 37 cuts left a full stop in the middle of one.
+- Phrases have a median of 8.5 seconds.
 
-**Cutting at 0.7 seconds costs no accuracy in words here.** It does cost sentences: 14 of
-the 44 cuts left a full stop in the middle of one, about one in every seven clips.
+## Sounds that are not speech
 
-"As the app cuts them" also accepts a pause of 0.3 s once a phrase is 25 s long.
+Transcribed alone, a click makes the model invent text, such as "Okay." thirty times. When
+every pause of 0.3 seconds was a cut, that made 1,120 wrong words instead of 225. Now a
+click can only stand alone at the very end. Six did in the 151 clips: five gave only dots
+and one gave "You". None had been said, and the app types none of them. If such a text
+could have been spoken in the time, as with "You", the app keeps the recording.
+
+If the engine has no words for a sound long enough to be speech, the app stops typing and
+keeps the recording. That happened in none of the 244 phrases.

@@ -19,8 +19,11 @@ enum PasteShortcut {
             let up = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: false)
         else { return false }
         // Set outright, so a key the user still holds does not change the shortcut.
+        // Letting go puts back what is really held down. Otherwise macOS believes that
+        // Command is still down, and takes the Esc that cancels for Command-Esc.
+        let held = CGEventSource.flagsState(.combinedSessionState)
         down.flags = .maskCommand
-        up.flags = .maskCommand
+        up.flags = held
         for event in [down, up] { event.setIntegerValueField(.eventSourceUserData, value: mark) }
         down.post(tap: .cghidEventTap)
         up.post(tap: .cghidEventTap)

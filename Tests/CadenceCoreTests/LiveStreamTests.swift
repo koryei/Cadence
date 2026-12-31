@@ -25,8 +25,8 @@ struct LiveStreamTests {
         await rig.press()
         // Said before the second tap.
         rig.microphone.hear(speech(0.5))
-        rig.session.goLive()
-        await rig.inserter.waitUntilLive()
+        rig.session.goLive(in: 7)
+        await rig.session.waitUntilLive()
         rig.microphone.hear(speech(1) + room(0.8))
         let first = await rig.nextRequest()
         #expect(first.sampleCount >= 24_000)
@@ -209,7 +209,7 @@ struct LiveStreamTests {
         rig.microphone.hear(phrase)
         let first = await rig.nextRequest()
         rig.microphone.hear(phrase + speech(0.5))
-        await rig.state { _ in rig.folder.files("draft").count == 2 }
+        while rig.folder.files("draft").count < 2 { await Task.yield() }
         // The third phrase cannot be written: something is in its place.
         let recording = try #require(rig.folder.files("wav").first)
         let id = try #require(UUID(uuidString: recording.deletingPathExtension().lastPathComponent))
@@ -226,21 +226,56 @@ struct LiveStreamTests {
     // MARK: - Noise
 
     /// For a click, the engine writes "Okay. Okay. Okay." and says it is unsure.
-    /// If it might have been a word after all, the recording stays.
+    /// The closing tap makes such a sound. If it might have been a word after all, the
+    /// recording stays.
     @Test(arguments: [true, false])
-    func clicksAreNotTypedButQuietWordsAre(isPlausible: Bool) async throws {
+    func aClickAtTheEndIsNotTyped(isPlausible: Bool) async throws {
         let rig = try Rig()
         await rig.goLive()
-        rig.microphone.hear(speech(0.1) + room(1.6))
+        rig.microphone.hear(speech(0.1) + room(1) + phrase)
+        let first = await rig.nextRequest()
+        #expect(first.sampleCount > phrase.count)
+        first.reply("of course", noSpeech: 0.7)
+        rig.microphone.hear(speech(0.1))
+        rig.session.release()
         let words = Array(repeating: "Okay.", count: isPlausible ? 1 : 30)
         await rig.nextRequest().reply(words.joined(separator: " "), noSpeech: 0.64)
-        rig.microphone.hear(speech(0.1) + room(1.6))
-        await rig.nextRequest().reply("yes", noSpeech: 0.3)
-        rig.microphone.hear(phrase)
-        await rig.nextRequest().reply("of course", noSpeech: 0.7)
-        #expect(await finished(rig) == .inserted)
-        #expect(rig.inserted == ["yes", " of course"])
+        #expect(await rig.result() == .inserted)
+        #expect(rig.inserted == ["of course"])
         #expect(rig.folder.files("wav").count == (isPlausible ? 1 : 0))
+    }
+
+    // MARK: - Where and whether to type
+
+    @Test func withoutAKnownAppNothingIsTyped() async throws {
+        let rig = try Rig()
+        await rig.goLive(in: nil)
+        rig.microphone.hear(phrase)
+        await rig.nextRequest().reply("one")
+        #expect(await finished(rig) == .savedToHistoryOnly(.insertionFailed(.noTextField)))
+        #expect(rig.inserted.isEmpty)
+        #expect(try await onlyEntry(rig.history).text == "one")
+    }
+
+    /// The app is slow to describe its field, and Esc is pressed in the meantime.
+    @Test func escapeTakesBackAPhraseOnItsWay() async throws {
+        let (arrived, arrive) = AsyncStream.makeStream(of: Void.self)
+        let (answers, answer) = AsyncStream.makeStream(of: Void.self)
+        let rig = try Rig(
+            inserter: FakeInserter(beforeInserting: {
+                arrive.yield()
+                for await _ in answers { return }
+            }))
+        await rig.goLive()
+        rig.microphone.hear(phrase)
+        await rig.nextRequest().reply("one")
+        for await _ in arrived { break }
+        rig.session.cancel()
+        await rig.state { $0 == .processing }
+        answer.yield()
+        #expect(await rig.result() == .savedToHistoryOnly(.cancelled))
+        #expect(rig.inserted.isEmpty)
+        #expect(try await onlyEntry(rig.history).text == "one")
     }
 
     /// A click is not a phrase. It stays with the words that follow.
@@ -248,7 +283,8 @@ struct LiveStreamTests {
     func onlyThePauseEndsAPhrase(spoken: Double, pause: Double, ends: Bool) {
         var silence = SilenceTracker()
         silence.append(room(0.1) + speech(spoken) + room(pause))
-        #expect(PhrasePolicy().endsPhrase(silence, from: 0) == ends)
+        #expect(
+            PhrasePolicy().endsPhrase(silence, speechSamples: silence.speechSampleCount) == ends)
     }
 
     @Test func forgettingOldSoundKeepsTheStrictAnswerStrict() {

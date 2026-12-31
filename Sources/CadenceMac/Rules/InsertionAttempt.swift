@@ -1,3 +1,4 @@
+import CadenceCore
 import Synchronization
 
 /// Keeps one insertion honest about time.
@@ -12,13 +13,18 @@ final class InsertionAttempt: Sendable {
         var isOverdue = false
     }
     private let state = Mutex(State())
+    private let permit: TypingPermit
+
+    init(permit: TypingPermit = TypingPermit()) { self.permit = permit }
 
     /// Call directly before sending text. If it returns false, do not send.
     func commit() -> Bool {
-        state.withLock { state in
-            guard !state.isOverdue else { return false }
-            state.isCommitted = true
-            return true
+        permit.ifValid {
+            state.withLock { state in
+                guard !state.isOverdue else { return false }
+                state.isCommitted = true
+                return true
+            }
         }
     }
 

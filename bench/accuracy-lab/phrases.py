@@ -29,7 +29,7 @@ POLICIES = {
     "1.5s-0.3": [(1.5, None), (math.inf, 0.3)],
     "1.5s-0.5": [(1.5, None), (math.inf, 0.5)],
     "1.5s-0.7": [(1.5, None), (math.inf, 0.7)],
-    "app": [(1.5, None), (25, 0.7), (math.inf, 0.3)],  # PhrasePolicy.swift
+    "app": [(math.inf, 0.7)],  # PhrasePolicy.swift, which also wants 0.3 s of speech
 }
 
 
@@ -49,6 +49,8 @@ def cuts(pcm, policy):
         if speech_end is None or speech_end <= start:
             continue
         pause = next(p for limit, p in policy if (now - start) / RATE < limit)
+        if policy is POLICIES["app"] and loud < 0.3 * RATE:
+            continue
         if pause is not None and now - speech_end >= pause * RATE:
             found.append((start, now, loud))
             start, loud = now, 0

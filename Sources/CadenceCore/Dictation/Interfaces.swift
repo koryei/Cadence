@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 // What the Mac layer supplies. Tests supply stand-ins for the same interfaces.
 
@@ -22,17 +23,30 @@ public protocol TextInserter: Sendable {
 
     // For Live Stream Mode, which types again and again while the person may move on.
 
-    /// The app that has the keyboard now, by its process number.
-    func frontApp() async -> Int32?
-    /// Types one phrase, but only if `app` still has the keyboard. Nil means any app.
-    func insertPhrase(_ text: String, into app: Int32?) async -> PhraseResult
+    /// Types one phrase, but only if `app`, a process number, has the keyboard and the
+    /// permit is still valid at the moment of sending.
+    func insertPhrase(_ text: String, into app: Int32, permit: TypingPermit) async -> PhraseResult
+}
+
+/// Lets a cancelled session take back a phrase that is on its way to being typed.
+public final class TypingPermit: Sendable {
+    private let isValid = Mutex(true)
+
+    public init() {}
+
+    public func revoke() { isValid.withLock { $0 = false } }
+
+    /// Decides to send. Revoking cannot come in between.
+    public func ifValid(_ commit: () -> Bool) -> Bool {
+        isValid.withLock { $0 && commit() }
+    }
 }
 
 /// For inserters that have only one place to write to, as in tests and benchmarks.
 extension TextInserter {
-    public func frontApp() async -> Int32? { nil }
-
-    public func insertPhrase(_ text: String, into app: Int32?) async -> PhraseResult {
+    public func insertPhrase(
+        _ text: String, into app: Int32, permit: TypingPermit
+    ) async -> PhraseResult {
         switch await insert(text) {
         case .inserted: .inserted
         case .notInserted(let reason): .uncertain(reason)

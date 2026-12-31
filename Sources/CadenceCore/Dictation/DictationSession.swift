@@ -68,7 +68,7 @@ public actor DictationSession {
         case processing(Dictation)
     }
 
-    private enum KeyEvent { case press, live, release, cancel }
+    private enum KeyEvent { case press, live(Int32?), release, cancel }
 
     /// A shorter press is almost certainly accidental, and the engine tends to
     /// invent words for such short clips.
@@ -107,7 +107,10 @@ public actor DictationSession {
 
     public nonisolated func press() { keys.yield(.press) }
     /// Switches the current recording to Live Stream Mode. Nothing said so far is lost.
-    public nonisolated func goLive() { keys.yield(.live) }
+    ///
+    /// - Parameter app: the process number of the app that was in front at the first
+    ///   press. If unknown, the words only go to history.
+    public nonisolated func goLive(in app: Int32?) { keys.yield(.live(app)) }
     public nonisolated func release() { keys.yield(.release) }
     /// Stops without inserting. The dictation stays in history.
     public nonisolated func cancel() { keys.yield(.cancel) }
@@ -171,8 +174,8 @@ public actor DictationSession {
         switch (event, phase) {
         case (.press, .idle) where !isClosed:
             startRecording()
-        case (.live, .recording(let dictation)):
-            startLiveStream(dictation)
+        case (.live(let app), .recording(let dictation)):
+            startLiveStream(dictation, in: app)
         case (.release, .recording(let dictation)):
             endRecording(dictation)
         case (.cancel, .recording(let dictation)):
@@ -237,6 +240,8 @@ public actor DictationSession {
         if isRecording(dictation) { endRecording(dictation) }
     }
 
+    var isLive: Bool { current?.live != nil }
+
     private var current: Dictation? {
         switch phase {
         case .idle: nil
@@ -262,6 +267,7 @@ public actor DictationSession {
         guard dictation.ending == nil else { return }
         dictation.ending = ending
         dictation.engine.isAbandoned = true
+        dictation.live?.permit.revoke()
         stopEngine(dictation.engine)
     }
 
@@ -449,13 +455,13 @@ public actor DictationSession {
 
     // MARK: - Live Stream Mode
 
-    private func startLiveStream(_ dictation: Dictation) {
+    private func startLiveStream(_ dictation: Dictation, in app: Int32?) {
         guard dictation.live == nil,
             // Without it, this stays an ordinary dictation, typed at the end.
             let audio = try? dictation.file.samples()
         else { return }
         let (id, history) = (dictation.id, use.history)
-        let live = LiveStream(audio: audio, policy: use.phrasePolicy) {
+        let live = LiveStream(audio: audio, app: app, policy: use.phrasePolicy) {
             history.phraseURL(id, number: $0)
         }
         dictation.live = live
@@ -464,7 +470,6 @@ public actor DictationSession {
 
     /// Works through the phrases one at a time, so they arrive in order.
     private func typePhrases(of live: LiveStream, in dictation: Dictation) async {
-        let app = await use.inserter.frontApp()
         for await phrase in live.phrases {
             defer { try? FileManager.default.removeItem(at: phrase.url) }
             // After a gap, the whole recording has to be transcribed again anyway.
@@ -488,10 +493,11 @@ public actor DictationSession {
             var entry = liveEntry(live, of: dictation)
             entry.mayBeIncomplete = true
             try? await use.history.save(entry)
-            await type(live, into: app, of: dictation)
+            await type(live, of: dictation)
         }
+        if let lostEnd = live.lostEnd { live.noteGap(lostEnd) }
         // The person may be back in the right app by now.
-        if live.notTyped != nil { await type(live, into: app, of: dictation) }
+        if live.notTyped != nil { await type(live, of: dictation) }
     }
 
     private func tidy(_ phrase: String, after before: String, in dictation: Dictation) -> String {
@@ -500,9 +506,11 @@ public actor DictationSession {
         return before.isEmpty || text.isBlank ? text : " " + text
     }
 
-    private func type(_ live: LiveStream, into app: Int32?, of dictation: Dictation) async {
+    private func type(_ live: LiveStream, of dictation: Dictation) async {
         guard live.hasTextToType, dictation.ending == nil else { return }
-        live.noteTyping(await use.inserter.insertPhrase(live.waiting, into: app))
+        guard let app = live.app else { return live.noteTyping(.notSent(.noTextField)) }
+        live.noteTyping(
+            await use.inserter.insertPhrase(live.waiting, into: app, permit: live.permit))
     }
 
     private func liveEntry(_ live: LiveStream, of dictation: Dictation) -> HistoryEntry {
@@ -531,7 +539,7 @@ public actor DictationSession {
         }
 
         var entry = liveEntry(live, of: dictation)
-        entry.mayBeIncomplete = live.gap != nil || live.mayMissWords
+        entry.mayBeIncomplete = live.gap != nil || live.mayMissWords || dictation.problem != nil
         entry.timings.releaseToInserted = secondsSince(dictation.released)
         let result: DictationState
         if dictation.ending == .cancelled {
@@ -546,6 +554,9 @@ public actor DictationSession {
         } else if let reason = live.notTyped {
             entry.detail = "The end of the text could not be inserted: \(reason.rawValue)."
             result = .savedToHistoryOnly(.insertionFailed(reason))
+        } else if dictation.problem != nil {
+            // Everything heard was typed, but the person may have spoken on.
+            result = .failed(.microphoneUnavailable)
         } else if live.text.isBlank {
             result = .savedToHistoryOnly(.noWords)
         } else if live.waiting.isEmpty {

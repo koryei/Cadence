@@ -3,15 +3,10 @@
 /// A phrase is typed for good, so cutting too early costs accuracy: the engine
 /// hears less of the sentence. Cutting too late makes the text lag behind.
 public struct PhrasePolicy: Sendable, Equatable {
-    /// The engine makes noticeably more mistakes on less sound than this.
-    public var shortestPhrase = AudioFormat.sampleRate * 3 / 2
     /// How long a pause ends a phrase. People also pause in the middle of a sentence,
     /// and the engine then writes a full stop that can never be taken back. Measured in
     /// bench/results/live-stream-2026-12-30.md: 0.3 seconds did that at most cuts.
     public var pauseLength = AudioFormat.sampleRate * 7 / 10
-    /// The engine hears 30 seconds at a time, so before that a short pause will do.
-    public var longPhrase = AudioFormat.sampleRate * 25
-    public var pauseInLongPhrase = AudioFormat.sampleRate * 3 / 10
 
     /// Silence that ends the session. Ending too early loses the next words,
     /// because the person speaks on to a microphone that is off. So this leaves
@@ -28,12 +23,12 @@ public struct PhrasePolicy: Sendable, Equatable {
 
     public init() {}
 
-    /// - Parameter start: where the phrase begins.
-    func endsPhrase(_ silence: SilenceTracker, from start: Int) -> Bool {
-        guard let lastSpeechEnd = silence.lastSpeechEnd, lastSpeechEnd > start else { return false }
-        let length = silence.sampleCount - start
-        return length >= shortestPhrase
-            && silence.hasPause(ofSamples: length < longPhrase ? pauseLength : pauseInLongPhrase)
+    /// A click or a breath is not a phrase. It stays with the words that follow, so
+    /// nothing that might be a word is dropped from the middle of a text.
+    ///
+    /// - Parameter speechSamples: how much of the phrase was loud enough for speech.
+    func endsPhrase(_ silence: SilenceTracker, speechSamples: Int) -> Bool {
+        speechSamples >= shortestWord && silence.hasPause(ofSamples: pauseLength)
     }
 
     /// - Parameter start: where the session began.
@@ -45,7 +40,9 @@ public struct PhrasePolicy: Sendable, Equatable {
         case words
         /// Not typed, but it could have been a quiet word, so the recording is kept.
         case doubtful
-        /// Certainly made up by the engine.
+        /// Something was said and the engine has no words for it.
+        case missing
+        /// A sound too short for a word, and no words or impossible ones.
         case nothing
     }
 
@@ -54,8 +51,8 @@ public struct PhrasePolicy: Sendable, Equatable {
     func judge(_ transcript: Transcript, soundSamples: Int, speechSamples: Int) -> Verdict {
         let words = transcript.text.split(whereSeparator: \.isWhitespace)
             .filter { $0.contains { $0.isLetter || $0.isNumber } }
+        guard speechSamples < shortestWord else { return words.isEmpty ? .missing : .words }
         if words.isEmpty { return .nothing }
-        guard speechSamples < shortestWord else { return .words }
         if Double(words.count) > 2 + AudioFormat.seconds(soundSamples) * fastestSpeech {
             return .nothing
         }

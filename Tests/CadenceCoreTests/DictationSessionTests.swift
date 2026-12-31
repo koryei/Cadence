@@ -49,10 +49,10 @@ final class Rig: Sendable {
     }
 
     /// Presses twice, as far as the session can tell.
-    func goLive() async {
+    func goLive(in app: Int32? = 7) async {
         await press()
-        session.goLive()
-        await inserter.waitUntilLive()
+        session.goLive(in: app)
+        await session.waitUntilLive()
     }
 
     func nextRequest() async -> FakeEngine.Request {
@@ -70,6 +70,10 @@ final class Rig: Sendable {
     }
 
     var inserted: [String] { inserter.inserted.withLock { $0 } }
+}
+
+extension DictationSession {
+    func waitUntilLive() async { while !isLive { await Task.yield() } }
 }
 
 /// A lock that can be captured by a closure.

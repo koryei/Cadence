@@ -17,6 +17,9 @@ final class LiveStream {
     let phrases: AsyncStream<Phrase>
     private let queue: AsyncStream<Phrase>.Continuation
     var typing: Task<Void, Never>?
+    /// The app the session was started in. Without it nothing can be typed safely.
+    let app: Int32?
+    let permit = TypingPermit()
 
     // MARK: Sound
 
@@ -44,12 +47,15 @@ final class LiveStream {
     private(set) var isTypingOver = false
     /// Some sound has no text. The recording is needed to get it back.
     private(set) var gap: String?
+    /// The last phrase could not be written to disk. The ones before it are fine.
+    private(set) var lostEnd: String?
     /// Some words may be missing from the text, so the recording is kept.
     private(set) var mayMissWords = false
 
     /// - Parameter audio: everything since the first press of the key.
-    init(audio: [Int16], policy: PhrasePolicy, phraseURL: @escaping (Int) -> URL) {
+    init(audio: [Int16], app: Int32?, policy: PhrasePolicy, phraseURL: @escaping (Int) -> URL) {
         self.audio = audio
+        self.app = app
         sessionStart = audio.count
         self.policy = policy
         self.phraseURL = phraseURL
@@ -61,7 +67,8 @@ final class LiveStream {
     /// Call after `silence` has heard the same samples.
     func hear(_ samples: [Int16], _ silence: inout SilenceTracker) {
         audio += samples
-        if policy.endsPhrase(silence, from: start) {
+        if policy.endsPhrase(
+            silence, speechSamples: silence.speechSampleCount - speechBefore) {
             // If the disk is full, the sound stays here and is tried again.
             if (try? cut(silence)) != nil { silence.forget(before: start) }
         } else {
@@ -77,7 +84,7 @@ final class LiveStream {
     /// is certainly silent.
     func finish(_ silence: SilenceTracker) {
         if !silence.isOnlySilence(since: start) {
-            do { try cut(silence) } catch { noteGap("\(error)") }
+            do { try cut(silence) } catch { lostEnd = "\(error)" }
         }
         queue.finish()
     }
@@ -115,12 +122,23 @@ final class LiveStream {
         if hitLimit { mayMissWords = true }
     }
 
-    /// False for sounds that are not speech. If that is not certain, it is noted.
+    /// Whether to type this phrase. Not if it is no speech, and not after words that
+    /// are missing: across a hole, a sentence can say something else.
     func hasWords(_ transcript: Transcript, in phrase: Phrase) -> Bool {
         let verdict = policy.judge(
             transcript, soundSamples: phrase.sampleCount, speechSamples: phrase.speechSamples)
-        if verdict == .doubtful { mayMissWords = true }
-        return verdict == .words
+        switch verdict {
+        case .nothing: return false
+        case .doubtful:
+            mayMissWords = true
+            return false
+        case .missing:
+            noteGap("No words were found in a part of the recording.")
+            return false
+        case .words:
+            if mayMissWords { noteGap("Some words in the middle may be missing.") }
+            return !mayMissWords
+        }
     }
 
     var hasTextToType: Bool { !waiting.isEmpty && !isTypingOver }
