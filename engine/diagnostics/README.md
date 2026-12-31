@@ -130,8 +130,9 @@ The probe's own lists count towards the footprint, by well under 1 MB for a shor
 
 ## Code map
 
-Line numbers refer to the source with our shipped patch applied. Get it with
-`engine/build.sh --check`, then look in `vendor/whisper.blood-patched/src`.
+Line numbers, buffers and sizes describe the source with only `0001-session-mode.patch`
+applied, which is also what was measured. The later patches change how memory is used. The
+[engine's README](../README.md#what-we-changed) says how.
 
 ### From process start to the answer
 

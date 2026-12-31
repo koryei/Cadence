@@ -1,5 +1,5 @@
 diff --git a/src/decoder.blood b/src/decoder.blood
-index d014c36..711e8fb 100644
+index 6dd94a9..b62377f 100644
 --- a/src/decoder.blood
 +++ b/src/decoder.blood
 @@ -1,5 +1,9 @@
@@ -45,7 +45,7 @@ index d014c36..711e8fb 100644
          mm: DecMatmulPipes.open(g, l)?,
          attn: DecAttnPipes.open(g, l)?,
          ops: OpsPipes.open(g, l)?,
-@@ -119,6 +135,16 @@ pub fn Decoder.grow(mut dc: Decoder, g: Gpu, en: Encoder) needs { GpuSys } fails
+@@ -119,6 +135,16 @@ pub fn Decoder.fit(mut dc: Decoder, g: Gpu, en: Encoder) needs { GpuSys } fails
  /// One decoding step for `rows` (1 to 8). Writes each row's K and V at its position, and
  /// returns one pick per row in the same order. `want_no_speech` is set on a window's first step.
  pub fn Decoder.step(dc: Decoder, g: Gpu, m: Model, rows: [Row], want_no_speech: bool) -> Vec<Pick> needs { GpuSys } fails { GpuError } {
@@ -229,10 +229,10 @@ index b823d51..7ecd05d 100644
  struct WindowParams  { uint first_frame, n_frames, n_mels, stride; float floor_log; };
  struct UnfoldParams  { uint n_rows_in, n_rows_out, n_ch, step; };
 diff --git a/src/kernels/ops.metal b/src/kernels/ops.metal
-index 4593e52..d41d3e6 100644
+index 5d46631..a61152f 100644
 --- a/src/kernels/ops.metal
 +++ b/src/kernels/ops.metal
-@@ -169,3 +169,29 @@ kernel void pick(device const float *logits [[buffer(0)]], device const uint4 *r
+@@ -170,3 +170,29 @@ kernel void pick(device const float *logits [[buffer(0)]], device const uint4 *r
      out[row] = o;
    }
  }
@@ -276,10 +276,10 @@ index bfa0d9e..651f0fc 100644
      for i in 0u64..(cuts.len() - 1) {
          lanes.push(Lane { id: i.to_u32(), seek: cuts[i], end: cuts[i + 1], segments: [] })
 diff --git a/src/main.blood b/src/main.blood
-index ac17d0c..3f09d90 100644
+index 366b45f..88e2aff 100644
 --- a/src/main.blood
 +++ b/src/main.blood
-@@ -54,7 +54,7 @@ priv fn transcribe(args: [str]) needs { GpuSys, std.sys.Stdio } fails { GpuError
+@@ -55,7 +55,7 @@ priv fn transcribe(args: [str]) needs { GpuSys, std.sys.Stdio } fails { GpuError
      let cuts = plan_cuts(mel.energy, max_lanes)
      let en = Encoder.open(g, m, l, (cuts.len() - 1).to_u32())?
      let dc = Decoder.open(g, m, l, en)?
@@ -288,7 +288,7 @@ index ac17d0c..3f09d90 100644
      let t3 = std.perf.now_ns()
      let rt = RunTimes { load_ns: t1 - t0, mel_ns: t2 - t1, encode_ns: tr.times.encode_ns, decode_ns: tr.times.decode_ns, total_ns: t3 - t0 }
      for win in tr.windows {
-@@ -68,6 +68,7 @@ priv fn transcribe(args: [str]) needs { GpuSys, std.sys.Stdio } fails { GpuError
+@@ -69,6 +69,7 @@ priv fn transcribe(args: [str]) needs { GpuSys, std.sys.Stdio } fails { GpuError
          _ => out_bytes(text_out(m.vocab, tr))?
      }
      if stats { std.sys.Stdio.eprintln(stats_text(tr, rt)) }
@@ -297,19 +297,19 @@ index ac17d0c..3f09d90 100644
  
  /// Names the file in an error that does not name it already.
 diff --git a/src/session.blood b/src/session.blood
-index 99bd578..dcdca28 100644
+index 1816052..9c295d7 100644
 --- a/src/session.blood
 +++ b/src/session.blood
-@@ -94,7 +94,7 @@ priv fn Session.run(mut s: Session, req: Request) -> str needs { GpuSys } fails
+@@ -97,7 +97,7 @@ priv fn Session.run(mut s: Session, req: Request) -> str needs { GpuSys } fails
      let cuts = plan_cuts(mel.energy, SESSION_LANES)
-     s.en.grow(s.g, (cuts.len() - 1).to_u32())?
-     s.dc.grow(s.g, s.en)?
+     s.en.fit(s.g, (cuts.len() - 1).to_u32())?
+     s.dc.fit(s.g, s.en)?
 -    let tr = run_lanes(s.g, s.m, mel, s.en, s.dc, cuts)?
 +    let tr = run_lanes(s.g, s.m, mel, s.en, mut s.dc, cuts)?
      let t3 = std.perf.now_ns()
      let rt = RunTimes { load_ns: t1 - t0, mel_ns: t2 - t1, encode_ns: tr.times.encode_ns, decode_ns: tr.times.decode_ns, total_ns: t3 - t0 }
      result_line(req.id, text_out(s.m.vocab, tr), tr.windows, rt)
-@@ -118,5 +118,7 @@ pub fn session(path: str) needs { GpuSys, std.sys.Stdio } fails { GpuError } {
+@@ -122,5 +122,7 @@ pub fn session(path: str, prepared: str) needs { GpuSys, std.sys.Stdio } fails {
          }
          let .Some(line) = next else { return }
          out(s.answer(std.text.from_utf8_lossy(line)))?
