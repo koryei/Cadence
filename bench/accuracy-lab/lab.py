@@ -75,13 +75,13 @@ def word_mask(model, words):
     stay possible. A restriction like this cannot invent a correct word: it can
     only stop the engine from writing something no dictionary has.
     """
-    allowed = torch.zeros(ref.N_VOCAB, dtype=torch.bool)
+    allowed = torch.zeros(model.pieces.size, dtype=torch.bool)
     for word in words:
         allowed[model.encode_text(" " + word)] = True
         allowed[model.encode_text(" " + word.capitalize())] = True
     for form in ("'s", "'t", "'re", "'ve", "'m", "'ll", "'d"):
         allowed[model.encode_text(form)] = True
-    allowed[ref.EOT] = True
+    allowed[model.pieces.eot] = True
     return allowed
 
 
@@ -115,15 +115,15 @@ def transcribe(items):
             while waiting and (len(batch) + 1) * len(batch[0][2]) <= limit:
                 batch.append(waiting.pop())
             options = options_for(batch[0][0]["clip"])
-            results = ref.decode(MODEL, [b[2] for b in batch], options, [OPTIONS.last_start(b[1]) for b in batch])
+            results = ref.decode(MODEL, [b[2] for b in batch], options, [OPTIONS.last_start(b[1], MODEL.pieces) for b in batch])
             for (s, frames, sound, ctx), r in zip(batch, results):
                 first_steps = 0
                 if OPTIONS.guard and ctx < ref.FULL_CTX and ref.suspicious(r):
                     first_steps = r.steps
                     piece = s["mel"][s["seek"]:s["seek"] + frames]
                     sound = encoded(s["kind"], s["clip"], s["seek"], piece, s["silence"], ref.FULL_CTX)
-                    r, = ref.decode(MODEL, [sound], OPTIONS, [OPTIONS.last_start(frames)])
-                pieces, move = ref.apply_window(r.tokens, r.logprob, r.no_speech, frames)
+                    r, = ref.decode(MODEL, [sound], OPTIONS, [OPTIONS.last_start(frames, MODEL.pieces)])
+                pieces, move = ref.apply_window(r.tokens, r.logprob, r.no_speech, frames, MODEL.pieces.ts_begin)
                 s["windows"].append({"first": s["seek"], "frames": frames, "ctx": ctx, "again": bool(first_steps), "tokens": r.tokens,
                                      "logprob": round(r.logprob, 4), "least": round(r.least, 3),
                                      "no_speech": round(r.no_speech, 4), "ratio": round(r.ratio, 3),
@@ -160,7 +160,7 @@ def prepare(args):
         print(f"allowed pieces: {int(MODEL.word_mask.sum())} in {time.time() - began:.0f} s", flush=True)
 
     if OPTIONS.tail:
-        TAIL = MODEL.encode(torch.zeros(0, 80), 0.0, ref.FULL_CTX)
+        TAIL = MODEL.encode(torch.zeros(0, len(MODEL.filters)), 0.0, ref.FULL_CTX)
 
 
 def run(args):
