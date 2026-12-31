@@ -12,6 +12,9 @@ class LeavingOut(unittest.TestCase):
         for text in ("Send it on Friday.", "Friday.", ""):
             self.assertEqual(unsaid(text, "um send it on thursday no wait on friday")[0], 0, text)
 
+    def test_a_stammer_is_not_a_time(self):
+        self.assertEqual(unsaid("It's faster with a", "it's faster with a m")[0], 0)
+
     def test_the_order_must_stay(self):
         self.assertEqual(unsaid("Friday, send it.", "send it on friday")[0], 1)
 

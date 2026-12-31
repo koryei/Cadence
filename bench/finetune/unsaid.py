@@ -80,7 +80,7 @@ def written_words(text):
     text = text.lower().replace("’", "'")
     text = re.sub(r"(?<=\d),(?=\d{3})", "", text)
     text = re.sub(r"(\d)(?:st|nd|rd|th|s)\b", r"\1", text)
-    text = re.sub(r"\b([ap])\.?\s?m\b\.?", r"\1m", text)  # p.m., p m
+    text = re.sub(r"\b([ap])\.\s?m\b\.?", r"\1m", text)
     out = []
     for match in re.finditer(r"([$€£]?)(\d+(?:[.:]\d+)*)|[^\W\d_]+(?:'[^\W\d_]+)*", text):
         if not match[2]:
@@ -94,7 +94,15 @@ def written_words(text):
 
 
 def spoken_words(text):
-    return [w if isinstance(w, str) else w[0] for w in written_words(re.sub(r"[-_]", " ", text))]
+    out = []
+    for word in written_words(re.sub(r"[-_]", " ", text)):
+        word = word if isinstance(word, str) else word[0]
+        # "four thirty p m" is p.m. Without a number before it, "a m" is a stammer.
+        if word == "m" and len(out) > 1 and out[-1] in ("a", "p") and is_number_word(out[-2]):
+            out[-1] += "m"
+        else:
+            out.append(word)
+    return out
 
 
 def stands_for(figure, said):
