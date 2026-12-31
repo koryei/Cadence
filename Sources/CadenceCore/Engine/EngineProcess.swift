@@ -7,7 +7,7 @@ import Synchronization
     import Glibc
 #endif
 
-/// Runs `whisper_blood session MODEL` and speaks the contract in PLAN.md.
+/// Runs `whisper_blood session MODEL [PREPARED]` and speaks the contract in PLAN.md.
 ///
 /// Any failure other than an error about one request ends the engine: the
 /// process is killed and every waiting request fails. A half-working engine is
@@ -18,6 +18,7 @@ import Synchronization
 public final class EngineProcess: SpeechEngine, @unchecked Sendable {
     private struct State {
         var isReady = false
+        var weights: EngineWeights?
         var ending: EngineError?
         var nextID = 1
         var waitingForReady: [CheckedContinuation<Void, any Error>] = []
@@ -32,6 +33,7 @@ public final class EngineProcess: SpeechEngine, @unchecked Sendable {
 
     private let state = Mutex(State())
     private let clock: any DictationClock
+    private let whenEnded: (@Sendable (EngineError, EngineWeights?) -> Void)?
     private let process = Process()
     private let input = Pipe()
     private let output = Pipe()
@@ -39,10 +41,23 @@ public final class EngineProcess: SpeechEngine, @unchecked Sendable {
 
     var processIdentifier: Int32 { process.processIdentifier }
 
-    public init(executable: URL, model: URL, clock: any DictationClock) throws {
+    public convenience init(executable: URL, model: URL, clock: any DictationClock) throws {
+        try self.init(
+            executable: executable, model: model, prepared: nil, clock: clock, whenEnded: nil)
+    }
+
+    /// - Parameters:
+    ///   - prepared: see `PreparedWeights`. The file need not exist.
+    ///   - whenEnded: called once, before any waiting request hears that the engine
+    ///     has ended.
+    init(
+        executable: URL, model: URL, prepared: URL?, clock: any DictationClock,
+        whenEnded: (@Sendable (EngineError, EngineWeights?) -> Void)?
+    ) throws {
         self.clock = clock
+        self.whenEnded = whenEnded
         process.executableURL = executable
-        process.arguments = ["session", model.path]
+        process.arguments = ["session", model.path] + (prepared.map { [$0.path] } ?? [])
         process.standardInput = input
         process.standardOutput = output
         // Nobody reads the engine's log messages. Sending them nowhere means
@@ -160,9 +175,10 @@ public final class EngineProcess: SpeechEngine, @unchecked Sendable {
 
     private func handle(_ message: EngineMessage) {
         switch message {
-        case .ready:
+        case .ready(let weights):
             let (waiting, allSent) = state.withLock { state in
                 state.isReady = true
+                state.weights = weights
                 defer { (state.waitingForReady, state.unsent) = ([], []) }
                 guard state.ending == nil else { return (state.waitingForReady, true) }
                 return (state.waitingForReady, state.unsent.allSatisfy(send))
@@ -199,6 +215,7 @@ public final class EngineProcess: SpeechEngine, @unchecked Sendable {
             return state
         }
         guard let stopped else { return }
+        whenEnded?(reason, stopped.weights)
         stopped.waitingForReady.forEach { $0.resume(throwing: reason) }
         stopped.requests.values.forEach { $0.resume(throwing: reason) }
     }

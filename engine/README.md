@@ -51,8 +51,7 @@ It used to make two new ones for every request, 9.4 MB together from 30 seconds 
 
 **`patches/0006-prepared-weights.patch`** can keep the weights out of the engine's own memory.
 `whisper_blood prepare MODEL PREPARED` saves them once, laid out as the GPU needs them, and
-`whisper_blood session MODEL PREPARED` lets the GPU read that file in place. **The app does not
-use this yet.** Good to know:
+`whisper_blood session MODEL PREPARED` lets the GPU read that file in place. The app does this. Good to know:
 
 - The file needs as much disk space as the model, 148 MB with `base.en`.
 - It gets its name only once it is complete and equal to what was in memory, so a crash or a
@@ -60,6 +59,14 @@ use this yet.** Good to know:
 - If the file is missing, incomplete, or made from another model file or by another version,
   the engine copies the weights as before. The ready message says which: `"weights":"mapped"`
   or `"weights":"copied"`.
+- The app keeps the file next to the model, in
+  `~/Library/Application Support/Cadence/Models/ggml-base.en.prepared`. It makes or checks it in
+  the background a few seconds after Cadence starts, and never while an engine runs: a key press
+  ends the preparation at once, and it is done later. There is only ever one such file. Those of
+  former models are deleted, and nothing is written unless 1 GB would stay free.
+- If an engine fails while using the file, the app deletes the file and starts the next engine
+  without it, so that the dictation still gets its text. It tries again at the next launch.
+  `PreparedWeights.swift` holds these rules.
 - The weights still take 141 MB while the GPU uses them. But macOS may drop those pages when
   memory is short and read them again later, and the next engine can reuse them.
 

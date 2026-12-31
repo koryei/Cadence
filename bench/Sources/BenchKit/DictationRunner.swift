@@ -31,9 +31,12 @@ public final class DictationRunner: Sendable {
     private let clock: NumberingClock
 
     public convenience init(engine: URL, model: URL, field: any BenchField, folder: URL) throws {
-        let clock = SystemClock()
+        // Like the app, except that nothing is prepared during a measurement: the
+        // file is used if it was made beforehand.
+        let weights = PreparedWeights(executable: engine, model: model, clock: SystemClock())
+        weights.stop()
         try self.init(
-            startEngine: { try EngineProcess(executable: engine, model: model, clock: clock) }, field: field,
+            startEngine: { try weights.startEngine() }, field: field,
             folder: folder)
     }
 

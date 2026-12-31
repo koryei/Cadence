@@ -17,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import wave
 from pathlib import Path
@@ -50,8 +51,8 @@ def memory_mb(pid):
 class Session:
     """One running engine. A thread reads its output, so a silent engine cannot hang the test."""
 
-    def __init__(self, *prepared):
-        self.process = subprocess.Popen([options.engine, "session", options.model, *prepared],
+    def __init__(self, *prepared, model=None):
+        self.process = subprocess.Popen([options.engine, "session", model or options.model, *prepared],
                                         stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         self.lines = queue.Queue()
         self.reader = threading.Thread(target=self._read, daemon=True)
@@ -247,6 +248,35 @@ class PreparedWeightsTest(unittest.TestCase):
         self.assertEqual(self.prepare().stdout, "prepared\n")
         self.assertEqual(self.file.read_bytes(), good)
         self.assertFalse(self.partial.exists())
+
+    def test_file_made_from_a_replaced_model_is_ignored(self):
+        model = Path(self.file.parent, "model.bin")
+        shutil.copyfile(options.model, model)
+        command = [options.engine, "prepare", str(model), str(self.file)]
+        self.assertEqual(subprocess.run(command, capture_output=True, text=True, timeout=TIMEOUT).stdout, "prepared\n")
+        # The same size, but written at another time, as when a model is downloaded again.
+        changed = model.stat().st_mtime + 10
+        os.utime(model, (changed, changed))
+        for source in ("copied", "mapped"):
+            session = Session(str(self.file), model=str(model))
+            self.addCleanup(session.kill)
+            self.assertEqual(session.event(), {"event": "ready", "weights": source})
+            self.assertEqual(session.ask(1, options.first)["text"], one_shot(options.first))
+            subprocess.run(command, capture_output=True, timeout=TIMEOUT)
+
+    def test_ending_a_preparation_never_leaves_a_wrong_file(self):
+        """The app ends it at once when somebody starts to dictate."""
+        for delay in (0.02, 0.05, 0.1, 0.2, 0.4):
+            process = subprocess.Popen([options.engine, "prepare", options.model, str(self.file)],
+                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            time.sleep(delay)
+            process.kill()
+            process.wait(timeout=TIMEOUT)
+            # Either not there yet or complete.
+            self.assert_session_uses("mapped" if self.file.exists() else "copied")
+        self.prepare()
+        self.assertFalse(self.partial.exists())
+        self.assert_session_uses("mapped")
 
     def test_running_out_of_space_leaves_everything_as_it_was(self):
         def allow_only_1_mb():  # Python ignores the signal, so writing fails as on a full disk.
