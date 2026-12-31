@@ -29,6 +29,7 @@ public protocol TermMatcher: Sendable {
 public struct ScreenContext: Sendable, Equatable {
     public var terms: [ScreenTerm] = []
     public var app: FrontApp?
+    var cursor: CursorSnapshot?
 }
 
 /// Terms arriving while the person speaks. Whoever needs them takes what is
@@ -57,6 +58,10 @@ public final class TermCollector: Sendable {
 
     func note(_ app: FrontApp) {
         state.withLock { if !$0.isFinished { $0.context.app = app } }
+    }
+
+    func note(_ cursor: CursorSnapshot?) {
+        state.withLock { if !$0.isFinished { $0.context.cursor = cursor } }
     }
 
     func note(windowTitle: String) {

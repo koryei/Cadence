@@ -1,5 +1,6 @@
 import AppKit
 import CadenceCore
+import CadenceFormatting
 import Carbon.HIToolbox
 import Synchronization
 
@@ -28,6 +29,8 @@ public final class CursorInserter: TextInserter, @unchecked Sendable {
     /// Apps that claimed to insert text but did not, so that only the first
     /// dictation into them pays for finding out.
     private var deafApps: Set<pid_t> = []
+    /// Read at the key press of the dictation that is inserted next.
+    private let cursor = Mutex<CursorSnapshot?>(nil)
 
     private let alwaysPastes: Bool
     private let corrections: CorrectionWatcher?
@@ -52,17 +55,67 @@ public final class CursorInserter: TextInserter, @unchecked Sendable {
         self.corrections = corrections
     }
 
+    /// The next text is fitted to what stood before the cursor, if the field is
+    /// still as it was. Nothing is read from the other app to do so.
+    public func fitNext(to screen: ScreenContext) {
+        cursor.withLock { $0 = screen.cursor }
+    }
+
+    /// Call when a dictation has ended, whether or not its text was inserted.
+    public func forgetCursor() {
+        cursor.withLock { $0 = nil }
+    }
+
     public func insert(_ text: String) async -> InsertionResult {
-        switch await Target.find(for: text) {
-        case .ownWindow(let result): return result
-        case .none: return .notInserted(.noTextField)
-        case .app(let app, let pasteKey):
-            guard AXIsProcessTrusted() else { return .notInserted(.permissionMissing) }
-            return await insert(text, into: app, pasteKey: pasteKey)
+        let before = cursor.withLock { snapshot in
+            defer { snapshot = nil }
+            return snapshot
+        }
+        return await insert(
+            text, onlyInto: nil, after: before, attempt: InsertionAttempt(), learns: true)
+    }
+
+    public func insertPhrase(
+        _ text: String, into app: Int32, permit: TypingPermit
+    ) async -> PhraseResult {
+        // The previous phrase may still be borrowing the clipboard. A paste is only
+        // reported once the text was read, but an app can read it more than once, so
+        // the loan gets its full time before this phrase takes the clipboard.
+        await returnClipboard()
+        let attempt = InsertionAttempt(permit: permit)
+        // Learning compares a text with what became of it. That says nothing while
+        // the next phrase is already being typed behind it.
+        corrections?.stop()
+        // Only the first phrase has this: later ones are joined to what was typed.
+        let before = cursor.withLock { $0 }
+        let result = await insert(
+            text, onlyInto: app, after: before, attempt: attempt, learns: false)
+        // A phrase that certainly never left is typed again, and is fitted then.
+        if attempt.mayHaveSent || result == .inserted { forgetCursor() }
+        switch result {
+        case .inserted: return .inserted
+        case .notInserted(let reason):
+            return attempt.mayHaveSent ? .uncertain(reason) : .notSent(reason)
         }
     }
 
-    /// Call before quitting, so that the user gets their clipboard back.
+    private func insert(
+        _ text: String, onlyInto wanted: pid_t?, after cursor: CursorSnapshot?,
+        attempt: InsertionAttempt, learns: Bool
+    ) async -> InsertionResult {
+        switch await Target.find(for: text, onlyInto: wanted, attempt: attempt) {
+        case .ownWindow(let result): return result
+        case .none: return .notInserted(.noTextField)
+        case .otherApp: return .notInserted(.otherAppInFront)
+        case .app(let app, let pasteKey):
+            guard AXIsProcessTrusted() else { return .notInserted(.permissionMissing) }
+            return await insert(
+                text, into: app, pasteKey: pasteKey, after: cursor, attempt: attempt,
+                learns: learns)
+        }
+    }
+
+    /// Waits until a borrowed clipboard is back. Call before quitting as well.
     public func returnClipboard() async {
         await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
             queue.async { [self] in
@@ -79,13 +132,16 @@ public final class CursorInserter: TextInserter, @unchecked Sendable {
     // MARK: - Steps
 
     private func insert(
-        _ text: String, into app: pid_t, pasteKey: CGKeyCode
+        _ text: String, into app: pid_t, pasteKey: CGKeyCode, after cursor: CursorSnapshot?,
+        attempt: InsertionAttempt, learns: Bool
     ) async -> InsertionResult {
-        let attempt = InsertionAttempt()
-        return await withCheckedContinuation { continuation in
+        await withCheckedContinuation { continuation in
             let answer = SingleAnswer(continuation)
             queue.async { [self] in
-                answer.give(perform(text, app: app, pasteKey: pasteKey, attempt: attempt))
+                answer.give(
+                    perform(
+                        text, app: app, pasteKey: pasteKey, cursor: cursor, attempt: attempt,
+                        learns: learns))
             }
             DispatchQueue.global().asyncAfter(deadline: .now() + Self.timeLimit) {
                 if attempt.giveUp() { answer.give(.notInserted(.rejectedByApp)) }
@@ -94,7 +150,8 @@ public final class CursorInserter: TextInserter, @unchecked Sendable {
     }
 
     private func perform(
-        _ text: String, app: pid_t, pasteKey: CGKeyCode, attempt: InsertionAttempt
+        _ text: String, app: pid_t, pasteKey: CGKeyCode, cursor: CursorSnapshot?,
+        attempt: InsertionAttempt, learns: Bool
     ) -> InsertionResult {
         let started = ContinuousClock.now
         var element: FocusedElement?
@@ -106,6 +163,12 @@ public final class CursorInserter: TextInserter, @unchecked Sendable {
         let field = element?.describe()
         guard ContinuousClock.now - started < Self.longestDescription else {
             return .notInserted(.rejectedByApp)
+        }
+        var text = text
+        if let element, let field,
+            let before = cursor?.textBefore(in: element.identity, content: field.content)
+        {
+            text = CursorFit.fit(text, after: before)
         }
 
         switch InsertionRules.firstStep(
@@ -124,7 +187,7 @@ public final class CursorInserter: TextInserter, @unchecked Sendable {
                 in: element, from: field.content, upTo: .milliseconds(reply == .none ? 500 : 120))
             switch InsertionRules.afterSetting(reply, contentChanged: changed) {
             case .inserted:
-                watch(text, in: element, at: field)
+                if learns { watch(text, in: element, at: field) }
                 return .inserted
             case .stop(let reason): return .notInserted(reason)
             case .paste:
@@ -134,7 +197,10 @@ public final class CursorInserter: TextInserter, @unchecked Sendable {
         case .paste:
             break
         }
-        return paste(text, into: app, key: pasteKey, element: element, field: field, attempt: attempt)
+        let result = paste(
+            text, into: app, key: pasteKey, element: element, field: field, attempt: attempt)
+        if learns, result == .inserted { watch(text, in: element, at: field) }
+        return result
     }
 
     private func paste(
@@ -161,7 +227,6 @@ public final class CursorInserter: TextInserter, @unchecked Sendable {
         {
             return .notInserted(.rejectedByApp)
         }
-        watch(text, in: element, at: field)
         return .inserted
     }
 
@@ -214,19 +279,25 @@ private enum Target: Sendable {
     case ownWindow(InsertionResult)
     case app(pid_t, pasteKey: CGKeyCode)
     case none
+    /// Not the app that was asked for.
+    case otherApp
 
     /// Text for one of Cadence's own windows, such as the practice field in
     /// setup, is inserted right here. An app cannot safely send Accessibility
     /// messages to itself from a background queue.
     @MainActor
-    static func find(for text: String) -> Target {
+    static func find(
+        for text: String, onlyInto wanted: pid_t?, attempt: InsertionAttempt
+    ) -> Target {
         guard let app = NSWorkspace.shared.frontmostApplication else { return .none }
+        if let wanted, app.processIdentifier != wanted { return .otherApp }
         guard app.processIdentifier == getpid() else {
             return .app(app.processIdentifier, pasteKey: PasteShortcut.currentKey())
         }
         guard let field = NSApp.keyWindow?.firstResponder as? NSTextView, field.isEditable else {
             return .none
         }
+        guard attempt.commit() else { return .ownWindow(.notInserted(.rejectedByApp)) }
         field.insertText(text, replacementRange: field.selectedRange())
         return .ownWindow(.inserted)
     }

@@ -80,7 +80,7 @@ struct SetupView: View {
             SetupPage(
                 symbol: nil, title: "Try it",
                 text: "Hold \(key.title), say something, and let go.",
-                note: "Tap the key twice to talk hands-free. Press Esc to cancel."
+                note: "Tap the key twice to have your words typed as you speak. Press Esc to cancel."
             ) {
                 PracticeField(text: $model.practiceText)
                 Button("Done", action: model.finish).primary()

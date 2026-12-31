@@ -3,9 +3,9 @@
 This is the working plan for the first version. [GOALS.md](GOALS.md) defines
 success and [PRINCIPLES.md](PRINCIPLES.md) settles tradeoffs.
 
-**Current step:** step 4. Version 1.0.5 is published as a pre-release. Every 1.x
-release stays a pre-release: **2.0 is the first verified release**, and it is the one
-the owner will point people at. That is his decision of 2026-12-30.
+**Current step:** step 4. Version 1.0.5 is published as a pre-release. **There are no
+more releases until 2.0**, which ships everything bundled and is the first verified
+release. That is the owner's decision of 2026-12-31.
 
 ## What the first version does
 
@@ -36,7 +36,24 @@ any doubt that only silence followed the draft, the whole recording is used.
 
 Inside one request, the engine splits a recording of a minute or more into parts and
 decodes them side by side. It may only cut in a real pause
-(`engine/patches/0002-cut-only-in-pauses.patch`), so that no word is cut in two.
+(`engine/patches/0009-cut-only-in-pauses.patch`), so that no word is cut in two.
+
+**Live Stream Mode is the exception.** Tapping the key twice types each phrase while the
+person is still speaking, so the pieces have to be joined:
+
+```
+tap twice          -> keep recording to the same file
+pause of 0.7 s     -> transcribe the sound since the last cut -> tidy -> save to history
+                      -> type it after what is already there
+tap, or 30 s quiet -> type the last phrase, then delete the recording
+```
+
+- Every sound belongs to exactly one phrase. The recording is kept until all of it is
+  text, so a failed phrase or a crash can be repaired from History.
+- What was typed is never changed. If a phrase cannot be typed, the ones after it wait.
+- Phrases only go into the app the session started in.
+- The pause was chosen by [measurement](bench/results/live-stream-2026-12-30.md).
+  The 30 seconds were not: they leave time to think before words could be lost.
 
 ### Dropped audio files
 
@@ -56,7 +73,7 @@ Cadence is one native Mac app, written in Swift and SwiftUI, with these modules:
 | Module | Job | Runs its tests on |
 |---|---|---|
 | `CadenceCleanup` | Fixed tidying rules, dictionary and snippets | Linux and Mac |
-| `CadenceCore` | The dictation steps, recording files, silence detection, draft decisions, engine connection and history | Linux and Mac |
+| `CadenceCore` | The dictation steps, Live Stream Mode, recording files, silence detection, draft decisions, engine connection and history | Linux and Mac |
 | `CadenceMac` | Microphone, hotkey, text insertion, permissions, model download and updates | Mac |
 | `Cadence` | Menu bar, floating pill, settings and setup screens | Mac |
 
@@ -102,6 +119,9 @@ renewed.
 | Start the engine at key press and transcribe during pauses | A source study found that loading and transcribing after release cannot get far below today's speed. The work has to start earlier |
 | No paid Apple Developer membership | Owner's decision. See how people install Cadence, below |
 | Update automatically, about once a day, with a switch to turn it off | Owner's decision on 2026-12-30. Apart from the model download it is the only use of the network |
+| Updates use GitHub only, and the domain is only the website | Owner's decision on 2026-12-31: shipped copies must keep updating if the domain is lost. Versions 1.0.3 to 1.0.5 still ask the domain, so the site publishes `latest.json` too |
+| No releases until 2.0 | Owner's decision on 2026-12-31. Everything ships bundled in 2.0. Until then `updates/latest.json` keeps naming 1.0.5, so a newer build is offered nothing |
+| `main` is the only branch that stays, and release tags and pre-releases are dropped as a way of working | Owner's decision on 2026-12-31. Changes still go through a short-lived branch and PR. So the update manifest is a file on `main`, changed by the release PR. Existing branches, tags and releases are not deleted by this decision. One exception: 2.0 ships as a single tagged `v2.0.0` GitHub release, so that 1.0.3 to 1.0.5 can update themselves |
 | Trust the signature, not the site | An update is installed only if it is signed with the certificate of the running app, so taking over the site or the downloads is not enough |
 | Sign every release with the same free, self-made certificate | Intended to keep Accessibility permission across updates. Must be tested |
 
@@ -173,7 +193,7 @@ not signed with our certificate, and the site says that Apple has not checked th
 app. We do not remove the mark from apps that have it.
 
 Once installed, Cadence updates itself, starting with the first release after 1.0.2.
-It asks `latest.json` on the site for the newest version, downloads it from GitHub,
+It asks `updates/latest.json` on the `main` branch for the newest version, downloads it from GitHub,
 checks it and copies it next to the installed app. Settings then offers **Update Now**,
 which installs it at once and restarts. Open windows do not stand in the way, since
 Cadence closes its own, but a dictation still in progress is allowed to finish first so
@@ -194,7 +214,7 @@ macOS. A real update through Homebrew has not been tried yet.
 | A quiet last word is mistaken for silence and dropped | Strict silence check, whole-recording fallback, and tests with quiet endings |
 | Speed varies between Macs | Name the Mac in every result and test an M1 before claiming support |
 | Some apps reject inserted text | Fall back to pasting, then to history |
-| A stolen signing certificate would let someone else publish an update that installs itself | They would also need the site or the GitHub account. Keep the certificate offline and never on a build server |
+| A stolen signing certificate would let someone else publish an update that installs itself | They would also need the GitHub account (or, for versions 1.0.3 to 1.0.5, the domain). Keep the certificate offline and never on a build server |
 | macOS may stop an app without an Apple membership from replacing itself (App Management) | The old version keeps working and Settings explains it. Must be tried on a real Mac |
 | A lost signing certificate would reset users' permissions | Keep a secure backup outside this repository |
 
@@ -305,6 +325,14 @@ memory (tighter than the 250 MB above), about 22 MB idle, and no worse word erro
    position). Cadence already reads up to 1,000 characters around the cursor for names,
    off the path to insertion and never in password fields; what is new is using the last
    200 for shape. It must never delay the text.
+   Built 2026-12-30, not yet tried on a person's Mac. `CursorFit.swift` holds the rule: a
+   missing space, a lowercase everyday word when a sentence is carried on, and no second
+   bullet or number. The text comes from the read made at the key press, and is used only
+   if the field and cursor are still as they were, so no new question is put to the app.
+   Code, terminals, snippets and dictionary spellings are left alone. History keeps the
+   unfitted text. In Live Stream Mode only the first phrase is fitted; later ones are
+   joined to what was typed. Known limit: a heading followed by a space, on the same
+   line, looks like an unfinished sentence.
 
 ### Zero setup: how 2.0 gets names right
 

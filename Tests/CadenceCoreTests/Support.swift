@@ -96,6 +96,8 @@ final class FakeMicrophone: AudioSource {
 
 final class FakeInserter: TextInserter {
     let inserted = Mutex<[String]>([])
+    /// Answers for the next phrases of a live stream. Afterwards all are typed.
+    let phraseResults = Mutex<[PhraseResult]>([])
     let result: InsertionResult
     let beforeInserting: @Sendable () async -> Void
 
@@ -111,6 +113,16 @@ final class FakeInserter: TextInserter {
         await beforeInserting()
         inserted.withLock { $0.append(text) }
         return result
+    }
+
+    func insertPhrase(
+        _ text: String, into app: Int32, permit: TypingPermit
+    ) async -> PhraseResult {
+        await beforeInserting()
+        guard permit.ifValid({ true }) else { return .notSent(.rejectedByApp) }
+        let answer = phraseResults.withLock { $0.isEmpty ? .inserted : $0.removeFirst() }
+        if answer == .inserted, app == 7 { inserted.withLock { $0.append(text) } }
+        return answer
     }
 }
 

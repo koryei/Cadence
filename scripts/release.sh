@@ -54,6 +54,9 @@ hdiutil create -quiet -volname "Cadence" -srcfolder "$work/image" -format ULFO "
 checksum="$(shasum -a 256 "$work/release/$image" | cut -d' ' -f1)"
 
 sed -e "s/@VERSION@/$version/" -e "s/@SHA256@/$checksum/" packaging/cadence.rb.in > "$work/release/cadence.rb"
+# Committed as updates/latest.json once the release is out. Installed apps read it there.
+printf '{ "version": "%s", "url": "https://github.com/koryei/Cadence/releases/download/v%s/%s", "sha256": "%s" }\n' \
+    "$version" "$version" "$image" "$checksum" > "$work/release/latest.json"
 mkdir -p dist
 mv "$work/release" "$output"
 echo "Built $output/$image"

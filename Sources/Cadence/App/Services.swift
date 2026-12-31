@@ -57,15 +57,13 @@ final class Services {
         // Without a matcher nothing would use the names, so the screen stays unread.
         if matcher != nil {
             let screen = ScreenReader()
-            parts.beginCleanUp = { [settings] in
+            parts.beginCleanUp = { [settings, inserter] in
                 let seen = screen.begin()
                 let choices = settings.current
-                return { transcript in
-                    let context = seen.finish()
-                    return vocabulary.clean(
-                        transcript, using: context.terms, style: choices.style(for: context.app),
-                        startsLowercase: choices.startsCasualLowercase)
-                }
+                return DictationText(
+                    vocabulary: vocabulary, settings: choices, screen: seen,
+                    fit: inserter.fitNext
+                ).tidy
             }
         }
         session = DictationSession(parts)
@@ -73,6 +71,8 @@ final class Services {
         let pill = Pill()
         let controller = DictationController(session: session, monitor: monitor, pill: pill)
         self.controller = controller
+        // A cancelled dictation never reaches the inserter, so drop its text here.
+        controller.didFinish = { [inserter] in inserter.forgetCursor() }
         files = FileTranscription(
             session: session, history: history, inserter: inserter, pill: pill,
             isDictating: { controller.isDictating })

@@ -115,8 +115,8 @@ decisions. Nothing here changes any of them.
 
 ## What rivals have that Cadence lacks
 
-Cadence today has: hold or double-tap to dictate, Esc to cancel, removal of "um" and
-"uh", capitals and a final full stop, a personal dictionary, snippets, history with
+Cadence today has: hold to dictate, double-tap to have phrases typed while speaking,
+Esc to cancel, removal of "um" and "uh", capitals and a final full stop, a personal dictionary, snippets, history with
 retry, and automatic updates.
 
 **How this is counted.** A rival counts only if the material we read states the feature,

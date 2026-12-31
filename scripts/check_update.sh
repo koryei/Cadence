@@ -6,12 +6,12 @@
 #
 # Both build variants of Cadence, signed with two throwaway certificates.
 # "installer" runs UpdateInstallerTests with them, which takes seconds. "app" starts
-# the real app, lets it find a newer version on a stand-in for the site and waits until
+# the real app, lets it find a newer version on a stand-in for GitHub and waits until
 # it has replaced and restarted itself. That takes minutes, because Cadence waits
 # until nobody has been using it for a while.
 #
 # For build servers only: "app" makes this Mac trust a certificate and sends the
-# addresses of the site and GitHub to this Mac. It never touches /Applications.
+# addresses of GitHub and of the website to this Mac. It never touches /Applications.
 set -euo pipefail
 fail() { echo "error: $*" >&2; exit 1; }
 [[ "${CI:-}" == true ]] || fail "this changes network settings, so it only runs on a build server"
@@ -93,16 +93,17 @@ if [[ "$part" == installer ]]; then
     exit
 fi
 
-# --- A stand-in for the site and GitHub -----------------------------------------
+# --- A stand-in for GitHub ------------------------------------------------------
 
 release="koryei/Cadence/releases/download/v2.0.0"
-mkdir -p "$work/site/$release" "$work/image"
+manifest="koryei/Cadence/refs/heads/main/updates"
+mkdir -p "$work/site/$release" "$work/site/$manifest" "$work/image"
 ditto "$apps/newer.app" "$work/image/Cadence.app"
 hdiutil create -quiet -volname Cadence -srcfolder "$work/image" -format ULFO \
     "$work/site/$release/Cadence-2.0.0.dmg"
 checksum="$(shasum -a 256 "$work/site/$release/Cadence-2.0.0.dmg" | cut -d' ' -f1)"
 printf '{ "version": "2.0.0", "url": "https://github.com/%s/Cadence-2.0.0.dmg", "sha256": "%s" }\n' \
-    "$release" "$checksum" > "$work/site/moved.json"
+    "$release" "$checksum" > "$work/site/$manifest/latest.json"
 
 cat > "$work/site.cnf" <<'TEXT'
 [req]
@@ -112,7 +113,7 @@ prompt = no
 [name]
 CN = Cadence update test
 [usage]
-subjectAltName = DNS:cadence.aarav.wtf, DNS:github.com
+subjectAltName = DNS:raw.githubusercontent.com, DNS:github.com, DNS:release-assets.githubusercontent.com, DNS:cadence.aarav.wtf
 extendedKeyUsage = serverAuth
 basicConstraints = critical, CA:true
 TEXT
@@ -122,7 +123,8 @@ TEXT
 # server is thrown away afterwards, and clean_up deletes the only copy of the key.
 sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain "$work/site.pem"
 
-# Redirects like a site that has moved, and notes every request with its headers.
+# Sends downloads on to another host, as GitHub does, and notes every request with its
+# headers, which include the host that was asked.
 cat > "$work/server.py" <<'TEXT'
 import functools, http.server, socket, ssl, sys
 work = sys.argv[1]
@@ -131,9 +133,9 @@ class Site(http.server.SimpleHTTPRequestHandler):
     def do_GET(self):
         with open(work + "/requests.log", "a") as log:
             log.write(f"GET {self.path} {dict(self.headers.items())}\n")
-        if self.path == "/latest.json":
+        if self.headers["Host"] == "github.com":
             self.send_response(302)
-            self.send_header("Location", "https://cadence.aarav.wtf/moved.json")
+            self.send_header("Location", "https://release-assets.githubusercontent.com" + self.path)
             self.send_header("Set-Cookie", "visitor=1")
             self.end_headers()
         else:
@@ -152,14 +154,15 @@ touch "$work/requests.log"
 sudo python3 -I "$work/server.py" "$work" 2> "$work/server.log" &
 server=$!
 cp /etc/hosts "$work/hosts"
-printf '\n127.0.0.1 cadence.aarav.wtf github.com\n::1 cadence.aarav.wtf github.com\n' |
-    sudo tee -a /etc/hosts >/dev/null
+# The website is here too, so that a request to it would be noticed.
+names="raw.githubusercontent.com github.com release-assets.githubusercontent.com cadence.aarav.wtf"
+printf '\n127.0.0.1 %s\n::1 %s\n' "$names" "$names" | sudo tee -a /etc/hosts >/dev/null
 sudo dscacheutil -flushcache
 for _ in $(seq 20); do
-    curl -fsL https://cadence.aarav.wtf/latest.json >/dev/null 2>&1 && break
+    curl -fsS "https://raw.githubusercontent.com/$manifest/latest.json" >/dev/null 2>&1 && break
     sleep 0.5
 done
-curl -fsSL https://cadence.aarav.wtf/latest.json || { cat "$work/server.log"; fail "the stand-in site does not answer"; }
+curl -fsS "https://raw.githubusercontent.com/$manifest/latest.json" || { cat "$work/server.log"; fail "the stand-in site does not answer"; }
 : > "$work/requests.log"
 
 # --- The real app updates itself ------------------------------------------------
@@ -200,6 +203,8 @@ codesign --verify --strict --deep "$app"
 [[ "$(ls -A "$folder")" == Cadence.app ]] || fail "files were left behind: $(ls -A "$folder")"
 echo "Everything that was sent:"
 cat "$work/requests.log"
+grep -q "release-assets.githubusercontent.com" "$work/requests.log" || fail "the download was not redirected"
+! grep -q "cadence.aarav.wtf" "$work/requests.log" || fail "it asked the website, which updates must not need"
 ! grep -qi "cookie" "$work/requests.log" || fail "it sent a cookie"
 ! grep -qv "'User-Agent': 'downloader'" "$work/requests.log" || fail "a request names the app"
 footprint "$new" | grep -i 'phys_footprint:'
@@ -221,7 +226,7 @@ sleep 1
 [[ -n "$(lsof -nP -a -i -p "$listener")" ]] || fail "connections cannot be seen on this Mac"
 kill "$listener"
 # Longer than the first look would take. Asks macOS every second for connections to any
-# address, because the stand-in would only notice those to the site and GitHub.
+# address, because the stand-in would only notice those to the names above.
 sleep 2
 new="$(pgrep -x Cadence)" || fail "Cadence is not running"
 for _ in $(seq 75); do
