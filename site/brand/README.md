@@ -14,13 +14,21 @@ flat shape, so it works in one colour and at the size of a menu bar icon.
 | `logo/lockup-*.svg` | Logo and name together |
 | `logo/mark-*.svg` | Logo alone |
 | `logo/wordmark-*.svg` | Name alone, as outlines |
+| `logo/lockup-ultra-*.svg` | Mark, "Cadence" and ULTRA, for Ultra mode |
+| `logo/ultra-wordmark*.svg` | ULTRA alone |
 | `logo/favicon.svg` | Browser tab; follows light and dark |
+| `logo/mark-ultra*.svg` | Ultra mark, for small places such as the menu bar |
 | [`packaging/icon.png`](../../packaging/icon.png) | App icon, 1024 by 1024 |
 | `social.png` | Link previews |
 
 `cream` files go on dark backgrounds and `ink` files on light ones. Use the logo only in
 cream or ink. Do not put colour, a gradient or an outline on it. When it sits on the
 liquid, keep it away from the cream folds, which would blur its edge.
+
+Ultra is the one exception, approved by the owner on 2027-01-01: `lockup-ultra-cream.svg`,
+`ultra-wordmark.svg` and `mark-ultra.svg` have the liquid colours flowing inside them. It stops
+for people who ask for less motion. Use the flat `-cream` or `-ink` files where one colour is
+needed, including a menu bar template icon.
 
 ## Colour
 
