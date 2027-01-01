@@ -16,6 +16,7 @@ before anyone touches the engine.
 - [The two scoring rules](#the-two-scoring-rules)
 - [Where the errors are](#where-the-errors-are)
 - [What this found on 2026-12-30](#what-this-found-on-2026-12-30)
+- [Encoding only the real sound (2027-01-01)](#encoding-only-the-real-sound-2027-01-01)
 - [What this is not](#what-this-is-not)
 
 ## Set it up
@@ -271,6 +272,33 @@ can only refuse `K-dins`.
   `Corey-Eye` test shows. That costs no decoding time at all.
 - One window in 262 can produce two points of error rate on its own. Any future
   accuracy claim on a small set should be checked on a second one.
+
+## Encoding only the real sound (2027-01-01)
+
+With `large-v3-turbo`, `--real` encodes only the sound that is there and lets it look at keys and
+values of silence that were encoded once ([patch 0012](../../engine/README.md#what-we-changed)
+does the same in the engine). The question is whether that costs accuracy. Half of the clips of each
+split were used, spread evenly over the lengths, because a full window takes the CPU minutes.
+16-bit weights, WER as in the tables above.
+
+| Split | Clips | Full window | Real sound only | Change (95%) | Better / worse | p |
+|---|---:|---:|---:|---|---:|---:|
+| held-out | 126 | 2.28% | 2.53% | +0.25 (-0.16 to +0.69) | 5 / 9 | 0.424 |
+| tune | 126 | 2.44% | 2.83% | +0.38 | 4 / 11 | 0.118 |
+
+- **The words are close, not the same.** They were identical in 109 of 126 held-out clips and 101 of
+  126 tune clips.
+- **No clip came back empty or looped,** and the last word went missing in 2 clips instead of 1 on
+  held-out, and in 2 both ways on tune.
+- **A small loss cannot be ruled out.** Neither difference is beyond chance, but both point the same way.
+  About half of the extra errors on tune are words written together, such as "tonight" for "to night",
+  which count as up to two errors each.
+- The clips are read aloud and last 2 to 20 seconds. Real dictation still has to be tried.
+
+```sh
+.venv/bin/python bench/accuracy-lab/lab.py run turbo-full --split held-out --sets clean --limit 96 --model TURBO.bin
+.venv/bin/python bench/accuracy-lab/lab.py run turbo-real --split held-out --sets clean --limit 96 --model TURBO.bin --real
+```
 
 ## What this is not
 

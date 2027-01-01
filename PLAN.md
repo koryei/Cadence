@@ -139,6 +139,9 @@ Two modes, with no model names in Settings: **Default** (best accuracy) and **Ul
 - Aims, not yet proven: under 100 ms from release to text, about 100 to 150 MB of private
   memory at peak and 22 MB idle. Model files read in place do not count toward 1.8 GB.
 - No 2.0 release until Default meets the private accuracy target.
+- Built 2027-01-01: the engine loads large-v3-turbo and encodes only the real sound
+  (`engine/patches/0011` and `0012`). The app does not use it yet, and its speed and memory
+  must still be measured on the M5. Working at pauses is designed in the blueprint, not built.
 
 ## Build order
 
