@@ -1,0 +1,1149 @@
+diff --git a/gate0/kernel_run.blood b/gate0/kernel_run.blood
+index beefc05..3e75900 100644
+--- a/gate0/kernel_run.blood
++++ b/gate0/kernel_run.blood
+@@ -72,7 +72,7 @@ priv fn run_mm(g: wb.Gpu, l: wb.Lanes, w: Vec<u32>, dir: str, name: str) needs {
+     let weights = g.buffer(boff + bbytes.len())?
+     weights.write(0, wbytes)?
+     weights.write(boff, bbytes)?
+-    let m = wb.Mat { off: 0, n_in: n_in, n_out: n_out, row_bytes: w[3], bias: if w[4] == 1 { .Some(boff) } else { .None } }
++    let m = wb.Mat { off: 0, n_in: n_in, n_out: n_out, row_bytes: w[3], bias: if w[4] == 1 { .Some(boff) } else { .None }, q8: false }
+     let rows_alloc = if n_rows < 8 { 8u64 } else { n_rows.to_u64() }
+     let x = load(g, dir, "x.bin", rows_alloc * n_in.to_u64() * 4)?
+     let len = n_rows.to_u64() * n_out.to_u64() * 4
+diff --git a/gate0/main.blood b/gate0/main.blood
+index d4b5e67..f12a762 100644
+--- a/gate0/main.blood
++++ b/gate0/main.blood
+@@ -48,7 +48,7 @@ priv fn take(mut off: u64, bytes: u64) -> u64 {
+ priv fn mat(mut off: u64, n_out: u32, n_in: u32, bias: bool) -> wb.Mat {
+     let w = take(mut off, n_out.to_u64() * n_in.to_u64() * 2)
+     let b: Option<u64> = if bias { .Some(take(mut off, n_out.to_u64() * 4)) } else { .None }
+-    wb.Mat { off: w, n_in: n_in, n_out: n_out, row_bytes: n_in * 2, bias: b }
++    wb.Mat { off: w, n_in: n_in, n_out: n_out, row_bytes: n_in * 2, bias: b, q8: false }
+ }
+ 
+ priv fn input(g: wb.Gpu, path: str) -> wb.Buf needs { wb.GpuSys } fails { wb.GpuError } {
+diff --git a/src/decoder.blood b/src/decoder.blood
+index f31c8c9..1cb823e 100644
+--- a/src/decoder.blood
++++ b/src/decoder.blood
+@@ -27,7 +27,7 @@ pub struct Pick { pub token: u32, pub logprob: f32, pub no_speech: f32 }
+ pub struct Decoder {
+     pub cfg: Config
+     pub n_slots: u32
+-    /// Logits [rows of the last step][51864].
++    /// Logits [rows of the last step][n_vocab].
+     pub logits: Buf
+     priv kc: Buf
+     priv vc: Buf
+@@ -77,11 +77,11 @@ pub fn Decoder.open(g: Gpu, m: Model, l: Lanes, en: Encoder) -> Decoder needs {
+     let fb = g.buffer(rows * 4)?
+     fb.write(0, full)?
+     let mask = g.buffer(MASK_WORDS.to_u64() * 4)?
+-    mask.write(0, suppress_mask())?
++    mask.write(0, suppress_mask(c.pieces))?
+     Decoder {
+         cfg: c,
+         n_slots: en.n_slots,
+-        logits: g.buffer(rows * N_VOCAB.to_u64() * 4)?,
++        logits: g.buffer(rows * c.pieces.n_vocab.to_u64() * 4)?,
+         kc: en.kc,
+         vc: en.vc,
+         cross_stride: en.slot_stride,
+@@ -153,7 +153,7 @@ priv fn Decoder.write_inputs(dc: Decoder, rows: [Row]) needs { GpuSys } fails {
+     let lb: Vec<u8> = []
+     let rb: Vec<u8> = []
+     for r in rows {
+-        if r.slot >= dc.n_slots || r.pos >= SELF_CAP || r.token >= N_VOCAB {
++        if r.slot >= dc.n_slots || r.pos >= SELF_CAP || r.token >= dc.cfg.pieces.n_vocab {
+             fail GpuError { message: "bad decoder row: slot ${r.slot}, token ${r.token}, position ${r.pos}" }
+         }
+         tb.push_u32_le(r.token)
+@@ -220,7 +220,7 @@ priv fn Decoder.enc_step(dc: Decoder, e: Enc, m: Model, b: u32, want_no_speech:
+     }
+     dc.mm.enc(e, w, m.embed, z(dc.y), z(dc.logits), b, false)?
+     e.barrier()?
+-    dc.ops.enc_pick(e, z(dc.logits), z(dc.ranges), z(dc.mask), z(dc.out), N_VOCAB, b, want_no_speech)?
++    dc.ops.enc_pick(e, z(dc.logits), z(dc.ranges), z(dc.mask), z(dc.out), dc.cfg.pieces, b, want_no_speech)?
+ }
+ 
+ /// `n` picks from `b`, starting with pick number `first`.
+@@ -256,9 +256,10 @@ pub fn Decoder.settle(mut dc: Decoder) needs { GpuSys } {
+ priv fn Decoder.queue_step(mut dc: Decoder, g: Gpu, m: Model, step: u32) needs { GpuSys } fails { GpuError } {
+     let next = NextStep { token: z(dc.tok), pos: z(dc.pos), len: z(dc.lens), ranges: z(dc.ranges), state: z(dc.state), picks: z(dc.picks) }
+     let e = g.begin()?
+-    dc.enc_step(e, m, 1, step == 0)?
++    // The first step also reads the prompt, one row for each of its tokens.
++    dc.enc_step(e, m, if step == 0 { dc.cfg.pieces.n_prompt } else { 1u32 }, step == 0)?
+     e.barrier()?
+-    dc.ops.enc_advance(e, z(dc.out), next, step)?
++    dc.ops.enc_advance(e, z(dc.out), next, dc.cfg.pieces, step)?
+     e.submit()?
+     dc.queued.push(e)
+ }
+@@ -267,11 +268,20 @@ priv fn Decoder.queue_step(mut dc: Decoder, g: Gpu, m: Model, step: u32) needs {
+ /// longer needed; see `settle`.
+ priv fn Decoder.greedy_one(mut dc: Decoder, g: Gpu, m: Model, slot: u32, mut step_ns: Vec<u64>) -> Decoded needs { GpuSys } fails { GpuError } {
+     dc.settle()
+-    dc.write_inputs([Row { slot: slot, token: SOT, pos: 0, ranges: next_ranges([]) }])?
++    let ids = dc.cfg.pieces
++    // The prompt is read in one step, one row per token, last token first. Every row writes its keys and
++    // values before any row reads them, and looks no further than its own position, so this is the same
++    // as one step after the other. Row 0 then goes on as the only row.
++    let prompt: Vec<Row> = []
++    for i in 0u32..ids.n_prompt {
++        let pos = ids.n_prompt - 1 - i
++        prompt.push(Row { slot: slot, token: ids.prompt[pos.to_u64()], pos: pos, ranges: next_ranges(ids, []) })
++    }
++    dc.write_inputs(prompt)?
+     let state: Vec<u8> = []
+     // As if a timestamp came before, because the first timestamp is followed by text, like a pair.
+-    state.push_u32_le(TS_BEGIN)
+-    state.push_u32_le(TS_BEGIN)
++    state.push_u32_le(ids.ts_begin)
++    state.push_u32_le(ids.ts_begin)
+     dc.state.write(0, state)?
+     let toks: Vec<u32> = []
+     let said: Vec<u32> = []
+@@ -291,12 +301,15 @@ priv fn Decoder.greedy_one(mut dc: Decoder, g: Gpu, m: Model, slot: u32, mut ste
+         let t1 = std.perf.now_ns()
+         step_ns.push(t1 - t0)
+         t0 = t1
+-        if p.token >= N_VOCAB { fail GpuError { message: "the decoder found no valid token at position $step" } }
+-        if step == 0 { no_speech = p.no_speech }
++        if p.token >= ids.n_vocab { fail GpuError { message: "the decoder found no valid token at position $step" } }
++        // Whether there is speech at all is read after the first token of the prompt, which is the last
++        // row. Row 0 must come from `picks`, because the queued step may already have replaced it in
++        // `out`. That step has one row, so it leaves the others alone.
++        if step == 0 { no_speech = if ids.n_prompt == 1 { p.no_speech } else { read_picks(dc.out, (ids.n_prompt - 1).to_u64(), 1)?[0].no_speech } }
+         sum += p.logprob.to_f64()
+-        if p.token == EOT { break }
++        if p.token == ids.eot { break }
+         toks.push(p.token)
+-        if p.token < EOT {
++        if p.token < ids.eot {
+             said.push(p.token)
+             if is_looping(said) {
+                 looped = true
+@@ -330,6 +343,13 @@ pub fn Decoder.greedy(mut dc: Decoder, g: Gpu, m: Model, slots: [u32], mut step_
+         ns.push(0.0)
+         done.push(false)
+     }
++    let ids = dc.cfg.pieces
++    // All of the prompt but its last token, one token at a time.
++    for pos in 0u32..(ids.n_prompt - 1) {
++        let rows: Vec<Row> = [Row { slot: s, token: ids.prompt[pos.to_u64()], pos: pos, ranges: next_ranges(ids, []) } for s in slots]
++        let picks = dc.step(g, m, rows, pos == 0)?
++        if pos == 0 { for i in 0u64..n { ns[i] = picks[i].no_speech } }
++    }
+     let active = n
+     let step: u32 = 0
+     while active > 0 {
+@@ -338,25 +358,26 @@ pub fn Decoder.greedy(mut dc: Decoder, g: Gpu, m: Model, slots: [u32], mut step_
+         for i in 0u64..n {
+             if done[i] { continue }
+             let t = toks[i]
+-            let last = if t.len() == 0 { SOT } else { t[t.len() - 1] }
+-            rows.push(Row { slot: slots[i], token: last, pos: step, ranges: next_ranges(t) })
++            let last = if t.len() == 0 { ids.last_prompt() } else { t[t.len() - 1] }
++            rows.push(Row { slot: slots[i], token: last, pos: ids.n_prompt - 1 + step, ranges: next_ranges(ids, t) })
+             which.push(i)
+         }
+         let t0 = std.perf.now_ns()
+-        let picks = dc.step(g, m, rows, step == 0)?
++        let speech = step == 0 && ids.n_prompt == 1
++        let picks = dc.step(g, m, rows, speech)?
+         let t1 = std.perf.now_ns()
+         if active == n { step_ns.push(t1 - t0) }
+         for j in 0u64..which.len() {
+             let i = which[j]
+             let p = picks[j]
+-            if step == 0 { ns[i] = p.no_speech }
++            if speech { ns[i] = p.no_speech }
+             sums[i] = sums[i] + p.logprob.to_f64()
+-            if p.token == EOT {
++            if p.token == ids.eot {
+                 done[i] = true
+                 active -= 1
+             } else {
+                 toks[i].push(p.token)
+-                if p.token < EOT {
++                if p.token < ids.eot {
+                     said[i].push(p.token)
+                     looped[i] = is_looping(said[i])
+                 }
+diff --git a/src/enc_audio.blood b/src/enc_audio.blood
+index c0dad29..c0e9a07 100644
+--- a/src/enc_audio.blood
++++ b/src/enc_audio.blood
+@@ -19,13 +19,13 @@ pub fn AudioPipes.enc_unfold(p: AudioPipes, e: Enc, pcm: At, x: At, energy: At,
+     e.dispatch([7u32, (n + 3) / 4, 1u32], [64u32, 4u32, 1u32])?
+ }
+ 
+-/// spec [n, 402] to logmel [file frame, 80] and the per-frame maximum `fmax`.
+-pub fn AudioPipes.enc_mel_log(p: AudioPipes, e: Enc, spec: At, filters: At, logmel: At, fmax: At, first: u32, n: u32) needs { GpuSys } fails { GpuError } {
++/// spec [n, 402] to logmel [file frame, n_mels] and the per-frame maximum `fmax`.
++pub fn AudioPipes.enc_mel_log(p: AudioPipes, e: Enc, spec: At, filters: At, logmel: At, fmax: At, first: u32, n: u32, n_mels: u32) needs { GpuSys } fails { GpuError } {
+     e.pipe(p.mel_log)?
+     e.buf(0, spec.buf, spec.off)?
+     e.buf(1, filters.buf, filters.off)?
+     e.buf(2, logmel.buf, logmel.off)?
+     e.buf(3, fmax.buf, fmax.off)?
+-    e.params(4, [first, n, 0u32, 0u32])?
++    e.params(4, [first, n, 0u32, n_mels])?
+     e.dispatch([n, 1u32, 1u32], [128u32, 1u32, 1u32])?
+ }
+diff --git a/src/enc_matmul.blood b/src/enc_matmul.blood
+index f81cca0..ea544ee 100644
+--- a/src/enc_matmul.blood
++++ b/src/enc_matmul.blood
+@@ -8,7 +8,7 @@ priv const ENC_K: u32 = 32
+ priv const ENC_THREADS: u32 = 256
+ 
+ @derive(Copy)
+-pub struct EncMatmulPipes { priv plain: Pipe, priv bias: Pipe, priv bias_gelu: Pipe, priv gelu: Pipe, priv f32: Pipe }
++pub struct EncMatmulPipes { priv plain: Pipe, priv bias: Pipe, priv bias_gelu: Pipe, priv gelu: Pipe, priv f32: Pipe, priv q8: Pipe, priv q8_bias: Pipe, priv q8_bias_gelu: Pipe }
+ 
+ pub fn EncMatmulPipes.open(g: Gpu, l: Lanes) -> EncMatmulPipes needs { GpuSys } fails { GpuError } {
+     EncMatmulPipes {
+@@ -17,6 +17,9 @@ pub fn EncMatmulPipes.open(g: Gpu, l: Lanes) -> EncMatmulPipes needs { GpuSys }
+         bias_gelu: g.pipeline("mm_enc_f16", l.consts(true, true))?,
+         gelu: g.pipeline("mm_enc_f16", l.consts(false, true))?,
+         f32: g.pipeline("mm_enc_f32", l.consts(false, false))?,
++        q8: g.pipeline("mm_enc_q8", l.consts(false, false))?,
++        q8_bias: g.pipeline("mm_enc_q8", l.consts(true, false))?,
++        q8_bias_gelu: g.pipeline("mm_enc_q8", l.consts(true, true))?,
+     }
+ }
+ 
+@@ -32,9 +35,15 @@ priv fn mm_enc_dispatch(e: Enc, pipe: Pipe, w: Buf, m: Mat, x: At, y: At, n_rows
+     e.dispatch([(m.n_out + ENC_O - 1) / ENC_O, (n_rows + ENC_R - 1) / ENC_R, 1u32], [ENC_THREADS, 1u32, 1u32])?
+ }
+ 
+-/// y [n_rows, m.n_out] = x [n_rows, m.n_in] times the transpose of the FP16 weight `m`, plus its
++/// y [n_rows, m.n_out] = x [n_rows, m.n_in] times the transpose of the weight `m`, plus its
+ /// bias when it has one, then gelu when `gelu` is set.
+ pub fn EncMatmulPipes.enc(p: EncMatmulPipes, e: Enc, w: Buf, m: Mat, x: At, y: At, n_rows: u32, gelu: bool) needs { GpuSys } fails { GpuError } {
++    if m.q8 {
++        let has_bias = m.bias is .Some(_)
++        if gelu && !has_bias { fail GpuError { message: "mm_enc: gelu needs a bias with 8-bit weights" } }
++        mm_enc_dispatch(e, if gelu { p.q8_bias_gelu } else if has_bias { p.q8_bias } else { p.q8 }, w, m, x, y, n_rows)?
++        return
++    }
+     let pipe = if m.bias is .Some(_) { if gelu { p.bias_gelu } else { p.bias } } else { if gelu { p.gelu } else { p.plain } }
+     mm_enc_dispatch(e, pipe, w, m, x, y, n_rows)?
+ }
+@@ -57,6 +66,9 @@ pub struct DecMatmulPipes {
+     priv r1: Pipe
+     priv r1_bias: Pipe
+     priv r1_bias_gelu: Pipe
++    /// For 8-bit weights: no bias, bias, bias and gelu. First for up to 8 rows, then for one.
++    priv q8_r8: [Pipe; 3]
++    priv q8_r1: [Pipe; 3]
+ }
+ 
+ pub fn DecMatmulPipes.open(g: Gpu, l: Lanes) -> DecMatmulPipes needs { GpuSys } fails { GpuError } {
+@@ -67,10 +79,16 @@ pub fn DecMatmulPipes.open(g: Gpu, l: Lanes) -> DecMatmulPipes needs { GpuSys }
+         r1: g.pipeline("mm_dec_f16_r1", l.consts(false, false))?,
+         r1_bias: g.pipeline("mm_dec_f16_r1", l.consts(true, false))?,
+         r1_bias_gelu: g.pipeline("mm_dec_f16_r1", l.consts(true, true))?,
++        q8_r8: q8_pipes(g, l, "mm_dec_q8_r8")?,
++        q8_r1: q8_pipes(g, l, "mm_dec_q8_r1")?,
+     }
+ }
+ 
+-/// y [n_rows, m.n_out] = x [n_rows, m.n_in] times the transpose of the FP16 weight `m`, plus its
++priv fn q8_pipes(g: Gpu, l: Lanes, name: str) -> [Pipe; 3] needs { GpuSys } fails { GpuError } {
++    [g.pipeline(name, l.consts(false, false))?, g.pipeline(name, l.consts(true, false))?, g.pipeline(name, l.consts(true, true))?]
++}
++
++/// y [n_rows, m.n_out] = x [n_rows, m.n_in] times the transpose of the weight `m`, plus its
+ /// bias when it has one, then gelu when `gelu` is set (only with a bias). 1 to 8 rows; one row
+ /// uses the r1 kernel. `x` must hold 8 rows of `m.n_in` floats.
+ pub fn DecMatmulPipes.enc(p: DecMatmulPipes, e: Enc, w: Buf, m: Mat, x: At, y: At, n_rows: u32, gelu: bool) needs { GpuSys } fails { GpuError } {
+@@ -84,10 +102,11 @@ pub fn DecMatmulPipes.enc_r8(p: DecMatmulPipes, e: Enc, w: Buf, m: Mat, x: At, y
+ 
+ priv fn mm_dec(p: DecMatmulPipes, e: Enc, w: Buf, m: Mat, x: At, y: At, n_rows: u32, gelu: bool, one: bool) needs { GpuSys } fails { GpuError } {
+     if n_rows == 0 || n_rows > 8 { fail GpuError { message: "mm_dec takes 1 to 8 rows, got $n_rows" } }
+-    if m.n_in % 8 != 0 || m.n_out % 8 != 0 { fail GpuError { message: "mm_dec: unsupported shape ${m.n_in}x${m.n_out}" } }
++    if m.n_in % 8 != 0 || (m.q8 && m.n_in % 32 != 0) { fail GpuError { message: "mm_dec: unsupported shape ${m.n_in}x${m.n_out}" } }
+     let has_bias = m.bias is .Some(_)
+     if gelu && !has_bias { fail GpuError { message: "mm_dec: gelu needs a bias" } }
+-    let pipe = if has_bias {
++    let q8_kind: u64 = if gelu { 2 } else if has_bias { 1 } else { 0 }
++    let pipe = if m.q8 { if one { p.q8_r1[q8_kind] } else { p.q8_r8[q8_kind] } } else if has_bias {
+         if gelu { if one { p.r1_bias_gelu } else { p.r8_bias_gelu } } else { if one { p.r1_bias } else { p.r8_bias } }
+     } else { if one { p.r1 } else { p.r8 } }
+     e.pipe(pipe)?
+@@ -96,6 +115,6 @@ priv fn mm_dec(p: DecMatmulPipes, e: Enc, w: Buf, m: Mat, x: At, y: At, n_rows:
+     e.buf(2, y.buf, y.off)?
+     e.params(3, [m.n_in, m.n_out, n_rows, m.row_bytes])?
+     e.buf(4, w, m.bias ?? m.off)?
+-    if !one { e.tg_mem(0, 2048)? }
++    if !one && !m.q8 { e.tg_mem(0, 2048)? }
+     e.dispatch([(m.n_out + DEC_O - 1) / DEC_O, 1u32, 1u32], [DEC_THREADS, 1u32, 1u32])?
+ }
+diff --git a/src/enc_ops.blood b/src/enc_ops.blood
+index f0164fa..61ad590 100644
+--- a/src/enc_ops.blood
++++ b/src/enc_ops.blood
+@@ -5,16 +5,18 @@ namespace wb
+ priv const LN_EPS: f32 = 0.00001
+ 
+ @derive(Copy)
+-pub struct OpsPipes { priv add_ln: Pipe, priv kv_store: Pipe, priv mel_window: Pipe, priv unfold2: Pipe, priv embed: Pipe, priv pick: Pipe, priv advance: Pipe }
++pub struct OpsPipes { priv add_ln: Pipe, priv add_ln_wide: Pipe, priv kv_store: Pipe, priv mel_window: Pipe, priv unfold2: Pipe, priv embed: Pipe, priv embed_q8: Pipe, priv pick: Pipe, priv advance: Pipe }
+ 
+ pub fn OpsPipes.open(g: Gpu, l: Lanes) -> OpsPipes needs { GpuSys } fails { GpuError } {
+     let c = l.consts(false, false)
+     OpsPipes {
+         add_ln: g.pipeline("add_ln", c)?,
++        add_ln_wide: g.pipeline("add_ln_wide", c)?,
+         kv_store: g.pipeline("kv_store", c)?,
+         mel_window: g.pipeline("mel_window", c)?,
+         unfold2: g.pipeline("unfold2", c)?,
+         embed: g.pipeline("embed_tok", c)?,
++        embed_q8: g.pipeline("embed_tok_q8", c)?,
+         pick: g.pipeline("pick", c)?,
+         advance: g.pipeline("advance", c)?,
+     }
+@@ -22,8 +24,8 @@ pub fn OpsPipes.open(g: Gpu, l: Lanes) -> OpsPipes needs { GpuSys } fails { GpuE
+ 
+ /// sum [n_rows, n_embd] = a + b[row % b_rows], norm = LayerNorm(sum) with `ln` from `w`.
+ pub fn OpsPipes.enc_add_ln(p: OpsPipes, e: Enc, a: At, b: At, w: Buf, ln: Norm, sum: At, norm: At, n_rows: u32, n_embd: u32, b_rows: u32) needs { GpuSys } fails { GpuError } {
+-    if n_embd > 1024 || b_rows == 0 { fail GpuError { message: "add_ln: unsupported width $n_embd or $b_rows b rows" } }
+-    e.pipe(p.add_ln)?
++    if n_embd > 1280 || b_rows == 0 { fail GpuError { message: "add_ln: unsupported width $n_embd or $b_rows b rows" } }
++    e.pipe(if n_embd > 1024 { p.add_ln_wide } else { p.add_ln })?
+     e.buf(0, a.buf, a.off)?
+     e.buf(1, b.buf, b.off)?
+     e.buf(2, w, ln.w)?
+@@ -46,14 +48,14 @@ pub fn OpsPipes.enc_kv_store(p: OpsPipes, e: Enc, x: At, cache: At, slots: At, p
+     e.dispatch([n_heads, (n_rows + 3) / 4, 1u32], [64u32, 4u32, 1u32])?
+ }
+ 
+-/// x1 [3000, 256] from log-mel frames `first` to `first + n` (n <= 3000), normalized with gmax.
+-pub fn OpsPipes.enc_mel_window(p: OpsPipes, e: Enc, logmel: At, x1: At, first: u32, n: u32, gmax: f32) needs { GpuSys } fails { GpuError } {
++/// x1 [3000, conv1_width(n_mels)] from log-mel frames `first` to `first + n` (n <= 3000), normalized with gmax.
++pub fn OpsPipes.enc_mel_window(p: OpsPipes, e: Enc, logmel: At, x1: At, n_mels: u32, first: u32, n: u32, gmax: f32) needs { GpuSys } fails { GpuError } {
+     if n > 3000 { fail GpuError { message: "mel_window: $n frames, at most 3000" } }
+     e.pipe(p.mel_window)?
+     e.buf(0, logmel.buf, logmel.off)?
+     e.buf(1, x1.buf, x1.off)?
+-    e.params(2, [first, n, 80u32, 256u32, (gmax - 8.0f32).to_bits()])?
+-    e.dispatch([4u32, 750u32, 1u32], [64u32, 4u32, 1u32])?
++    e.params(2, [first, n, n_mels, conv1_width(n_mels), (gmax - 8.0f32).to_bits()])?
++    e.dispatch([conv1_width(n_mels) / 64, 750u32, 1u32], [64u32, 4u32, 1u32])?
+ }
+ 
+ /// x2 [n_out, 3 * n_ch] from h [n_in, n_ch] for a 3-tap convolution with step `step`.
+@@ -65,9 +67,9 @@ pub fn OpsPipes.enc_unfold2(p: OpsPipes, e: Enc, h: At, x2: At, n_in: u32, n_out
+     e.dispatch([(3 * n_ch + 63) / 64, (n_out + 3) / 4, 1u32], [64u32, 4u32, 1u32])?
+ }
+ 
+-/// a [n_rows, n_embd] = token embeddings (half to f32), b = position rows.
++/// a [n_rows, n_embd] = token embeddings (half or 8 bits to f32), b = position rows.
+ pub fn OpsPipes.enc_embed(p: OpsPipes, e: Enc, tokens: At, pos: At, w: Buf, embed: Mat, positions: u64, a: At, b: At, n_rows: u32) needs { GpuSys } fails { GpuError } {
+-    e.pipe(p.embed)?
++    e.pipe(if embed.q8 { p.embed_q8 } else { p.embed })?
+     e.buf(0, tokens.buf, tokens.off)?
+     e.buf(1, pos.buf, pos.off)?
+     e.buf(2, w, embed.off)?
+@@ -79,13 +81,13 @@ pub fn OpsPipes.enc_embed(p: OpsPipes, e: Enc, tokens: At, pos: At, w: Buf, embe
+ }
+ 
+ /// The greedy choice per row into `out` (16 bytes per row: token, logprob, no_speech, pad).
+-pub fn OpsPipes.enc_pick(p: OpsPipes, e: Enc, logits: At, ranges: At, mask: At, out: At, n_vocab: u32, n_rows: u32, want_no_speech: bool) needs { GpuSys } fails { GpuError } {
++pub fn OpsPipes.enc_pick(p: OpsPipes, e: Enc, logits: At, ranges: At, mask: At, out: At, pieces: Pieces, n_rows: u32, want_no_speech: bool) needs { GpuSys } fails { GpuError } {
+     e.pipe(p.pick)?
+     e.buf(0, logits.buf, logits.off)?
+     e.buf(1, ranges.buf, ranges.off)?
+     e.buf(2, mask.buf, mask.off)?
+     e.buf(3, out.buf, out.off)?
+-    e.params(4, [n_vocab, n_rows, if want_no_speech { 1u32 } else { 0u32 }, NO_SPEECH])?
++    e.params(4, [pieces.n_vocab, n_rows, if want_no_speech { 1u32 } else { 0u32 }, pieces.no_speech])?
+     e.dispatch([n_rows, 1u32, 1u32], [1024u32, 1u32, 1u32])?
+ }
+ 
+@@ -94,7 +96,7 @@ pub fn OpsPipes.enc_pick(p: OpsPipes, e: Enc, logits: At, ranges: At, mask: At,
+ pub struct NextStep { pub token: At, pub pos: At, pub len: At, pub ranges: At, pub state: At, pub picks: At }
+ 
+ /// Copies the pick of step `step` to `n.picks` and prepares the next step in the other buffers.
+-pub fn OpsPipes.enc_advance(p: OpsPipes, e: Enc, picked: At, n: NextStep, step: u32) needs { GpuSys } fails { GpuError } {
++pub fn OpsPipes.enc_advance(p: OpsPipes, e: Enc, picked: At, n: NextStep, pieces: Pieces, step: u32) needs { GpuSys } fails { GpuError } {
+     e.pipe(p.advance)?
+     e.buf(0, picked.buf, picked.off)?
+     e.buf(1, n.picks.buf, n.picks.off)?
+@@ -103,6 +105,6 @@ pub fn OpsPipes.enc_advance(p: OpsPipes, e: Enc, picked: At, n: NextStep, step:
+     e.buf(4, n.len.buf, n.len.off)?
+     e.buf(5, n.ranges.buf, n.ranges.off)?
+     e.buf(6, n.state.buf, n.state.off)?
+-    e.params(7, [step, EOT, TS_BEGIN, N_VOCAB])?
++    e.params(7, [step, pieces.eot, pieces.ts_begin, pieces.n_vocab])?
+     e.dispatch([1u32, 1u32, 1u32], [1u32, 1u32, 1u32])?
+ }
+diff --git a/src/encoder.blood b/src/encoder.blood
+index 00343e2..c677d40 100644
+--- a/src/encoder.blood
++++ b/src/encoder.blood
+@@ -17,7 +17,7 @@ pub struct Encoder {
+     /// The memory behind every field from `x1` to `cv`. See `Encoder.open`. Between two windows
+     /// it holds nothing of value, and it has room for the scratch memory of the mel step.
+     pub work: Buf
+-    /// x1 [3000, 256], the conv1 input.
++    /// x1 [3000, conv1_width], the conv1 input.
+     pub x1: At
+     priv h1: At
+     priv x2: At
+@@ -64,7 +64,7 @@ pub fn Encoder.open(g: Gpu, m: Model, l: Lanes, n_slots: u32) -> Encoder needs {
+     let ctx = CTX.to_u64()
+     let slot_stride = layers * c.n_head.to_u64() * ctx * 64
+     let td = ctx * d * 4
+-    let x1_bytes = WIN.to_u64() * 256 * 4
++    let x1_bytes = WIN.to_u64() * conv1_width(c.n_mels).to_u64() * 4
+     // Six columns, or more for a model so narrow that x1 and h1 or the mel step need the room.
+     let work_bytes: u64 = MEL_SCRATCH
+     for need in [6 * td, x1_bytes + 2 * td] { if need > work_bytes { work_bytes = need } }
+@@ -122,7 +122,7 @@ pub fn Encoder.enc_window(en: Encoder, e: Enc, mel: Mel, first: u32, n: u32) nee
+     if n == 0 || n > WIN || first.to_u64() + n.to_u64() > mel.n_frames.to_u64() {
+         fail GpuError { message: "window $first + $n is outside the ${mel.n_frames} mel frames" }
+     }
+-    en.ops.enc_mel_window(e, at0(mel.buf), en.x1, first, n, mel.gmax)?
++    en.ops.enc_mel_window(e, at0(mel.buf), en.x1, mel.n_mels, first, n, mel.gmax)?
+     e.barrier()?
+ }
+ 
+diff --git a/src/kernel_api.blood b/src/kernel_api.blood
+index b5cbcda..ad35951 100644
+--- a/src/kernel_api.blood
++++ b/src/kernel_api.blood
+@@ -8,9 +8,10 @@ pub struct At { pub buf: Buf, pub off: u64 }
+ pub fn At.plus(a: At, bytes: u64) -> At { At { buf: a.buf, off: a.off + bytes } }
+ 
+ /// One weight matrix in the weight buffer: y [N, n_out] = x [N, n_in] times its transpose.
+-/// `off` and `bias` are byte offsets. FP16 rows are `row_bytes` apart.
++/// `off` and `bias` are byte offsets. Rows are `row_bytes` apart and hold FP16 or, with `q8`, 8-bit
++/// weights in blocks of 34 bytes.
+ @derive(Copy)
+-pub struct Mat { pub off: u64, pub n_in: u32, pub n_out: u32, pub row_bytes: u32, pub bias: Option<u64> }
++pub struct Mat { pub off: u64, pub n_in: u32, pub n_out: u32, pub row_bytes: u32, pub bias: Option<u64>, pub q8: bool }
+ 
+ /// LayerNorm weight and bias, FP32, as byte offsets in the weight buffer.
+ @derive(Copy)
+diff --git a/src/kernels/audio.metal b/src/kernels/audio.metal
+index d4a25d2..9da355d 100644
+--- a/src/kernels/audio.metal
++++ b/src/kernels/audio.metal
+@@ -1,7 +1,7 @@
+ // Audio kernels (PLAN.md 6.1). Frame t of the file covers samples 160t - 200 to 160t + 199. A
+ // negative index -i reads sample i (reflection); an index past the end reads 0.
+ // MelParams: first_frame is the file frame of row 0, n_frames the rows in this group, n_samples
+-// the samples in the file, and stride the row width of x (416).
++// the samples in the file, and stride the row width of the output: 416 for x, n_mels (80 or 128) for logmel.
+ 
+ // x [n_frames, 416]: 400 samples / 32768 and 16 zeros per row. energy[t]: the exact sum of
+ // squares of samples 160t to 160t + 159 (missing samples count 0). Threads (64, 4), groups
+@@ -33,14 +33,15 @@ kernel void pcm_unfold(device const short *pcm [[buffer(0)]], device float *x [[
+ }
+ 
+ // One threadgroup of 128 threads per frame. spec [n_frames, 402]: 201 real parts, then 201
+-// imaginary parts. logmel[(first_frame + f) * 80 + m] = log10(max(filters[m] . power, 1e-10)),
+-// fmax[first_frame + f] = the largest of the 80.
++// imaginary parts. logmel[(first_frame + f) * n_mels + m] = log10(max(filters[m] . power, 1e-10)),
++// fmax[first_frame + f] = the largest of them.
+ kernel void mel_log(device const float *spec [[buffer(0)]], device const float *filters [[buffer(1)]],
+                     device float *logmel [[buffer(2)]], device float *fmax [[buffer(3)]],
+                     constant MelParams &p [[buffer(4)]], uint f [[threadgroup_position_in_grid]],
+                     uint tid [[thread_index_in_threadgroup]]) {
+   threadgroup float power[201];
+-  threadgroup float logs[80];
++  threadgroup float logs[128];
++  const uint n_mels = p.stride;
+   if (f >= p.n_frames) return;
+   device const float *row = spec + ulong(f) * 402;
+   for (uint k = tid; k < 201; k += 128) {
+@@ -49,24 +50,25 @@ kernel void mel_log(device const float *spec [[buffer(0)]], device const float *
+   }
+   threadgroup_barrier(mem_flags::mem_threadgroup);
+   const ulong t = ulong(p.first_frame) + f;
+-  if (tid < 80) {
++  if (tid < n_mels) {
+     float s = 0.0f;
+     for (uint k = 0; k < 201; k++) s += filters[tid * 201 + k] * power[k];
+     const float l = precise::log10(max(s, 1e-10f));
+-    logmel[t * 80 + tid] = l;
++    logmel[t * n_mels + tid] = l;
+     logs[tid] = l;
+   }
+   threadgroup_barrier(mem_flags::mem_threadgroup);
+   if (tid == 0) {
+     float m = logs[0];
+-    for (uint i = 1; i < 80; i++) m = max(m, logs[i]);
++    for (uint i = 1; i < n_mels; i++) m = max(m, logs[i]);
+     fmax[t] = m;
+   }
+ }
+ 
+ // x1 [3000, stride] for conv1: column 3c + j holds the normalized mel (max(v, floor_log) + 4) / 4
+ // of channel c at window frame t + j - 1. Frames outside 0 to n_frames - 1 and columns past
+-// 3 * n_mels hold 0. logmel is [file frame, n_mels]. Threads (64, 4), groups (4, 750).
++// 3 * n_mels hold 0. logmel is [file frame, n_mels]. Threads (64, 4), groups
++// (ceil(stride / 64), 750).
+ kernel void mel_window(device const float *logmel [[buffer(0)]], device float *x1 [[buffer(1)]],
+                        constant WindowParams &p [[buffer(2)]], uint2 gid [[thread_position_in_grid]]) {
+   const uint col = gid.x, t = gid.y;
+diff --git a/src/kernels/matmul_dec.metal b/src/kernels/matmul_dec.metal
+index 0e11c25..eefa33b 100644
+--- a/src/kernels/matmul_dec.metal
++++ b/src/kernels/matmul_dec.metal
+@@ -1,7 +1,8 @@
+ // Decoder matmul for 1 to 8 rows: y [rows, n_out] = x [rows, n_in] * W^T (+ bias, then gelu).
+ // Ported from the probe kernels in PLAN.md appendix A. Weights are FP16 rows, row_bytes apart.
+ // x must hold 8 rows of n_in floats even when rows < 8 (the r8 kernel loads whole 8x8 tiles).
+-// Needs n_in % 8 == 0 and n_out % 8 == 0.
++// Needs n_in % 8 == 0. When n_out is not a multiple of 8, the r8 kernel also loads the few bytes after
++// the last row, and drops what it computes from them.
+ 
+ constant uint OT = 2; // output tiles per threadgroup (16 columns)
+ template <uint R>     // R = rows/8
+@@ -70,3 +71,40 @@ kernel void mm_dec_f16_r1(device const half *w [[buffer(0)]], device const float
+     }
+   }
+ }
++
++// The same for 8-bit weights and 1 to R rows, in the layout of mm_dec_f16_r1. A row of weights is made
++// of blocks of 34 bytes: an FP16 scale and then 32 signed bytes. Needs n_in % 32 == 0.
++template <uint R>
++kernel void mm_q8(device const uchar *w [[buffer(0)]], device const float *x [[buffer(1)]],
++                  device float *y [[buffer(2)]], constant MmParams &p [[buffer(3)]],
++                  device const float *bias [[buffer(4)]],
++                  uint tg [[threadgroup_position_in_grid]], uint sg [[simdgroup_index_in_threadgroup]],
++                  uint l [[thread_index_in_simdgroup]]) {
++  const uint rows = R == 1 ? 1 : min(p.n_rows, R);
++  const uint o0 = (tg * 4 + sg) * 4;
++  float s[4][R];
++  for (uint i = 0; i < 4; i++) for (uint r = 0; r < R; r++) s[i][r] = 0;
++  for (uint k = l; k < p.n_in / 4; k += 32) { // k counts groups of 4 inputs, 8 of them in a block
++    float4 xv[R];
++    for (uint r = 0; r < rows; r++) xv[r] = float4(*(device const packed_float4 *)(x + ulong(r) * p.n_in + 4 * k));
++    for (uint i = 0; i < 4; i++) {
++      if (o0 + i >= p.n_out) continue;
++      device const uchar *block = w + ulong(o0 + i) * p.row_bytes + 34 * (k / 8);
++      const float scale = float(*(device const half *)block);
++      const float4 wv = float4(char4(*(device const packed_char4 *)(block + 2 + 4 * (k % 8)))) * scale;
++      for (uint r = 0; r < rows; r++) s[i][r] += dot(wv, xv[r]);
++    }
++  }
++  for (uint i = 0; i < 4; i++) for (uint r = 0; r < rows; r++) {
++    float v = simd_sum(s[i][r]);
++    if (l == 0 && o0 + i < p.n_out) {
++      if (FC_BIAS) v += bias[o0 + i];
++      if (FC_GELU) v = gelu(v);
++      y[ulong(r) * p.n_out + o0 + i] = v;
++    }
++  }
++}
++template [[host_name("mm_dec_q8_r1")]] kernel void mm_q8<1>(device const uchar *, device const float *, device float *,
++                                                           constant MmParams &, device const float *, uint, uint, uint);
++template [[host_name("mm_dec_q8_r8")]] kernel void mm_q8<8>(device const uchar *, device const float *, device float *,
++                                                           constant MmParams &, device const float *, uint, uint, uint);
+diff --git a/src/kernels/matmul_enc.metal b/src/kernels/matmul_enc.metal
+index d56d450..9682663 100644
+--- a/src/kernels/matmul_enc.metal
++++ b/src/kernels/matmul_enc.metal
+@@ -1,6 +1,6 @@
+ // Encoder matmul: Y [n_rows, n_out] = X [n_rows, n_in] * W^T (+ bias, then gelu), any n_rows.
+ // Copied from llama.blood matmul_pre.metal: 64x64 output tiles, PRE_K = 32, 256 threads in 8
+-// simdgroups, padded threadgroup strides. The weight decoders are FP16 and FP32 (PLAN.md A).
++// simdgroups, padded threadgroup strides. The weight decoders are FP16, FP32 (PLAN.md A) and 8 bits.
+ // FC_BIAS and FC_GELU fuse the bias and the exact gelu into the store.
+ 
+ constant uint PRE_R = 64;       // rows of X per threadgroup
+@@ -19,6 +19,17 @@ struct PreF16 {
+   }
+ };
+ 
++// 8-bit weights: each slice is one block of 34 bytes, an FP16 scale and then 32 signed bytes.
++struct PreQ8 {
++  static void load(const device uchar *row, uint k, uint part, thread float4 &a, thread float4 &b) {
++    const device uchar *block = row + 34 * (k / PRE_K);
++    const float scale = float(*(const device half *)block);
++    const device packed_char4 *p = (const device packed_char4 *)(block + 2 + 8 * part);
++    a = float4(char4(p[0])) * scale;
++    b = float4(char4(p[1])) * scale;
++  }
++};
++
+ struct PreF32 {
+   static void load(const device uchar *row, uint k, uint part, thread float4 &a, thread float4 &b) {
+     const device packed_float4 *p = (const device packed_float4 *)(row + 4 * (k + 8 * part));
+@@ -125,5 +136,7 @@ kernel void mm_enc(
+ 
+ template [[host_name("mm_enc_f16")]] kernel void mm_enc<PreF16>(
+     const device uchar *, const device float *, device float *, constant MmParams &, const device float *, uint2, uint, uint);
++template [[host_name("mm_enc_q8")]] kernel void mm_enc<PreQ8>(
++    const device uchar *, const device float *, device float *, constant MmParams &, const device float *, uint2, uint, uint);
+ template [[host_name("mm_enc_f32")]] kernel void mm_enc<PreF32>(
+     const device uchar *, const device float *, device float *, constant MmParams &, const device float *, uint2, uint, uint);
+diff --git a/src/kernels/ops.metal b/src/kernels/ops.metal
+index a61152f..08b459e 100644
+--- a/src/kernels/ops.metal
++++ b/src/kernels/ops.metal
+@@ -9,10 +9,11 @@ kernel void lane_map(device float2 *out [[buffer(0)]], device const float *ramp
+   out[l] = part(m);
+ }
+ 
+-// sum = a + b[row % b_rows] and norm = LayerNorm(sum) * w + bias, per row of n_embd <= 1024.
++// sum = a + b[row % b_rows] and norm = LayerNorm(sum) * w + bias, per row of up to S * 256 values.
+ // One threadgroup of 256 threads per row. a and sum may be the same buffer, and so may b and norm
+ // when b_rows equals n_rows: a thread reads a[c] and b[c] before it writes the same places.
+-kernel void add_ln(device const float *a [[buffer(0)]], device const float *b [[buffer(1)]],
++template <uint S>
++kernel void add_ln_any(device const float *a [[buffer(0)]], device const float *b [[buffer(1)]],
+                    device const float *w [[buffer(2)]], device const float *bias [[buffer(3)]],
+                    device float *sum [[buffer(4)]], device float *norm [[buffer(5)]],
+                    constant LnParams &p [[buffer(6)]], uint row [[threadgroup_position_in_grid]],
+@@ -22,9 +23,9 @@ kernel void add_ln(device const float *a [[buffer(0)]], device const float *b [[
+   if (row >= p.n_rows) return;
+   const uint n = p.n_embd;
+   const ulong ra = ulong(row) * n, rb = ulong(row % p.b_rows) * n;
+-  float v[4];
++  float v[S];
+   float s = 0.0f;
+-  UR for (uint i = 0; i < 4; i++) {
++  UR for (uint i = 0; i < S; i++) {
+     const uint c = tid + i * 256;
+     v[i] = c < n ? a[ra + c] + b[rb + c] : 0.0f;
+     s += v[i];
+@@ -37,7 +38,7 @@ kernel void add_ln(device const float *a [[buffer(0)]], device const float *b [[
+   const float mean = s / float(n);
+   threadgroup_barrier(mem_flags::mem_threadgroup);
+   float q = 0.0f;
+-  UR for (uint i = 0; i < 4; i++) {
++  UR for (uint i = 0; i < S; i++) {
+     const uint c = tid + i * 256;
+     const float d = v[i] - mean;
+     if (c < n) q += d * d;
+@@ -48,7 +49,7 @@ kernel void add_ln(device const float *a [[buffer(0)]], device const float *b [[
+   q = 0.0f;
+   for (uint g = 0; g < 8; g++) q += red[g];
+   const float inv = precise::rsqrt(q / float(n) + p.eps);
+-  UR for (uint i = 0; i < 4; i++) {
++  UR for (uint i = 0; i < S; i++) {
+     const uint c = tid + i * 256;
+     if (c < n) {
+       sum[ra + c] = v[i];
+@@ -56,6 +57,11 @@ kernel void add_ln(device const float *a [[buffer(0)]], device const float *b [[
+     }
+   }
+ }
++#define ADD_LN(name, steps) template [[host_name(name)]] kernel void add_ln_any<steps>( \
++    device const float *, device const float *, device const float *, device const float *, device float *, \
++    device float *, constant LnParams &, uint, uint, uint, uint);
++ADD_LN("add_ln", 4)
++ADD_LN("add_ln_wide", 5) // large-v3-turbo has rows of 1280
+ 
+ // Converts x [n_rows, 64 * n_heads] to half and writes row r to slot slot[r / rows_per_slot] at
+ // token pos[r / rows_per_slot] + r % rows_per_slot. The cache is bound at one layer:
+@@ -83,6 +89,18 @@ kernel void embed_tok(device const uint *token [[buffer(0)]], device const uint
+   b[ulong(r) * p.n_embd + c] = positions[ulong(pos[r]) * p.n_embd + c];
+ }
+ 
++// The same for an embedding of 8-bit weights, in blocks of 34 bytes (see `mm_q8`).
++kernel void embed_tok_q8(device const uint *token [[buffer(0)]], device const uint *pos [[buffer(1)]],
++                         device const uchar *embedding [[buffer(2)]], device const float *positions [[buffer(3)]],
++                         device float *a [[buffer(4)]], device float *b [[buffer(5)]],
++                         constant EmbedParams &p [[buffer(6)]], uint2 gid [[thread_position_in_grid]]) {
++  const uint c = gid.x, r = gid.y;
++  if (c >= p.n_embd || r >= p.n_rows) return;
++  device const uchar *block = embedding + ulong(token[r]) * (p.n_embd / 32 * 34) + 34 * (c / 32);
++  a[ulong(r) * p.n_embd + c] = float(*(device const half *)block) * float(((device const char *)block)[2 + c % 32]);
++  b[ulong(r) * p.n_embd + c] = positions[ulong(pos[r]) * p.n_embd + c];
++}
++
+ // The larger value wins; equal values go to the lower ID.
+ static inline bool better(float v, uint i, float bv, uint bi) { return v > bv || (v == bv && i < bi); }
+ 
+diff --git a/src/lanes.blood b/src/lanes.blood
+index 651f0fc..e0aa6c4 100644
+--- a/src/lanes.blood
++++ b/src/lanes.blood
+@@ -46,16 +46,16 @@ pub fn plan_cuts(energy: [u64], max_lanes: u32) -> Vec<u32> {
+     cuts
+ }
+ 
+-priv fn text_of(t: [u32], a: u64, b: u64) -> Vec<u32> {
++priv fn text_of(p: Pieces, t: [u32], a: u64, b: u64) -> Vec<u32> {
+     let out: Vec<u32> = []
+     for i in a..b {
+-        if t[i] < EOT { out.push(t[i]) }
++        if t[i] < p.eot { out.push(t[i]) }
+     }
+     out
+ }
+ 
+ /// OpenAI's seek rule: appends the window's segments to the lane and moves its seek.
+-pub fn apply_window(mut lane: Lane, size: u32, tokens: [u32], avg: f32, no_speech: f32) {
++pub fn apply_window(p: Pieces, mut lane: Lane, size: u32, tokens: [u32], avg: f32, no_speech: f32) {
+     let t0 = lane.seek
+     if no_speech > 0.6 && avg < -1.0 {
+         lane.seek = lane.seek + size
+@@ -63,36 +63,36 @@ pub fn apply_window(mut lane: Lane, size: u32, tokens: [u32], avg: f32, no_speec
+     }
+     let n = tokens.len()
+     // 0 or 1 tokens: no pair of tokens to look at, and no `n - 2` to compute.
+-    let single_end = n >= 2 && tokens[n - 2] < TS_BEGIN && tokens[n - 1] >= TS_BEGIN
++    let single_end = n >= 2 && tokens[n - 2] < p.ts_begin && tokens[n - 1] >= p.ts_begin
+     let ends: Vec<u64> = []
+     for i in 1u64..n {
+-        if tokens[i] >= TS_BEGIN && tokens[i - 1] >= TS_BEGIN { ends.push(i) }
++        if tokens[i] >= p.ts_begin && tokens[i - 1] >= p.ts_begin { ends.push(i) }
+     }
+     if ends.len() > 0 {
+         if single_end { ends.push(n) }
+         let a: u64 = 0
+         for b in ends {
+-            let start = t0 + (tokens[a] - TS_BEGIN) * 2
+-            let end = t0 + (tokens[b - 1] - TS_BEGIN) * 2
+-            lane.segments.push(Segment { start: start, end: end, tokens: text_of(tokens, a, b) })
++            let start = t0 + (tokens[a] - p.ts_begin) * 2
++            let end = t0 + (tokens[b - 1] - p.ts_begin) * 2
++            lane.segments.push(Segment { start: start, end: end, tokens: text_of(p, tokens, a, b) })
+             a = b
+         }
+         if single_end {
+             lane.seek = lane.seek + size
+         } else {
+-            let step = (tokens[a - 1] - TS_BEGIN) * 2
++            let step = (tokens[a - 1] - p.ts_begin) * 2
+             lane.seek = lane.seek + if step < 1 { 1u32 } else { step }
+         }
+     } else {
+         let last: Option<u32> = .None
+         for x in tokens {
+-            if x >= TS_BEGIN { last = .Some(x) }
++            if x >= p.ts_begin { last = .Some(x) }
+         }
+         let dur = match last {
+-            .Some(x) => if x != TS_BEGIN { (x - TS_BEGIN) * 2 } else { size }
++            .Some(x) => if x != p.ts_begin { (x - p.ts_begin) * 2 } else { size }
+             .None => size
+         }
+-        lane.segments.push(Segment { start: t0, end: t0 + dur, tokens: text_of(tokens, 0, n) })
++        lane.segments.push(Segment { start: t0, end: t0 + dur, tokens: text_of(p, tokens, 0, n) })
+         lane.seek = lane.seek + size
+     }
+ }
+@@ -134,7 +134,7 @@ pub fn run_lanes(g: Gpu, m: Model, mel: Mel, en: Encoder, mut dc: Decoder, cuts:
+             let i = live[j]
+             let r = res[j]
+             windows.push(Window { lane: lanes[i].id, first_frame: lanes[i].seek, n_frames: spans[j], tokens: r.tokens.clone(), avg_logprob: r.avg_logprob, no_speech: r.no_speech, hit_limit: r.hit_limit })
+-            apply_window(mut lanes[i], spans[j], r.tokens, r.avg_logprob, r.no_speech)
++            apply_window(m.cfg.pieces, mut lanes[i], spans[j], r.tokens, r.avg_logprob, r.no_speech)
+         }
+     }
+     Transcript { windows: windows, lanes: lanes, times: times }
+diff --git a/src/lanes_tests.blood b/src/lanes_tests.blood
+index d2e2418..38790ec 100644
+--- a/src/lanes_tests.blood
++++ b/src/lanes_tests.blood
+@@ -14,7 +14,7 @@ priv fn seg_is(s: Segment, start: u32, end: u32, tokens: [u32]) -> bool {
+ 
+ priv fn after(tokens: [u32], no_speech: f32, avg: f32) -> Lane {
+     let l = lane_at(100)
+-    apply_window(mut l, 1100, tokens, avg, no_speech)
++    apply_window(ENGLISH, mut l, 1100, tokens, avg, no_speech)
+     l
+ }
+ 
+diff --git a/src/mel.blood b/src/mel.blood
+index 37e5f7f..095dd26 100644
+--- a/src/mel.blood
++++ b/src/mel.blood
+@@ -1,4 +1,4 @@
+-/// Log-mel spectrogram (PLAN.md 6.1), matching OpenAI's log_mel_spectrogram(audio, 80,
++/// Log-mel spectrogram (PLAN.md 6.1), matching OpenAI's log_mel_spectrogram(audio, n_mels,
+ /// padding=480000) up to the global maximum `gmax`.
+ namespace wb
+ 
+@@ -10,8 +10,8 @@ priv const SPEC_ROW: u64 = 1608
+ /// Scratch memory that is enough for a recording of any length.
+ pub const MEL_SCRATCH: u64 = 3000 * (X_ROW + SPEC_ROW)
+ 
+-/// `buf` holds log10 mel values [n_frames + 2, 80] before normalizing; `energy` is per frame.
+-pub struct Mel { pub buf: Buf, pub n_frames: u32, pub gmax: f32, pub energy: Vec<u64>, pub span: GpuSpan }
++/// `buf` holds log10 mel values [n_frames + 2, n_mels] before normalizing; `energy` is per frame.
++pub struct Mel { pub buf: Buf, pub n_mels: u32, pub n_frames: u32, pub gmax: f32, pub energy: Vec<u64>, pub span: GpuSpan }
+ 
+ /// The pipelines of `Mel.run`, so that a session builds them once.
+ @derive(Copy)
+@@ -33,7 +33,7 @@ pub fn Mel.run_with(g: Gpu, m: Model, w: Wav, p: MelPipes, scratch: Buf) -> Mel
+     // Frames n and n + 1 can still overlap the last samples; OpenAI's maximum includes them.
+     // Frame t overlaps the audio while 160 t - 200 <= n_samples - 1.
+     let n_ext = if w.n_samples == 0 { 1u32 } else { ((w.n_samples.to_u64() + 199) / 160 + 1).to_u32() }
+-    let logmel = g.buffer(n_ext.to_u64() * 80 * 4)?
++    let logmel = g.buffer(n_ext.to_u64() * m.cfg.n_mels.to_u64() * 4)?
+     errdefer logmel.free()
+     let energy = g.buffer(n_ext.to_u64() * 8)?
+     defer energy.free()
+@@ -50,7 +50,7 @@ pub fn Mel.run_with(g: Gpu, m: Model, w: Wav, p: MelPipes, scratch: Buf) -> Mel
+         e.barrier()?
+         p.mm.enc_f32(e, m.weights, m.dft, x, spec, k)?
+         e.barrier()?
+-        p.audio.enc_mel_log(e, spec, At { buf: m.weights, off: m.filters }, At { buf: logmel, off: 0 }, At { buf: fmax, off: 0 }, first, k)?
++        p.audio.enc_mel_log(e, spec, At { buf: m.weights, off: m.filters }, At { buf: logmel, off: 0 }, At { buf: fmax, off: 0 }, first, k, m.cfg.n_mels)?
+         e.barrier()?
+         first += k
+     }
+@@ -67,5 +67,5 @@ pub fn Mel.run_with(g: Gpu, m: Model, w: Wav, p: MelPipes, scratch: Buf) -> Mel
+     if n > 0 { energy.read(0, mut eb)? }
+     let en: Vec<u64> = []
+     for i in 0u64..n.to_u64() { en.push(std.bytes.load_u32_le(eb, 8 * i).to_u64() | (std.bytes.load_u32_le(eb, 8 * i + 4).to_u64() << 32)) }
+-    Mel { buf: logmel, n_frames: n, gmax: gmax, energy: en, span: span }
++    Mel { buf: logmel, n_mels: m.cfg.n_mels, n_frames: n, gmax: gmax, energy: en, span: span }
+ }
+diff --git a/src/model.blood b/src/model.blood
+index 8c4711e..691b37e 100644
+--- a/src/model.blood
++++ b/src/model.blood
+@@ -4,14 +4,21 @@
+ namespace wb
+ 
+ priv const MAGIC: u32 = 0x67676d6c
+-priv const ENGLISH_VOCAB: u32 = 51864
++/// What the header calls a file whose matrices hold 8-bit weights ("Q8_0"), and the type of such a tensor.
++priv const FTYPE_Q8: u32 = 2007
++priv const Q8: u32 = 8
+ priv const HEAD_MAX: u64 = 4194304
+ priv const FILTERS_AT: u64 = 56
+ priv const N_FFT: u32 = 201
+ priv const DFT_ROWS: u32 = 402
+ priv const DFT_COLS: u32 = 416
+-/// conv1 rows are padded from 3 * 80 FP16 values to 256, so its n_in is a multiple of 32.
+-priv const CONV1_ROW_BYTES: u32 = 512
++
++/// The values of one conv1 row: 3 per mel channel, padded to a multiple of 32 (256 for 80 channels, 384 for 128).
++pub fn conv1_width(n_mels: u32) -> u32 { (3 * n_mels + 31) / 32 * 32 }
++
++/// The bytes of `n` weights of type `ty`. Type Q8 keeps 32 of them in 34 bytes: an FP16 scale, then 32
++/// signed bytes (`block_q8_0` in ggml).
++priv fn bytes_of(ty: u32, n: u64) -> u64 { if ty == Q8 { n / 32 * 34 } else if ty == 0 { n * 4 } else { n * 2 } }
+ 
+ @derive(Copy)
+ pub struct Config {
+@@ -23,6 +30,9 @@ pub struct Config {
+     pub n_text_ctx: u32
+     pub n_text_layer: u32
+     pub n_mels: u32
++    pub pieces: Pieces
++    /// The matrices hold 8-bit weights. Everything else is the same as in an FP16 file.
++    pub q8: bool
+ }
+ 
+ @derive(Copy)
+@@ -32,7 +42,7 @@ pub struct Attn { pub ln: Norm, pub q: Mat, pub k: Mat, pub v: Mat, pub out: Mat
+ pub struct Block { pub self_attn: Attn, pub cross: Option<Attn>, pub mlp_ln: Norm, pub fc1: Mat, pub fc2: Mat }
+ 
+ /// One entry of the weight buffer: `n_rows` rows of `row_len` values, `row_bytes` apart, at byte
+-/// `off`. `ty` is 0 for FP32 and 1 for FP16.
++/// `off`. `ty` is 0 for FP32, 1 for FP16 and 8 for 8-bit weights.
+ pub struct Entry { pub name: str, pub ty: u32, pub off: u64, pub row_len: u64, pub n_rows: u64, pub row_bytes: u64 }
+ 
+ /// Marks a file of prepared weights, and changes with the meaning of its bytes ("CDNWGT01").
+@@ -80,18 +90,20 @@ priv fn need(head: [u8], file_len: u64, at: u64, n: u64, what: str) fails { GpuE
+ }
+ 
+ priv fn check_config(h: [u32]) -> Config fails { GpuError } {
+-    if h[0] == ENGLISH_VOCAB + 1 {
+-        fail GpuError { message: "multilingual models are not supported (n_vocab ${h[0]}): use an English-only .en model" }
++    let .Some(pieces) = pieces_for(h[0]) else {
++        fail GpuError { message: "unsupported model: n_vocab ${h[0]}. Use an English-only .en model, or large-v3-turbo" }
+     }
+-    if h[0] != ENGLISH_VOCAB { fail GpuError { message: "unsupported model: n_vocab ${h[0]}, expected $ENGLISH_VOCAB" } }
+     let d = h[2]
+     let heads = h[3]
+     if heads == 0 || heads > 32 || d != 64 * heads { fail GpuError { message: "unsupported model: width $d with $heads heads" } }
+     if h[6] != d || h[7] != heads { fail GpuError { message: "unsupported model: decoder width ${h[6]} and ${h[7]} heads differ from the encoder" } }
+-    if h[1] != 1500 || h[5] != 448 || h[9] != 80 { fail GpuError { message: "unsupported model: audio context ${h[1]}, text context ${h[5]}, ${h[9]} mels" } }
++    // `add_ln` in ops.metal takes rows of up to 1280 values.
++    if d > 1280 { fail GpuError { message: "unsupported model: width $d, at most 1280" } }
++    let mels = if h[0] == N_VOCAB { 80u32 } else { 128u32 }
++    if h[1] != 1500 || h[5] != 448 || h[9] != mels { fail GpuError { message: "unsupported model: audio context ${h[1]}, text context ${h[5]}, ${h[9]} mels" } }
+     if h[4] == 0 || h[4] > 64 || h[8] == 0 || h[8] > 64 { fail GpuError { message: "unsupported model: ${h[4]} encoder and ${h[8]} decoder layers" } }
+-    if h[10] != 1 { fail GpuError { message: "unsupported model: ftype ${h[10]}, only FP16 files (ftype 1) are supported" } }
+-    Config { n_vocab: h[0], n_audio_ctx: h[1], d: d, n_head: heads, n_audio_layer: h[4], n_text_ctx: h[5], n_text_layer: h[8], n_mels: h[9] }
++    if h[10] != 1 && h[10] != FTYPE_Q8 { fail GpuError { message: "unsupported model: ftype ${h[10]}, only FP16 (1) and Q8_0 ($FTYPE_Q8) files are supported" } }
++    Config { n_vocab: h[0], n_audio_ctx: h[1], d: d, n_head: heads, n_audio_layer: h[4], n_text_ctx: h[5], n_text_layer: h[8], n_mels: h[9], pieces: pieces, q8: h[10] == FTYPE_Q8 }
+ }
+ 
+ /// Reads the vocabulary that starts at `at`. Returns it and sets `at` to the byte after it.
+@@ -130,7 +142,7 @@ priv fn read_tensor(file: Buf, file_len: u64, pos: u64) -> Tensor needs { GpuSys
+     let name = std.text.from_utf8_slice(raw.slice(4 * nd.to_u64(), rest)) catch {
+         std.Malformed { .. } => fail GpuError { message: "tensor name at byte $pos is not UTF-8" }
+     }
+-    if ty > 1 { fail GpuError { message: "tensor $name has unknown type $ty (only 0 FP32 and 1 FP16 are supported)" } }
++    if ty > 1 && ty != Q8 { fail GpuError { message: "tensor $name has unknown type $ty (only 0 FP32, 1 FP16 and 8 Q8_0 are supported)" } }
+     let dims: Vec<u64> = []
+     let count: u64 = 1
+     for i in 0u64..nd.to_u64() {
+@@ -140,7 +152,8 @@ priv fn read_tensor(file: Buf, file_len: u64, pos: u64) -> Tensor needs { GpuSys
+         count = count * d
+         dims.push(d)
+     }
+-    let bytes = count * (if ty == 0 { 4u64 } else { 2u64 })
++    if ty == Q8 && dims[0] % 32 != 0 { fail GpuError { message: "tensor $name has 8-bit rows of ${dims[0]} values, not a multiple of 32" } }
++    let bytes = bytes_of(ty, count)
+     let data = pos + 12 + rest
+     if bytes > file_len - data { fail GpuError { message: "tensor $name ends past the end of the file ($bytes bytes at byte $data, file is $file_len bytes)" } }
+     Tensor { name: name, ty: ty, dims: dims, data: data, bytes: bytes }
+@@ -148,6 +161,14 @@ priv fn read_tensor(file: Buf, file_len: u64, pos: u64) -> Tensor needs { GpuSys
+ 
+ /// The type and dims every tensor must have, in file order of dims.
+ priv fn spec(cfg: Config, name: str, mut ty: u32) -> Vec<u64> {
++    let dims = spec_fp16(cfg, name, mut ty)
++    // Only the matrices are ever stored in 8 bits; the two convolutions have three dimensions.
++    if cfg.q8 && ty == 1 && dims.len() == 2 { ty = Q8 }
++    dims
++}
++
++/// `spec` for an FP16 file.
++priv fn spec_fp16(cfg: Config, name: str, mut ty: u32) -> Vec<u64> {
+     let d = cfg.d.to_u64()
+     ty = 0
+     if name == "encoder.conv1.weight" { ty = 1; return [3, cfg.n_mels.to_u64(), d] }
+@@ -196,7 +217,7 @@ priv fn off_of(index: Vec<Entry>, at: Map<str, u64>, name: str) -> u64 fails { G
+ priv fn mat(index: Vec<Entry>, at: Map<str, u64>, w: str, b: str) -> Mat fails { GpuError } {
+     let e = find(index, at, w)?
+     let bias: Option<u64> = if b == "" { .None } else { .Some(off_of(index, at, b)?) }
+-    Mat { off: e.off, n_in: e.row_len.to_u32(), n_out: e.n_rows.to_u32(), row_bytes: e.row_bytes.to_u32(), bias: bias }
++    Mat { off: e.off, n_in: e.row_len.to_u32(), n_out: e.n_rows.to_u32(), row_bytes: e.row_bytes.to_u32(), bias: bias, q8: e.ty == Q8 }
+ }
+ 
+ priv fn norm(index: Vec<Entry>, at: Map<str, u64>, p: str) -> Norm fails { GpuError } {
+@@ -304,7 +325,7 @@ pub fn Model.open_with(g: Gpu, path: str, prepared: str) -> Model needs { GpuSys
+     let cfg = check_config(header)?
+     need(head, file_len, 48, 8, "the mel filter size")?
+     if word(head, 48) != cfg.n_mels || word(head, 52) != N_FFT {
+-        fail GpuError { message: "unsupported mel filters: ${word(head, 48)} x ${word(head, 52)}, expected 80 x $N_FFT" }
++        fail GpuError { message: "unsupported mel filters: ${word(head, 48)} x ${word(head, 52)}, expected ${cfg.n_mels} x $N_FFT" }
+     }
+     let filters_len = cfg.n_mels.to_u64() * N_FFT.to_u64() * 4
+     need(head, file_len, FILTERS_AT, filters_len, "the mel filters")?
+@@ -342,11 +363,12 @@ pub fn Model.open_with(g: Gpu, path: str, prepared: str) -> Model needs { GpuSys
+     let cursor: u64 = 0
+     for t in tensors {
+         let off = align256(cursor)
+-        let esize: u64 = if t.ty == 0 { 4 } else { 2 }
+         let conv1 = t.name == "encoder.conv1.weight"
+-        let row_len = if t.dims.len() == 1 || t.dims[0] == 1 { t.bytes / esize } else { t.bytes / esize / t.dims[t.dims.len() - 1] }
+-        let n_rows = t.bytes / esize / row_len
+-        let row_bytes = if conv1 { CONV1_ROW_BYTES.to_u64() } else { row_len * esize }
++        let count: u64 = 1
++        for n in t.dims { count = count * n }
++        let n_rows = if t.dims.len() == 1 || t.dims[0] == 1 { 1u64 } else { t.dims[t.dims.len() - 1] }
++        let row_len = count / n_rows
++        let row_bytes = bytes_of(t.ty, if conv1 { conv1_width(cfg.n_mels).to_u64() } else { row_len })
+         index.push(Entry { name: t.name.clone(), ty: t.ty, off: off, row_len: row_len, n_rows: n_rows, row_bytes: row_bytes })
+         cursor = off + n_rows * row_bytes
+     }
+@@ -367,7 +389,7 @@ pub fn Model.open_with(g: Gpu, path: str, prepared: str) -> Model needs { GpuSys
+             for i in 0u64..tensors.len() {
+                 let t = tensors[i]
+                 let e = index[i]
+-                if e.row_bytes == e.row_len * (if t.ty == 0 { 4u64 } else { 2u64 }) {
++                if e.row_bytes == bytes_of(t.ty, e.row_len) {
+                     file.copy_to(t.data, copy, e.off, t.bytes)?
+                 } else {
+                     let len = e.row_len * 2
+@@ -390,7 +412,7 @@ pub fn Model.open_with(g: Gpu, path: str, prepared: str) -> Model needs { GpuSys
+     let dec: Vec<Block> = []
+     for i in 0u32..cfg.n_text_layer { dec.push(block(index, at, "decoder.blocks.$i", true)?) }
+     let c1 = find(index, at, "encoder.conv1.weight")?
+-    let conv1 = Mat { off: c1.off, n_in: CONV1_ROW_BYTES / 2, n_out: cfg.d, row_bytes: CONV1_ROW_BYTES, bias: .Some(off_of(index, at, "encoder.conv1.bias")?) }
++    let conv1 = Mat { off: c1.off, n_in: conv1_width(cfg.n_mels), n_out: cfg.d, row_bytes: c1.row_bytes.to_u32(), bias: .Some(off_of(index, at, "encoder.conv1.bias")?), q8: false }
+     Model {
+         cfg: cfg,
+         header: header,
+@@ -403,7 +425,7 @@ pub fn Model.open_with(g: Gpu, path: str, prepared: str) -> Model needs { GpuSys
+         conv1: conv1,
+         conv2: mat(index, at, "encoder.conv2.weight", "encoder.conv2.bias")?,
+         filters: filters,
+-        dft: Mat { off: dft_off, n_in: DFT_COLS, n_out: DFT_ROWS, row_bytes: DFT_COLS * 4, bias: .None },
++        dft: Mat { off: dft_off, n_in: DFT_COLS, n_out: DFT_ROWS, row_bytes: DFT_COLS * 4, bias: .None, q8: false },
+         enc_pos: off_of(index, at, "encoder.positional_embedding")?,
+         dec_pos: off_of(index, at, "decoder.positional_embedding")?,
+         embed: mat(index, at, "decoder.token_embedding.weight", "")?,
+diff --git a/src/session.blood b/src/session.blood
+index 632422b..5eb2504 100644
+--- a/src/session.blood
++++ b/src/session.blood
+@@ -120,7 +120,7 @@ priv fn Session.open(path: str, prepared: str) -> Session needs { GpuSys } fails
+     defer quiet.buf.free()
+     let _span = en.run(g, m, quiet, 0, quiet.n_frames, 0)?
+     // One step, not a whole decode: on silence that could run to the token limit.
+-    let _picks = dc.step(g, m, [Row { slot: 0, token: SOT, pos: 0, ranges: next_ranges([]) }], true)?
++    let _picks = dc.step(g, m, [Row { slot: 0, token: m.cfg.pieces.prompt[0], pos: 0, ranges: next_ranges(m.cfg.pieces, []) }], true)?
+     Session { g: g, m: m, mel: mel, en: en, dc: dc, silence: silence }
+ }
+ 
+diff --git a/src/token_rules.blood b/src/token_rules.blood
+index 2815a86..d49cbde 100644
+--- a/src/token_rules.blood
++++ b/src/token_rules.blood
+@@ -9,19 +9,57 @@ pub const TS_LAST: u32 = 51863
+ pub const N_VOCAB: u32 = 51864
+ /// At most this many tokens are sampled per window.
+ pub const SAMPLE_LEN: u32 = 224
+-/// 32-bit words of the suppress mask: one bit per vocabulary entry.
++/// 32-bit words of the suppress mask: one bit per vocabulary entry. Enough for both vocabularies.
+ pub const MASK_WORDS: u32 = 1621
+ 
++/// Where a model's special tokens are. The English models share one layout. The ones that know 100
++/// languages have a few more tokens, and must be told the language and the task before they start.
++@derive(Copy)
++pub struct Pieces {
++    pub eot: u32
++    pub no_speech: u32
++    pub ts_begin: u32
++    pub n_vocab: u32
++    /// What the decoder is given before it writes its first token: the first `n_prompt` entries.
++    pub prompt: [u32; 3]
++    pub n_prompt: u32
++}
++
++pub const ENGLISH: Pieces = Pieces { eot: EOT, no_speech: NO_SPEECH, ts_begin: TS_BEGIN, n_vocab: N_VOCAB, prompt: [SOT, 0, 0], n_prompt: 1 }
++/// large-v3 and large-v3-turbo. The prompt says: start, English, write down what is said.
++pub const LARGE_V3: Pieces = Pieces { eot: 50257, no_speech: 50363, ts_begin: 50365, n_vocab: 51866, prompt: [50258, 50259, 50360], n_prompt: 3 }
++
++/// The layout for a vocabulary of `n_vocab` tokens, if it is one of the two above.
++pub fn pieces_for(n_vocab: u32) -> Option<Pieces> {
++    if n_vocab == ENGLISH.n_vocab { return .Some(ENGLISH) }
++    if n_vocab == LARGE_V3.n_vocab { return .Some(LARGE_V3) }
++    .None
++}
++
++/// The last token of the prompt, after which the model starts to write.
++pub fn Pieces.last_prompt(p: Pieces) -> u32 { p.prompt[(p.n_prompt - 1).to_u64()] }
++
+ priv const SUPPRESS: [u32; 91] = [1, 2, 7, 8, 9, 10, 14, 25, 26, 27, 28, 29, 31, 58, 59, 60, 61, 62, 63, 90, 91, 92, 93,
+     357, 366, 438, 532, 685, 705, 796, 930, 1058, 1220, 1267, 1279, 1303, 1343, 1377, 1391, 1635, 1782, 1875, 2162,
+     2361, 2488, 3467, 4008, 4211, 4600, 4808, 5299, 5855, 6329, 7203, 9609, 9959, 10563, 10786, 11420, 11709,
+     11907, 13163, 13697, 13700, 14808, 15306, 16410, 16791, 17992, 19203, 19510, 20724, 22305, 22935, 27007,
+     30109, 30420, 33409, 34949, 40283, 40493, 40549, 47282, 49146, 50257, 50357, 50358, 50359, 50360, 50361, 50362]
+ 
++/// The same list for `LARGE_V3`: "suppress_tokens" in OpenAI's generation_config.json for
++/// whisper-large-v3-turbo, and 50364 (no timestamps), which is the last entry of the list above too.
++priv const SUPPRESS_LARGE_V3: [u32; 89] = [
++    1, 2, 7, 8, 9, 10, 14, 25, 26, 27, 28, 29, 31, 58, 59, 60, 61, 62, 63, 90, 91, 92, 93, 359, 503, 522, 542, 873,
++    893, 902, 918, 922, 931, 1350, 1853, 1982, 2460, 2627, 3246, 3253, 3268, 3536, 3846, 3961, 4183, 4667, 6585,
++    6647, 7273, 9061, 9383, 10428, 10929, 11938, 12033, 12331, 12562, 13793, 14157, 14635, 15265, 15618, 16553,
++    16604, 18362, 18956, 20075, 21675, 22520, 26130, 26161, 26435, 28279, 29464, 31650, 32302, 32470, 36865, 42863,
++    47425, 49870, 50254, 50258, 50359, 50360, 50361, 50362, 50363, 50364]
++
+ /// The suppress mask as little-endian u32 words: bit `id % 32` of word `id / 32`.
+-pub fn suppress_mask() -> Vec<u8> {
++pub fn suppress_mask(p: Pieces) -> Vec<u8> {
+     let words: Vec<u32> = Vec.filled(MASK_WORDS.to_u64(), 0u32)
+-    for id in SUPPRESS { words[(id / 32).to_u64()] = words[(id / 32).to_u64()] | (1u32 << (id % 32)) }
++    let ids: Vec<u32> = []
++    if p.n_vocab == LARGE_V3.n_vocab { for id in SUPPRESS_LARGE_V3 { ids.push(id) } } else { for id in SUPPRESS { ids.push(id) } }
++    for id in ids { words[(id / 32).to_u64()] = words[(id / 32).to_u64()] | (1u32 << (id % 32)) }
+     let out: Vec<u8> = []
+     for w in words { out.push_u32_le(w) }
+     out
+@@ -29,17 +67,17 @@ pub fn suppress_mask() -> Vec<u8> {
+ 
+ /// `{text_lo, text_hi, ts_lo, ts_hi}`, two half-open ranges of allowed IDs after `sampled` (the
+ /// tokens after the start token).
+-pub fn next_ranges(sampled: [u32]) -> [u32; 4] {
++pub fn next_ranges(p: Pieces, sampled: [u32]) -> [u32; 4] {
+     let n = sampled.len()
+-    if n == 0 { return [0, 0, TS_BEGIN, TS_BEGIN + 51] }
++    if n == 0 { return [0, 0, p.ts_begin, p.ts_begin + 51] }
+     let last = sampled[n - 1]
+-    if last >= TS_BEGIN {
+-        if n == 1 || sampled[n - 2] >= TS_BEGIN { return [0, TS_BEGIN, 0, 0] }
+-        return [EOT, TS_BEGIN, last, N_VOCAB]
++    if last >= p.ts_begin {
++        if n == 1 || sampled[n - 2] >= p.ts_begin { return [0, p.ts_begin, 0, 0] }
++        return [p.eot, p.ts_begin, last, p.n_vocab]
+     }
+-    let ts_lo: u32 = TS_BEGIN
+-    for i in 0u64..n { if sampled[i] >= TS_BEGIN { ts_lo = sampled[i] + 1 } }
+-    [0, TS_BEGIN, ts_lo, N_VOCAB]
++    let ts_lo: u32 = p.ts_begin
++    for i in 0u64..n { if sampled[i] >= p.ts_begin { ts_lo = sampled[i] + 1 } }
++    [0, p.ts_begin, ts_lo, p.n_vocab]
+ }
+ 
+ /// The longest repeated phrase, in tokens, that `is_looping` looks for.
+diff --git a/src/token_rules_tests.blood b/src/token_rules_tests.blood
+index 6b817ee..b979bd6 100644
+--- a/src/token_rules_tests.blood
++++ b/src/token_rules_tests.blood
+@@ -4,29 +4,29 @@ priv fn same4(a: [u32; 4], b: [u32; 4]) -> bool { a[0] == b[0] && a[1] == b[1] &
+ 
+ test "nothing sampled: timestamps up to 1.00 s only" {
+     let e: Vec<u32> = []
+-    assert same4(next_ranges(e), [0, 0, 50363, 50414])
++    assert same4(next_ranges(ENGLISH, e), [0, 0, 50363, 50414])
+ }
+ 
+ test "a lone timestamp, or one after a timestamp, must be followed by text" {
+-    assert same4(next_ranges([50363]), [0, 50363, 0, 0])
+-    assert same4(next_ranges([50363, 843, 50400, 50400]), [0, 50363, 0, 0])
++    assert same4(next_ranges(ENGLISH, [50363]), [0, 50363, 0, 0])
++    assert same4(next_ranges(ENGLISH, [50363, 843, 50400, 50400]), [0, 50363, 0, 0])
+ }
+ 
+ test "a timestamp after text allows the end token or a timestamp from itself on" {
+-    assert same4(next_ranges([50363, 843, 50400]), [50256, 50363, 50400, 51864])
++    assert same4(next_ranges(ENGLISH, [50363, 843, 50400]), [50256, 50363, 50400, 51864])
+ }
+ 
+ test "after text, timestamps start after the last one" {
+-    assert same4(next_ranges([50363, 843]), [0, 50363, 50364, 51864])
+-    assert same4(next_ranges([50363, 843, 50400, 50400, 11]), [0, 50363, 50401, 51864])
++    assert same4(next_ranges(ENGLISH, [50363, 843]), [0, 50363, 50364, 51864])
++    assert same4(next_ranges(ENGLISH, [50363, 843, 50400, 50400, 11]), [0, 50363, 50401, 51864])
+ }
+ 
+ test "after text with no timestamp, every timestamp is allowed" {
+-    assert same4(next_ranges([843, 523]), [0, 50363, 50363, 51864])
++    assert same4(next_ranges(ENGLISH, [843, 523]), [0, 50363, 50363, 51864])
+ }
+ 
+ test "the suppress mask has 91 bits and covers the special tokens" {
+-    let m = suppress_mask()
++    let m = suppress_mask(ENGLISH)
+     assert m.len() == 1621 * 4
+     let count: u64 = 0
+     for b in m { for k in 0u32..8 { if (b.to_u32() >> k) & 1 == 1 { count += 1 } } }
+@@ -72,3 +72,26 @@ test "a loop that has ended is not one any more" {
+     said.push(12)
+     assert !is_looping(said)
+ }
++
++test "large-v3-turbo follows the same rules with its own numbers" {
++    let p = LARGE_V3
++    let e: Vec<u32> = []
++    assert same4(next_ranges(p, e), [0, 0, 50365, 50416])
++    assert same4(next_ranges(p, [50365]), [0, 50365, 0, 0])
++    assert same4(next_ranges(p, [50365, 843, 50402]), [50257, 50365, 50402, 51866])
++    assert same4(next_ranges(p, [50365, 843]), [0, 50365, 50366, 51866])
++    // 30 seconds in steps of 20 ms, both ends included, close both vocabularies.
++    assert p.n_vocab - p.ts_begin == ENGLISH.n_vocab - ENGLISH.ts_begin
++    assert p.last_prompt() == 50360 && ENGLISH.last_prompt() == SOT
++    assert pieces_for(51865) is .None
++}
++
++test "the suppress mask of large-v3-turbo has 89 bits and allows the end token" {
++    let m = suppress_mask(LARGE_V3)
++    assert m.len() == 1621 * 4
++    let count: u64 = 0
++    for b in m { for k in 0u32..8 { if (b.to_u32() >> k) & 1 == 1 { count += 1 } } }
++    assert count == 89
++    for id in [50258u32, 50364u32] { assert (std.bytes.load_u32_le(m, 4 * (id / 32).to_u64()) >> (id % 32)) & 1 == 1 }
++    assert (std.bytes.load_u32_le(m, 4 * (50257 / 32)) >> (50257 % 32)) & 1 == 0
++}
