@@ -1,0 +1,74 @@
+/* The buttons. A pool of light sits inside each one and follows the pointer, and the rim
+   glows on the side where the light is. Cream buttons are lit warm from the right, ink
+   buttons cool from the left, so a pair of them faces each other. */
+
+@property --at { syntax: "<percentage>"; inherits: true; initial-value: 100%; }
+
+.button {
+  --at: 96%;
+  --core: #fff;
+  --glow: var(--orange);
+  --deep: var(--red);
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 0 26px;
+  border-radius: 999px;
+  background: #EADCC8;
+  color: var(--ink);
+  font-size: 1.0625rem;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  /* Slow to come to rest again, as if the light were heavy. */
+  transition: --at 700ms 500ms cubic-bezier(0.2, 0, 0, 1), scale 150ms ease-out;
+}
+.button:not(.primary) { --at: 4%; --core: #7C95FF; --glow: var(--blue); --deep: var(--blue); background: #0E0F17; color: var(--cream); }
+.button:hover, .button:focus-visible { transition: --at 180ms ease-out, scale 150ms ease-out; }
+.button:active { scale: 0.96; }
+.button svg { width: 22px; height: 22px; flex: none; }
+
+/* The halo behind, and the bright line round the edge. */
+.button::before, .button::after { content: ""; position: absolute; border-radius: inherit; pointer-events: none; }
+.button::before {
+  inset: -7px;
+  z-index: -2;
+  background: radial-gradient(45% 120% at var(--at) 50%, var(--glow), var(--deep) 45%, transparent 100%);
+  filter: blur(14px);
+  opacity: 0.75;
+  transition: opacity 300ms;
+}
+.button::after {
+  inset: -1px;
+  padding: 1.5px;
+  background:
+    radial-gradient(40% 130% at var(--at) 50%, #fff, var(--glow) 40%, var(--deep) 70%, transparent),
+    linear-gradient(rgb(255 240 220 / 0.28), rgb(255 240 220 / 0.14));
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+.button:hover::before { opacity: 1; }
+
+/* The light on the face, under the words. */
+.light { position: absolute; inset: 0; z-index: -1; overflow: hidden; border-radius: inherit; pointer-events: none; }
+.light::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: var(--at);
+  width: 190px;
+  height: 110px;
+  translate: -50% -50%;
+  background: radial-gradient(closest-side, var(--core), color-mix(in srgb, var(--core) 70%, var(--glow)) 30%, color-mix(in srgb, var(--glow) 55%, transparent) 62%, transparent);
+  filter: blur(4px);
+}
+.button:not(.primary) .light::before { opacity: 0.75; }
+
+@media (prefers-reduced-motion: reduce) {
+  .button { transition: none !important; }
+  .button:active { scale: none; }
+}
