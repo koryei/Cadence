@@ -34,6 +34,43 @@ class Limit(unittest.TestCase):
         self.assertEqual(left("send it", "send it over quickly", strict=False), 0)
 
 
+SOUNDS = {"mark": {"M AA R K"}, "marc": {"M AA R K"}, "mike": {"M AY K"}, "tail": {"T EY L"}, "tale": {"T EY L"},
+          "scale": {"S K EY L"}, "tailscale": {"T EY L S K EY L"}, "see": {"S IY"}, "sea": {"S IY"}}
+
+
+class OwnersRules(unittest.TestCase):
+    def left(self, wanted, given, known=None, **options):
+        reference, wanted, given = wanted, score.words(wanted), score.words(given)
+        known = ceiling.names_in(reference) if known is None else known
+        kept = ceiling.meaning_kept(given, ceiling.strictly_deletable(given))
+        swaps = ceiling.sound_alikes(wanted, given, SOUNDS, known, **options)
+        return ceiling.cost(wanted, given, kept, forms=True, swaps=swaps)
+
+    def test_an_exact_sound_alike_may_be_swapped(self):
+        self.assertEqual(self.left("ask Marc today", "ask Mark today"), 0)
+        self.assertEqual(self.left("open Tailscale now", "open tale scale now"), 0)
+
+    def test_only_when_the_word_is_known_to_the_app(self):
+        self.assertEqual(self.left("ask Marc today", "ask Mark today", known=set()), 1)
+        self.assertEqual(self.left("we see it", "we sea it"), 1)
+        self.assertEqual(self.left("we see it", "we sea it", known={"see"}), 0)
+
+    def test_almost_alike_is_not_alike(self):
+        self.assertEqual(self.left("ask Mike today", "ask Mark today"), 1)
+
+    def test_a_word_of_unknown_sound_only_counts_as_unproven(self):
+        self.assertEqual(self.left("ask Zorblat today", "ask Zorblatt today"), 1)
+        self.assertEqual(self.left("ask Zorblat today", "ask Zorblatt today", unproven=True), 0)
+
+    def test_words_that_carry_the_meaning_stay(self):
+        self.assertEqual(self.left("ship it Friday", "ship it not no wait Friday"), 1)
+        self.assertEqual(self.left("no reason", "no no reason"), 1)
+        self.assertEqual(self.left("on Friday", "on Tuesday no wait Friday"), 0)
+
+    def test_names_are_told_from_sentence_starts(self):
+        self.assertEqual(ceiling.names_in("Please ask Marc. Then I open camelCase."), {"marc", "camelcase"})
+
+
 class Guard(unittest.TestCase):
     def test_undoes_new_and_changed_words(self):
         before = "please ask Donna about the draft"

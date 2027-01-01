@@ -151,6 +151,8 @@ python3 bench/voicearena/test_ceiling.py                           # checks; no 
 
 [`ceiling.py`](ceiling.py) gives the lowest word error rate an editor could reach if it may only leave
 out fillers, repeats and corrections, and write numbers the usual way.
+With `--sounds cmudict.dict` it also scores the owner's rules: words such as "not" and "only" always
+stay, and a misheard word may be swapped for one that sounds exactly the same.
 [`cleanup_eval.py`](cleanup_eval.py) tries a real model through Ollama. It refuses any server that is
 not on this computer, because the clips' text may not be sent to anyone. The findings are in
 [docs/DEFAULT_MODE_BLUEPRINT.md](../../docs/DEFAULT_MODE_BLUEPRINT.md).
