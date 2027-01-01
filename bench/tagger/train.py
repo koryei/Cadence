@@ -51,7 +51,7 @@ def main():
     network.train()
     for epoch in range(args.epochs):
         for group in batches(rows, SIZE, r):
-            pieces, places = marker.encode(tokenizer, [x["words"] for x in group])
+            pieces, places = marker.encode(tokenizer, [x["words"] for x in group], cut=True)
             labels = torch.full(pieces["input_ids"].shape, -100)
             for i, (x, first) in enumerate(zip(group, places)):
                 for word, place in first.items():

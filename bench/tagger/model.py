@@ -18,9 +18,13 @@ def load(folder):
             AutoModelForTokenClassification.from_pretrained(folder, config=config, dtype=torch.float32))
 
 
-def encode(tokenizer, batch):
-    """The pieces of several texts, and where each word's first piece is."""
-    pieces = tokenizer(batch, is_split_into_words=True, return_tensors="pt", padding=True)
+def encode(tokenizer, batch, cut=False):
+    """The pieces of several texts, and where each word's first piece is.
+
+    With `cut`, words past the most the model can read are left off. Only training does that.
+    """
+    pieces = tokenizer(batch, is_split_into_words=True, return_tensors="pt", padding=True,
+                       truncation=cut, max_length=MOST_PIECES if cut else None)
     places = []
     for i in range(len(batch)):
         ids, first = pieces.word_ids(i), {}
