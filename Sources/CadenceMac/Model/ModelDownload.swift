@@ -1,3 +1,4 @@
+import CadenceCore
 import Foundation
 
 /// Downloads the speech model: during setup, or in the background for somebody who still
