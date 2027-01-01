@@ -49,79 +49,6 @@ h1 i { margin-inline: 0.05em 0.07em; font-style: normal; }
 /* Buttons */
 .actions { display: flex; flex-direction: column; align-items: center; margin-top: clamp(16px, 3.2svh, 36px); }
 .buttons { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
-.button {
-  --from: 50%;
-  position: relative;
-  isolation: isolate;
-  overflow: hidden;
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 52px;
-  padding: 0 24px 0 20px;
-  border: 1px solid var(--line);
-  border-radius: 16px;
-  background: var(--ink);
-  font-size: 1.0625rem;
-  font-weight: 600;
-  text-decoration: none;
-  white-space: nowrap;
-  transition: scale 500ms var(--ease-weight);
-}
-.button svg { width: 22px; height: 22px; transition: scale 1100ms var(--ease-weight); }
-.button:active { scale: 0.965; transition-duration: 200ms; }
-.primary { border-color: transparent; background: var(--cream); color: var(--ink); }
-@media (hover: hover) {
-  .button:hover svg { scale: 1.12; }
-}
-
-/* The liquid that fills a button. Four drops grow from where the pointer came in, each
-   a little behind the last: blue, cream, red and then orange, which stays. */
-.fill { position: absolute; inset: 0; z-index: -1; }
-.fill i {
-  position: absolute;
-  left: var(--from);
-  top: 100%;
-  width: 240%;
-  aspect-ratio: 1;
-  border-radius: 46% 54% 52% 48% / 52% 47% 53% 48%;
-  translate: -50% -50%;
-  scale: 0;
-  transition: scale 1100ms var(--ease-weight), rotate 1600ms var(--ease-weight);
-}
-.fill i:nth-child(1) { background: var(--blue); transition-delay: 270ms; }
-.fill i:nth-child(2) { border-radius: 50%; background: var(--cream); transition-delay: 180ms; }
-.fill i:nth-child(3) { background: var(--red); transition-delay: 90ms; }
-.fill i:nth-child(4) { background: var(--orange); }
-@media (hover: hover) {
-  .button:hover .fill i { scale: 1; rotate: 50deg; transition-duration: 1700ms, 2600ms; }
-  .button:hover .fill i:nth-child(1) { transition-delay: 0ms; }
-  .button:hover .fill i:nth-child(2) { transition-delay: 170ms; }
-  .button:hover .fill i:nth-child(3) { transition-delay: 330ms; }
-  .button:hover .fill i:nth-child(4) { transition-delay: 520ms; }
-}
-/* Only the size of the circle below may animate. Its centre has to jump to the pointer
-   at once, as the drops do. */
-@property --reach { syntax: "<percentage>"; inherits: false; initial-value: 0%; }
-/* A circle that keeps pace with the cream drop, so the label turns black exactly where
-   something light is behind it. Its size comes out equal to the drop's. */
-.wet {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: inherit;
-  color: var(--ink);
-  clip-path: circle(var(--reach) at var(--from) 100%);
-  transition: --reach 1100ms 180ms var(--ease-weight);
-}
-@media (hover: hover) {
-  .button:hover .wet { --reach: 164%; transition: --reach 1700ms 170ms var(--ease-weight); }
-}
-/* On a touch screen the press itself fills the button. */
-.button:active .wet { --reach: 164%; transition-duration: 900ms; }
-.button:active .fill i { scale: 1; transition-duration: 900ms; }
 .platform {
   display: flex;
   align-items: center;
@@ -152,16 +79,13 @@ footer p { color: var(--text-quiet); font-size: 0.8125rem; }
 
 /* Short windows, such as a small laptop with toolbars open. */
 @media (max-height: 700px) and (min-width: 701px) {
-  .button { min-height: 44px; border-radius: 13px; }
   .pill { width: 160px; height: 58px; }
   .pill i { height: 30px; }
   .platform { margin-top: 8px; }
 }
 @media (max-width: 700px) {
   h1 { font-size: 9.5vw; }
-  .buttons { flex-direction: column; align-self: stretch; }
   .actions { width: 100%; max-width: 340px; }
-  .button, .wet { justify-content: center; }
   .pill { width: 140px; height: 58px; }
   .pill i { width: 3px; height: 30px; }
   .pill { gap: 3px; }
@@ -181,9 +105,4 @@ footer p { color: var(--text-quiet); font-size: 0.8125rem; }
   .actions { animation: arrive 1500ms 900ms var(--ease-settle) backwards; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .button, .button svg { transition: none; }
-  .button:active, .button:hover svg { scale: none; }
-  /* Straight to the result. */
-  .fill i:nth-child(-n + 3) { display: none; }
-  .fill i, .wet { transition: none !important; }
 }

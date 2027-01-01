@@ -11,6 +11,7 @@
 <link rel="preload" href="../brand/fonts/host-grotesk.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="../brand/tokens.css?v=dev">
 <link rel="stylesheet" href="compare.css?v=dev">
+<link rel="stylesheet" href="../brand/button.css?v=dev">
 </head>
 <body>
 <canvas id="liquid" aria-hidden="true"></canvas>
@@ -76,9 +77,9 @@
 </div>
 
 <p class="download"><a class="button primary" href="../download/#start">
-<span class="fill" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
 <svg viewBox="0 0 100 100" aria-hidden="true"><path fill="currentColor" d="M30 4H70C84 4 95 14 96 28C96 34 92 37.5 86 40.5C81 43 77 44.5 72.5 44C66 43.2 62.5 38.5 58 34.5C54 31 49.5 29 44 29C32.5 29 23 38.4 23 50C23 61.6 32.5 71 44 71C49.5 71 54 69 58 65.5C62.5 61.5 66 56.8 72.5 56C77 55.5 81 57 86 59.5C92 62.5 96 66 96 72C95 86 84 96 70 96H30C15.6 96 4 84.4 4 70V30C4 15.6 15.6 4 30 4Z"/></svg>
 <span>Download Cadence</span>
+<svg class="arrow" viewBox="0 0 20 12" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M1 6h17m-5-5 5 5-5 5"/></svg>
 </a></p>
 </main>
 </div>
@@ -97,13 +98,6 @@
 <script type="module">
 import { createLiquid } from "../liquid.js?v=dev";
 import { createSmoke, sweep, letters } from "../smoke.js?v=dev";
-
-// The button's liquid grows from where the pointer came in, as on the home page.
-const button = document.querySelector(".button");
-button.addEventListener("pointerenter", (event) => {
-  const box = button.getBoundingClientRect();
-  button.style.setProperty("--from", `${((event.clientX - box.left) / box.width) * 100}%`);
-});
 
 // The liquid behind the title. It keeps clear of the words and stands still for people
 // who ask for less motion.
@@ -164,5 +158,6 @@ for (const input of document.querySelectorAll('input[name="mode"]')) {
 // A reload can keep Ultra selected.
 if (document.querySelector("#ultra").checked) choose(true);
 </script>
+<script type="module" src="../brand/button.js?v=dev"></script>
 </body>
 </html>

@@ -277,19 +277,6 @@ document.fonts.load('500 24px "Host Grotesk"').finally(() => {
   });
 });
 
-// ----------------------------------------------------------------- The buttons
-
-// The liquid wells up where the pointer comes in, and drains where it leaves.
-for (const button of document.querySelectorAll(".button")) {
-  for (const name of ["pointerenter", "pointerleave", "pointerdown"]) {
-    button.addEventListener(name, (event) => {
-      const box = button.getBoundingClientRect();
-      const across = Math.min(1, Math.max(0, (event.clientX - box.left) / box.width));
-      button.style.setProperty("--from", `${across * 100}%`);
-    });
-  }
-}
-
 // ----------------------------------------------------------------- "Ultra fast"
 
 // Pointing at the words sends smoke up the page once, and keeps it streaming inside the
