@@ -2,7 +2,8 @@
 
 **This is a pilot.** It asks one question: can `small.en` learn to drop false starts, "um"
 and corrections ("Tuesday, no wait, Wednesday") and to write spoken numbers as figures,
-without ever writing a word nobody said? Nothing here is in the app.
+without ever writing a word nobody said? Nothing here is in the app. What it found is in
+[finetune-pilot-2026-12-31.md](../results/finetune-pilot-2026-12-31.md).
 
 The result is one ordinary model file. There is no second model, and nothing runs later than
 today: the speech model simply writes the shorter text itself.
