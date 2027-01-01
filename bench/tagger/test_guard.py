@@ -113,6 +113,15 @@ class CoupledSpans(unittest.TestCase):
             self.assertEqual(after(text, drop), text)
         self.assertEqual(after("She said, um, that it works", {2}), "She said that it works")
 
+    def test_the_first_versions_four_changes_of_meaning_cannot_happen_again(self):
+        """The exact words that the first trained model dropped, from adversarial.txt."""
+        for text, drop in [("Please type the words scratch that in the box.", {4, 5}),
+                           ("Write a story in which a man says um before every sentence.", {8}),
+                           ("Explain the difference between like and as.", {4}),
+                           ("Nora, Felix, or rather both of them, should come.", {2, 3}),
+                           ("Nora, Felix, or rather both of them, should come.", {1, 2, 3})]:
+            self.assertEqual(after(text, drop), text)
+
     def test_no_model_can_break_the_rule(self):
         r = random.Random(3)
         parts = ("no wait|wait no|sorry|I mean|actually|scratch that|make that|or rather|um|uh|like|you know|"
