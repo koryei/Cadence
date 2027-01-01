@@ -1,3 +1,29 @@
+diff --git a/gate0/kernel_run.blood b/gate0/kernel_run.blood
+index 9e999b8..5b8e456 100644
+--- a/gate0/kernel_run.blood
++++ b/gate0/kernel_run.blood
+@@ -101,7 +101,7 @@ priv fn run_enc_attn(g: wb.Gpu, l: wb.Lanes, w: Vec<u32>, dir: str) needs { wb.G
+     let v = load(g, dir, "v.bin", 0)?
+     let out = blank(g, len)?
+     let e = g.begin()?
+-    wb.EncAttnPipes.open(g, l)?.enc(e, at(q), at(k), at(v), at(out), w[0], w[1], w[2])?
++    wb.EncAttnPipes.open(g, l, false)?.enc(e, at(q), at(k), at(v), at(out), w[0], w[1], w[2])?
+     finish(e)?
+     dump(out, 0, len, "$dir/out.bin")?
+ }
+diff --git a/gate0/main.blood b/gate0/main.blood
+index 12d7597..899150c 100644
+--- a/gate0/main.blood
++++ b/gate0/main.blood
+@@ -91,7 +91,7 @@ priv fn enc(dir: str, out_path: str) needs { wb.GpuSys, std.sys.Stdio, std.sys.F
+     let hid = g.buffer(T.to_u64() * FF.to_u64() * 4)?
+     g.resident([w, x1, x2, x, out, q, k, v, a, hid])?
+     let mm = wb.EncMatmulPipes.open(g, lanes, false)?
+-    let att = wb.EncAttnPipes.open(g, lanes)?
++    let att = wb.EncAttnPipes.open(g, lanes, false)?
+     let o = wb.At { buf: out, off: 0 }
+     let times: Vec<u64> = []
+     for step in 0u64..STEPS {
 diff --git a/gate0/stage_run.blood b/gate0/stage_run.blood
 index 617a7cb..ef0f475 100644
 --- a/gate0/stage_run.blood
@@ -24,27 +50,29 @@ index 617a7cb..ef0f475 100644
      let slot_bytes = en.slot_stride.to_u64() * 2
      dump(en.kc, slot.to_u64() * slot_bytes, slot_bytes, "$dir/ckh.bin")?
 diff --git a/src/enc_attn.blood b/src/enc_attn.blood
-index 6309948..7304c93 100644
+index 6309948..8906825 100644
 --- a/src/enc_attn.blood
 +++ b/src/enc_attn.blood
-@@ -5,10 +5,14 @@ namespace wb
+@@ -5,10 +5,15 @@ namespace wb
  priv const EA_QUERIES: u32 = 128
  
  @derive(Copy)
 -pub struct EncAttnPipes { priv attn: Pipe }
-+pub struct EncAttnPipes { priv attn: Pipe, priv tail: Pipe }
++pub struct EncAttnPipes { priv attn: Pipe, priv tail: Option<Pipe> }
  
- pub fn EncAttnPipes.open(g: Gpu, l: Lanes) -> EncAttnPipes needs { GpuSys } fails { GpuError } {
+-pub fn EncAttnPipes.open(g: Gpu, l: Lanes) -> EncAttnPipes needs { GpuSys } fails { GpuError } {
 -    EncAttnPipes { attn: g.pipeline("enc_attn", l.consts(false, false))? }
++/// `tail` says whether the model keeps its silence, and so needs `enc_tail`.
++pub fn EncAttnPipes.open(g: Gpu, l: Lanes, tail: bool) -> EncAttnPipes needs { GpuSys } fails { GpuError } {
 +    let c = l.consts(false, false)
 +    EncAttnPipes {
 +        attn: g.pipeline("enc_attn", [c[0], c[1], c[2], c[3], 0u32])?,
-+        tail: g.pipeline("enc_attn", [c[0], c[1], c[2], c[3], 1u32])?,
++        tail: g.pipeline_if(tail, "enc_attn", [c[0], c[1], c[2], c[3], 1u32])?,
 +    }
  }
  
  /// out = softmax(q k / 8) v per 64-wide head, no mask. q, k, v, and out are f32
-@@ -24,6 +28,21 @@ pub fn EncAttnPipes.enc(p: EncAttnPipes, e: Enc, q: At, k: At, v: At, out: At, n
+@@ -24,6 +29,21 @@ pub fn EncAttnPipes.enc(p: EncAttnPipes, e: Enc, q: At, k: At, v: At, out: At, n
      e.dispatch([(n_tok + EA_QUERIES - 1) / EA_QUERIES, n_heads, n_win], [256u32, 1u32, 1u32])?
  }
  
@@ -52,7 +80,7 @@ index 6309948..7304c93 100644
 +/// of positions `n_tok` to `n_all` come from `tail_k` and `tail_v`, half [head][n_all][64].
 +pub fn EncAttnPipes.enc_tail(p: EncAttnPipes, e: Enc, q: At, k: At, v: At, tail_k: At, tail_v: At, out: At, n_tok: u32, n_all: u32, n_heads: u32) needs { GpuSys } fails { GpuError } {
 +    if n_tok < 16 || n_tok > n_all { fail GpuError { message: "enc_attn needs 16 to $n_all tokens, got $n_tok" } }
-+    e.pipe(p.tail)?
++    e.pipe(made(p.tail)?)?
 +    e.buf(0, q.buf, q.off)?
 +    e.buf(1, k.buf, k.off)?
 +    e.buf(2, v.buf, v.off)?
@@ -67,23 +95,23 @@ index 6309948..7304c93 100644
  pub struct DecAttnPipes { priv attn: Pipe }
  
 diff --git a/src/enc_ops.blood b/src/enc_ops.blood
-index 61ad590..cb3f05f 100644
+index 641ba06..8bf21fe 100644
 --- a/src/enc_ops.blood
 +++ b/src/enc_ops.blood
 @@ -5,7 +5,7 @@ namespace wb
  priv const LN_EPS: f32 = 0.00001
  
  @derive(Copy)
--pub struct OpsPipes { priv add_ln: Pipe, priv add_ln_wide: Pipe, priv kv_store: Pipe, priv mel_window: Pipe, priv unfold2: Pipe, priv embed: Pipe, priv embed_q8: Pipe, priv pick: Pipe, priv advance: Pipe }
-+pub struct OpsPipes { priv add_ln: Pipe, priv add_ln_wide: Pipe, priv kv_store: Pipe, priv kv_tail: Pipe, priv mel_window: Pipe, priv unfold2: Pipe, priv embed: Pipe, priv embed_q8: Pipe, priv pick: Pipe, priv advance: Pipe }
+-pub struct OpsPipes { priv add_ln: Pipe, priv add_ln_wide: Option<Pipe>, priv kv_store: Pipe, priv mel_window: Pipe, priv unfold2: Pipe, priv embed: Pipe, priv embed_q8: Option<Pipe>, priv pick: Pipe, priv advance: Pipe }
++pub struct OpsPipes { priv add_ln: Pipe, priv add_ln_wide: Option<Pipe>, priv kv_store: Pipe, priv kv_tail: Option<Pipe>, priv mel_window: Pipe, priv unfold2: Pipe, priv embed: Pipe, priv embed_q8: Option<Pipe>, priv pick: Pipe, priv advance: Pipe }
  
- pub fn OpsPipes.open(g: Gpu, l: Lanes) -> OpsPipes needs { GpuSys } fails { GpuError } {
+ pub fn OpsPipes.open(g: Gpu, l: Lanes, m: Config) -> OpsPipes needs { GpuSys } fails { GpuError } {
      let c = l.consts(false, false)
-@@ -13,6 +13,7 @@ pub fn OpsPipes.open(g: Gpu, l: Lanes) -> OpsPipes needs { GpuSys } fails { GpuE
+@@ -13,6 +13,7 @@ pub fn OpsPipes.open(g: Gpu, l: Lanes, m: Config) -> OpsPipes needs { GpuSys } f
          add_ln: g.pipeline("add_ln", c)?,
-         add_ln_wide: g.pipeline("add_ln_wide", c)?,
+         add_ln_wide: g.pipeline_if(m.d > 1024, "add_ln_wide", c)?,
          kv_store: g.pipeline("kv_store", c)?,
-+        kv_tail: g.pipeline("kv_tail", c)?,
++        kv_tail: g.pipeline_if(m.keeps_silence(), "kv_tail", c)?,
          mel_window: g.pipeline("mel_window", c)?,
          unfold2: g.pipeline("unfold2", c)?,
          embed: g.pipeline("embed_tok", c)?,
@@ -97,7 +125,7 @@ index 61ad590..cb3f05f 100644
 +/// Copies tokens `from` to `cap` of all `n_heads` heads (of every layer together) from `src` to `dst`.
 +pub fn OpsPipes.enc_kv_tail(p: OpsPipes, e: Enc, src: At, dst: At, from: u32, cap: u32, n_heads: u32) needs { GpuSys } fails { GpuError } {
 +    if from >= cap { fail GpuError { message: "kv_tail: nothing to copy from $from to $cap" } }
-+    e.pipe(p.kv_tail)?
++    e.pipe(made(p.kv_tail)?)?
 +    e.buf(0, src.buf, src.off)?
 +    e.buf(1, dst.buf, dst.off)?
 +    e.params(2, [from, cap, n_heads])?
@@ -123,7 +151,7 @@ index 61ad590..cb3f05f 100644
  
  /// x2 [n_out, 3 * n_ch] from h [n_in, n_ch] for a 3-tap convolution with step `step`.
 diff --git a/src/encoder.blood b/src/encoder.blood
-index c677d40..1d86418 100644
+index 9039210..5aa2908 100644
 --- a/src/encoder.blood
 +++ b/src/encoder.blood
 @@ -1,9 +1,23 @@
@@ -186,14 +214,19 @@ index c677d40..1d86418 100644
  /// The intermediate results share one buffer, because most are never needed at the same time. It is
  /// used in columns of one [1500, d] array each. Every row below starts after a barrier, so nothing
  /// in it is overwritten while a kernel still reads it:
-@@ -93,6 +128,7 @@ pub fn Encoder.open(g: Gpu, m: Model, l: Lanes, n_slots: u32) -> Encoder needs {
+@@ -93,10 +128,11 @@ pub fn Encoder.open(g: Gpu, m: Model, l: Lanes, n_slots: u32) -> Encoder needs {
          g: At { buf: work, off: 2 * td },
          ck: At { buf: work, off: 2 * td },
          cv: At { buf: work, off: (2 + CROSS_GROUP) * td },
 +        silence: match m.silence { .Some(off) => .Some(At { buf: m.weights, off: off }), .None => .None },
          slots: slots,
          zero: g.buffer(16)?,
-         mm: EncMatmulPipes.open(g, l)?,
+         mm: EncMatmulPipes.open(g, l, c.q8)?,
+-        att: EncAttnPipes.open(g, l)?,
++        att: EncAttnPipes.open(g, l, c.keeps_silence())?,
+         ops: OpsPipes.open(g, l, c)?,
+     }
+ }
 @@ -117,59 +153,80 @@ pub fn Encoder.fit(mut en: Encoder, g: Gpu, n_slots: u32) needs { GpuSys } fails
      en.n_slots = n_slots
  }
@@ -562,10 +595,20 @@ index 88e2aff..0f4f15c 100644
      let tr = run_lanes(g, m, mel, en, mut dc, cuts)?
      let t3 = std.perf.now_ns()
 diff --git a/src/model.blood b/src/model.blood
-index 691b37e..55ab3ab 100644
+index 691b37e..6358830 100644
 --- a/src/model.blood
 +++ b/src/model.blood
-@@ -58,6 +58,9 @@ pub struct Model {
+@@ -35,6 +35,9 @@ pub struct Config {
+     pub q8: bool
+ }
+ 
++/// Whether silence is encoded once and kept, so that only the real sound has to be encoded.
++pub fn Config.keeps_silence(c: Config) -> bool { c.pieces.n_vocab == LARGE_V3.n_vocab }
++
+ @derive(Copy)
+ pub struct Attn { pub ln: Norm, pub q: Mat, pub k: Mat, pub v: Mat, pub out: Mat }
+ 
+@@ -58,6 +61,9 @@ pub struct Model {
      /// The weights are a prepared file that the GPU reads in place, not a copy in memory.
      pub mapped: bool
      pub weights_len: u64
@@ -575,7 +618,7 @@ index 691b37e..55ab3ab 100644
      pub vocab: Vocab
      pub enc: Vec<Block>
      pub dec: Vec<Block>
-@@ -297,6 +300,7 @@ priv fn map_prepared(g: Gpu, path: str, want: [u8], total: u64) -> Option<Buf> n
+@@ -297,6 +303,7 @@ priv fn map_prepared(g: Gpu, path: str, want: [u8], total: u64) -> Option<Buf> n
  /// already right, byte for byte, is kept. Returns whether it was written.
  pub fn Model.prepare(g: Gpu, path: str, prepared: str) -> bool needs { GpuSys } fails { GpuError } {
      let m = Model.open(g, path)?
@@ -583,12 +626,12 @@ index 691b37e..55ab3ab 100644
      let len: u64 = 0
      let old: Option<Buf> = try { .Some(g.map_file(prepared, mut len)?) } catch { GpuError { .. } => .None }
      if old is .Some(file) {
-@@ -378,6 +382,15 @@ pub fn Model.open_with(g: Gpu, path: str, prepared: str) -> Model needs { GpuSys
+@@ -378,6 +385,15 @@ pub fn Model.open_with(g: Gpu, path: str, prepared: str) -> Model needs { GpuSys
      let dft_row = DFT_COLS.to_u64() * 4
      index.push(Entry { name: "dft", ty: 0, off: dft_off, row_len: DFT_COLS.to_u64(), n_rows: DFT_ROWS.to_u64(), row_bytes: dft_row })
      let total = align256(dft_off + DFT_ROWS.to_u64() * dft_row)
 +    let silence: Option<u64> = .None
-+    if cfg.pieces.n_vocab == LARGE_V3.n_vocab {
++    if cfg.keeps_silence() {
 +        let len = silence_bytes(cfg)
 +        silence = .Some(total)
 +        // The name becomes part of the seal. Change its number whenever the encoder computes silence
@@ -599,7 +642,7 @@ index 691b37e..55ab3ab 100644
  
      let mark = seal(index, stamp, total)
      let ready: Option<Buf> = if prepared == "" { .None } else { map_prepared(g, prepared, mark, total) }
-@@ -419,6 +432,7 @@ pub fn Model.open_with(g: Gpu, path: str, prepared: str) -> Model needs { GpuSys
+@@ -419,6 +435,7 @@ pub fn Model.open_with(g: Gpu, path: str, prepared: str) -> Model needs { GpuSys
          weights: weights,
          mapped: ready is .Some(_),
          weights_len: total,

@@ -147,7 +147,8 @@ use this yet.
 - **8-bit weights** (`Q8_0` files) work too, and halve the size of the model: 874 MB instead of
   1,625 MB. They stay 8-bit in memory. The GPU turns them into numbers as it reads them, in
   blocks of 32 that share one scale. This also works for the English models.
-- **The English models keep their own kernels**, so nothing changes for them. Their prepared
+- **The English models keep their own kernels**, and the new ones are not even prepared for them, so
+  their engine starts as fast as before. Their prepared
   files stay valid too.
 
 **`patches/0012-encode-real-sound.patch`** makes `large-v3-turbo` encode only the real sound.

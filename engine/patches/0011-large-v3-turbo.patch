@@ -1,5 +1,5 @@
 diff --git a/gate0/kernel_run.blood b/gate0/kernel_run.blood
-index beefc05..3e75900 100644
+index beefc05..9e999b8 100644
 --- a/gate0/kernel_run.blood
 +++ b/gate0/kernel_run.blood
 @@ -72,7 +72,7 @@ priv fn run_mm(g: wb.Gpu, l: wb.Lanes, w: Vec<u32>, dir: str, name: str) needs {
@@ -11,8 +11,27 @@ index beefc05..3e75900 100644
      let rows_alloc = if n_rows < 8 { 8u64 } else { n_rows.to_u64() }
      let x = load(g, dir, "x.bin", rows_alloc * n_in.to_u64() * 4)?
      let len = n_rows.to_u64() * n_out.to_u64() * 4
+@@ -80,14 +80,14 @@ priv fn run_mm(g: wb.Gpu, l: wb.Lanes, w: Vec<u32>, dir: str, name: str) needs {
+     let e = g.begin()?
+     let gelu = w[5] == 1
+     if name == "mm_enc_f16" {
+-        wb.EncMatmulPipes.open(g, l)?.enc(e, weights, m, at(x), at(out), n_rows, gelu)?
++        wb.EncMatmulPipes.open(g, l, false)?.enc(e, weights, m, at(x), at(out), n_rows, gelu)?
+     } else if name == "mm_enc_f32" {
+-        wb.EncMatmulPipes.open(g, l)?.enc_f32(e, weights, m, at(x), at(out), n_rows)?
++        wb.EncMatmulPipes.open(g, l, false)?.enc_f32(e, weights, m, at(x), at(out), n_rows)?
+     } else if name == "mm_dec_f16_r8" {
+-        wb.DecMatmulPipes.open(g, l)?.enc_r8(e, weights, m, at(x), at(out), n_rows, gelu)?
++        wb.DecMatmulPipes.open(g, l, false)?.enc_r8(e, weights, m, at(x), at(out), n_rows, gelu)?
+     } else {
+         if n_rows != 1 { fail wb.GpuError { message: "mm_dec_f16_r1 takes 1 row, got $n_rows" } }
+-        wb.DecMatmulPipes.open(g, l)?.enc(e, weights, m, at(x), at(out), n_rows, gelu)?
++        wb.DecMatmulPipes.open(g, l, false)?.enc(e, weights, m, at(x), at(out), n_rows, gelu)?
+     }
+     finish(e)?
+     dump(out, 0, len, "$dir/out.bin")?
 diff --git a/gate0/main.blood b/gate0/main.blood
-index d4b5e67..f12a762 100644
+index d4b5e67..12d7597 100644
 --- a/gate0/main.blood
 +++ b/gate0/main.blood
 @@ -48,7 +48,7 @@ priv fn take(mut off: u64, bytes: u64) -> u64 {
@@ -24,8 +43,26 @@ index d4b5e67..f12a762 100644
  }
  
  priv fn input(g: wb.Gpu, path: str) -> wb.Buf needs { wb.GpuSys } fails { wb.GpuError } {
+@@ -90,7 +90,7 @@ priv fn enc(dir: str, out_path: str) needs { wb.GpuSys, std.sys.Stdio, std.sys.F
+     let a = g.buffer(td)?
+     let hid = g.buffer(T.to_u64() * FF.to_u64() * 4)?
+     g.resident([w, x1, x2, x, out, q, k, v, a, hid])?
+-    let mm = wb.EncMatmulPipes.open(g, lanes)?
++    let mm = wb.EncMatmulPipes.open(g, lanes, false)?
+     let att = wb.EncAttnPipes.open(g, lanes)?
+     let o = wb.At { buf: out, off: 0 }
+     let times: Vec<u64> = []
+@@ -166,7 +166,7 @@ priv fn dec(dir: str, out_path: str) needs { wb.GpuSys, std.sys.Stdio, std.sys.F
+     let a = g.buffer(rd)?
+     let hid = g.buffer(ROWS.to_u64() * FF.to_u64() * 4)?
+     g.resident([w, x, slots, lens, kc, vc, ks, vs, full, out, q, k, v, a, hid])?
+-    let mm = wb.DecMatmulPipes.open(g, lanes)?
++    let mm = wb.DecMatmulPipes.open(g, lanes, false)?
+     let att = wb.DecAttnPipes.open(g, lanes)?
+     let self_layer = H * SELF_CAP * 64
+     let cross_layer = H * T * 64
 diff --git a/src/decoder.blood b/src/decoder.blood
-index f31c8c9..1cb823e 100644
+index f31c8c9..ad1e7d4 100644
 --- a/src/decoder.blood
 +++ b/src/decoder.blood
 @@ -27,7 +27,7 @@ pub struct Pick { pub token: u32, pub logprob: f32, pub no_speech: f32 }
@@ -51,6 +88,18 @@ index f31c8c9..1cb823e 100644
          kc: en.kc,
          vc: en.vc,
          cross_stride: en.slot_stride,
+@@ -109,9 +109,9 @@ pub fn Decoder.open(g: Gpu, m: Model, l: Lanes, en: Encoder) -> Decoder needs {
+         state: g.buffer(8)?,
+         picks: g.buffer(SAMPLE_LEN.to_u64() * 16)?,
+         queued: [],
+-        mm: DecMatmulPipes.open(g, l)?,
++        mm: DecMatmulPipes.open(g, l, c.q8)?,
+         attn: DecAttnPipes.open(g, l)?,
+-        ops: OpsPipes.open(g, l)?,
++        ops: OpsPipes.open(g, l, c)?,
+     }
+ }
+ 
 @@ -153,7 +153,7 @@ priv fn Decoder.write_inputs(dc: Decoder, rows: [Row]) needs { GpuSys } fails {
      let lb: Vec<u8> = []
      let rb: Vec<u8> = []
@@ -195,29 +244,32 @@ index c0dad29..c0e9a07 100644
      e.dispatch([n, 1u32, 1u32], [128u32, 1u32, 1u32])?
  }
 diff --git a/src/enc_matmul.blood b/src/enc_matmul.blood
-index f81cca0..ea544ee 100644
+index f81cca0..64d9e63 100644
 --- a/src/enc_matmul.blood
 +++ b/src/enc_matmul.blood
-@@ -8,7 +8,7 @@ priv const ENC_K: u32 = 32
+@@ -8,15 +8,19 @@ priv const ENC_K: u32 = 32
  priv const ENC_THREADS: u32 = 256
  
  @derive(Copy)
 -pub struct EncMatmulPipes { priv plain: Pipe, priv bias: Pipe, priv bias_gelu: Pipe, priv gelu: Pipe, priv f32: Pipe }
-+pub struct EncMatmulPipes { priv plain: Pipe, priv bias: Pipe, priv bias_gelu: Pipe, priv gelu: Pipe, priv f32: Pipe, priv q8: Pipe, priv q8_bias: Pipe, priv q8_bias_gelu: Pipe }
++pub struct EncMatmulPipes { priv plain: Pipe, priv bias: Pipe, priv bias_gelu: Pipe, priv gelu: Pipe, priv f32: Pipe, priv q8: Option<Pipe>, priv q8_bias: Option<Pipe>, priv q8_bias_gelu: Option<Pipe> }
  
- pub fn EncMatmulPipes.open(g: Gpu, l: Lanes) -> EncMatmulPipes needs { GpuSys } fails { GpuError } {
+-pub fn EncMatmulPipes.open(g: Gpu, l: Lanes) -> EncMatmulPipes needs { GpuSys } fails { GpuError } {
++/// `q8` says whether any weight is stored in 8 bits.
++pub fn EncMatmulPipes.open(g: Gpu, l: Lanes, q8: bool) -> EncMatmulPipes needs { GpuSys } fails { GpuError } {
      EncMatmulPipes {
-@@ -17,6 +17,9 @@ pub fn EncMatmulPipes.open(g: Gpu, l: Lanes) -> EncMatmulPipes needs { GpuSys }
+         plain: g.pipeline("mm_enc_f16", l.consts(false, false))?,
+         bias: g.pipeline("mm_enc_f16", l.consts(true, false))?,
          bias_gelu: g.pipeline("mm_enc_f16", l.consts(true, true))?,
          gelu: g.pipeline("mm_enc_f16", l.consts(false, true))?,
          f32: g.pipeline("mm_enc_f32", l.consts(false, false))?,
-+        q8: g.pipeline("mm_enc_q8", l.consts(false, false))?,
-+        q8_bias: g.pipeline("mm_enc_q8", l.consts(true, false))?,
-+        q8_bias_gelu: g.pipeline("mm_enc_q8", l.consts(true, true))?,
++        q8: g.pipeline_if(q8, "mm_enc_q8", l.consts(false, false))?,
++        q8_bias: g.pipeline_if(q8, "mm_enc_q8", l.consts(true, false))?,
++        q8_bias_gelu: g.pipeline_if(q8, "mm_enc_q8", l.consts(true, true))?,
      }
  }
  
-@@ -32,9 +35,15 @@ priv fn mm_enc_dispatch(e: Enc, pipe: Pipe, w: Buf, m: Mat, x: At, y: At, n_rows
+@@ -32,9 +36,15 @@ priv fn mm_enc_dispatch(e: Enc, pipe: Pipe, w: Buf, m: Mat, x: At, y: At, n_rows
      e.dispatch([(m.n_out + ENC_O - 1) / ENC_O, (n_rows + ENC_R - 1) / ENC_R, 1u32], [ENC_THREADS, 1u32, 1u32])?
  }
  
@@ -228,41 +280,46 @@ index f81cca0..ea544ee 100644
 +    if m.q8 {
 +        let has_bias = m.bias is .Some(_)
 +        if gelu && !has_bias { fail GpuError { message: "mm_enc: gelu needs a bias with 8-bit weights" } }
-+        mm_enc_dispatch(e, if gelu { p.q8_bias_gelu } else if has_bias { p.q8_bias } else { p.q8 }, w, m, x, y, n_rows)?
++        mm_enc_dispatch(e, made(if gelu { p.q8_bias_gelu } else if has_bias { p.q8_bias } else { p.q8 })?, w, m, x, y, n_rows)?
 +        return
 +    }
      let pipe = if m.bias is .Some(_) { if gelu { p.bias_gelu } else { p.bias } } else { if gelu { p.gelu } else { p.plain } }
      mm_enc_dispatch(e, pipe, w, m, x, y, n_rows)?
  }
-@@ -57,6 +66,9 @@ pub struct DecMatmulPipes {
+@@ -57,9 +67,13 @@ pub struct DecMatmulPipes {
      priv r1: Pipe
      priv r1_bias: Pipe
      priv r1_bias_gelu: Pipe
 +    /// For 8-bit weights: no bias, bias, bias and gelu. First for up to 8 rows, then for one.
-+    priv q8_r8: [Pipe; 3]
-+    priv q8_r1: [Pipe; 3]
++    priv q8_r8: [Option<Pipe>; 3]
++    priv q8_r1: [Option<Pipe>; 3]
  }
  
- pub fn DecMatmulPipes.open(g: Gpu, l: Lanes) -> DecMatmulPipes needs { GpuSys } fails { GpuError } {
-@@ -67,10 +79,16 @@ pub fn DecMatmulPipes.open(g: Gpu, l: Lanes) -> DecMatmulPipes needs { GpuSys }
+-pub fn DecMatmulPipes.open(g: Gpu, l: Lanes) -> DecMatmulPipes needs { GpuSys } fails { GpuError } {
++/// `q8` says whether any weight is stored in 8 bits.
++pub fn DecMatmulPipes.open(g: Gpu, l: Lanes, q8: bool) -> DecMatmulPipes needs { GpuSys } fails { GpuError } {
+     DecMatmulPipes {
+         r8: g.pipeline("mm_dec_f16_r8", l.consts(false, false))?,
+         r8_bias: g.pipeline("mm_dec_f16_r8", l.consts(true, false))?,
+@@ -67,10 +81,16 @@ pub fn DecMatmulPipes.open(g: Gpu, l: Lanes) -> DecMatmulPipes needs { GpuSys }
          r1: g.pipeline("mm_dec_f16_r1", l.consts(false, false))?,
          r1_bias: g.pipeline("mm_dec_f16_r1", l.consts(true, false))?,
          r1_bias_gelu: g.pipeline("mm_dec_f16_r1", l.consts(true, true))?,
-+        q8_r8: q8_pipes(g, l, "mm_dec_q8_r8")?,
-+        q8_r1: q8_pipes(g, l, "mm_dec_q8_r1")?,
++        q8_r8: q8_pipes(g, l, q8, "mm_dec_q8_r8")?,
++        q8_r1: q8_pipes(g, l, q8, "mm_dec_q8_r1")?,
      }
  }
  
 -/// y [n_rows, m.n_out] = x [n_rows, m.n_in] times the transpose of the FP16 weight `m`, plus its
-+priv fn q8_pipes(g: Gpu, l: Lanes, name: str) -> [Pipe; 3] needs { GpuSys } fails { GpuError } {
-+    [g.pipeline(name, l.consts(false, false))?, g.pipeline(name, l.consts(true, false))?, g.pipeline(name, l.consts(true, true))?]
++priv fn q8_pipes(g: Gpu, l: Lanes, q8: bool, name: str) -> [Option<Pipe>; 3] needs { GpuSys } fails { GpuError } {
++    [g.pipeline_if(q8, name, l.consts(false, false))?, g.pipeline_if(q8, name, l.consts(true, false))?, g.pipeline_if(q8, name, l.consts(true, true))?]
 +}
 +
 +/// y [n_rows, m.n_out] = x [n_rows, m.n_in] times the transpose of the weight `m`, plus its
  /// bias when it has one, then gelu when `gelu` is set (only with a bias). 1 to 8 rows; one row
  /// uses the r1 kernel. `x` must hold 8 rows of `m.n_in` floats.
  pub fn DecMatmulPipes.enc(p: DecMatmulPipes, e: Enc, w: Buf, m: Mat, x: At, y: At, n_rows: u32, gelu: bool) needs { GpuSys } fails { GpuError } {
-@@ -84,10 +102,11 @@ pub fn DecMatmulPipes.enc_r8(p: DecMatmulPipes, e: Enc, w: Buf, m: Mat, x: At, y
+@@ -84,10 +104,11 @@ pub fn DecMatmulPipes.enc_r8(p: DecMatmulPipes, e: Enc, w: Buf, m: Mat, x: At, y
  
  priv fn mm_dec(p: DecMatmulPipes, e: Enc, w: Buf, m: Mat, x: At, y: At, n_rows: u32, gelu: bool, one: bool) needs { GpuSys } fails { GpuError } {
      if n_rows == 0 || n_rows > 8 { fail GpuError { message: "mm_dec takes 1 to 8 rows, got $n_rows" } }
@@ -272,11 +329,11 @@ index f81cca0..ea544ee 100644
      if gelu && !has_bias { fail GpuError { message: "mm_dec: gelu needs a bias" } }
 -    let pipe = if has_bias {
 +    let q8_kind: u64 = if gelu { 2 } else if has_bias { 1 } else { 0 }
-+    let pipe = if m.q8 { if one { p.q8_r1[q8_kind] } else { p.q8_r8[q8_kind] } } else if has_bias {
++    let pipe = if m.q8 { made(if one { p.q8_r1[q8_kind] } else { p.q8_r8[q8_kind] })? } else if has_bias {
          if gelu { if one { p.r1_bias_gelu } else { p.r8_bias_gelu } } else { if one { p.r1_bias } else { p.r8_bias } }
      } else { if one { p.r1 } else { p.r8 } }
      e.pipe(pipe)?
-@@ -96,6 +115,6 @@ priv fn mm_dec(p: DecMatmulPipes, e: Enc, w: Buf, m: Mat, x: At, y: At, n_rows:
+@@ -96,6 +117,6 @@ priv fn mm_dec(p: DecMatmulPipes, e: Enc, w: Buf, m: Mat, x: At, y: At, n_rows:
      e.buf(2, y.buf, y.off)?
      e.params(3, [m.n_in, m.n_out, n_rows, m.row_bytes])?
      e.buf(4, w, m.bias ?? m.off)?
@@ -285,7 +342,7 @@ index f81cca0..ea544ee 100644
      e.dispatch([(m.n_out + DEC_O - 1) / DEC_O, 1u32, 1u32], [DEC_THREADS, 1u32, 1u32])?
  }
 diff --git a/src/enc_ops.blood b/src/enc_ops.blood
-index f0164fa..61ad590 100644
+index f0164fa..641ba06 100644
 --- a/src/enc_ops.blood
 +++ b/src/enc_ops.blood
 @@ -5,16 +5,18 @@ namespace wb
@@ -293,18 +350,19 @@ index f0164fa..61ad590 100644
  
  @derive(Copy)
 -pub struct OpsPipes { priv add_ln: Pipe, priv kv_store: Pipe, priv mel_window: Pipe, priv unfold2: Pipe, priv embed: Pipe, priv pick: Pipe, priv advance: Pipe }
-+pub struct OpsPipes { priv add_ln: Pipe, priv add_ln_wide: Pipe, priv kv_store: Pipe, priv mel_window: Pipe, priv unfold2: Pipe, priv embed: Pipe, priv embed_q8: Pipe, priv pick: Pipe, priv advance: Pipe }
++pub struct OpsPipes { priv add_ln: Pipe, priv add_ln_wide: Option<Pipe>, priv kv_store: Pipe, priv mel_window: Pipe, priv unfold2: Pipe, priv embed: Pipe, priv embed_q8: Option<Pipe>, priv pick: Pipe, priv advance: Pipe }
  
- pub fn OpsPipes.open(g: Gpu, l: Lanes) -> OpsPipes needs { GpuSys } fails { GpuError } {
+-pub fn OpsPipes.open(g: Gpu, l: Lanes) -> OpsPipes needs { GpuSys } fails { GpuError } {
++pub fn OpsPipes.open(g: Gpu, l: Lanes, m: Config) -> OpsPipes needs { GpuSys } fails { GpuError } {
      let c = l.consts(false, false)
      OpsPipes {
          add_ln: g.pipeline("add_ln", c)?,
-+        add_ln_wide: g.pipeline("add_ln_wide", c)?,
++        add_ln_wide: g.pipeline_if(m.d > 1024, "add_ln_wide", c)?,
          kv_store: g.pipeline("kv_store", c)?,
          mel_window: g.pipeline("mel_window", c)?,
          unfold2: g.pipeline("unfold2", c)?,
          embed: g.pipeline("embed_tok", c)?,
-+        embed_q8: g.pipeline("embed_tok_q8", c)?,
++        embed_q8: g.pipeline_if(m.q8, "embed_tok_q8", c)?,
          pick: g.pipeline("pick", c)?,
          advance: g.pipeline("advance", c)?,
      }
@@ -315,7 +373,7 @@ index f0164fa..61ad590 100644
 -    if n_embd > 1024 || b_rows == 0 { fail GpuError { message: "add_ln: unsupported width $n_embd or $b_rows b rows" } }
 -    e.pipe(p.add_ln)?
 +    if n_embd > 1280 || b_rows == 0 { fail GpuError { message: "add_ln: unsupported width $n_embd or $b_rows b rows" } }
-+    e.pipe(if n_embd > 1024 { p.add_ln_wide } else { p.add_ln })?
++    e.pipe(if n_embd > 1024 { made(p.add_ln_wide)? } else { p.add_ln })?
      e.buf(0, a.buf, a.off)?
      e.buf(1, b.buf, b.off)?
      e.buf(2, w, ln.w)?
@@ -346,7 +404,7 @@ index f0164fa..61ad590 100644
 +/// a [n_rows, n_embd] = token embeddings (half or 8 bits to f32), b = position rows.
  pub fn OpsPipes.enc_embed(p: OpsPipes, e: Enc, tokens: At, pos: At, w: Buf, embed: Mat, positions: u64, a: At, b: At, n_rows: u32) needs { GpuSys } fails { GpuError } {
 -    e.pipe(p.embed)?
-+    e.pipe(if embed.q8 { p.embed_q8 } else { p.embed })?
++    e.pipe(if embed.q8 { made(p.embed_q8)? } else { p.embed })?
      e.buf(0, tokens.buf, tokens.off)?
      e.buf(1, pos.buf, pos.off)?
      e.buf(2, w, embed.off)?
@@ -384,7 +442,7 @@ index f0164fa..61ad590 100644
      e.dispatch([1u32, 1u32, 1u32], [1u32, 1u32, 1u32])?
  }
 diff --git a/src/encoder.blood b/src/encoder.blood
-index 00343e2..c677d40 100644
+index 00343e2..9039210 100644
 --- a/src/encoder.blood
 +++ b/src/encoder.blood
 @@ -17,7 +17,7 @@ pub struct Encoder {
@@ -405,6 +463,18 @@ index 00343e2..c677d40 100644
      // Six columns, or more for a model so narrow that x1 and h1 or the mel step need the room.
      let work_bytes: u64 = MEL_SCRATCH
      for need in [6 * td, x1_bytes + 2 * td] { if need > work_bytes { work_bytes = need } }
+@@ -95,9 +95,9 @@ pub fn Encoder.open(g: Gpu, m: Model, l: Lanes, n_slots: u32) -> Encoder needs {
+         cv: At { buf: work, off: (2 + CROSS_GROUP) * td },
+         slots: slots,
+         zero: g.buffer(16)?,
+-        mm: EncMatmulPipes.open(g, l)?,
++        mm: EncMatmulPipes.open(g, l, c.q8)?,
+         att: EncAttnPipes.open(g, l)?,
+-        ops: OpsPipes.open(g, l)?,
++        ops: OpsPipes.open(g, l, c)?,
+     }
+ }
+ 
 @@ -122,7 +122,7 @@ pub fn Encoder.enc_window(en: Encoder, e: Enc, mel: Mel, first: u32, n: u32) nee
      if n == 0 || n > WIN || first.to_u64() + n.to_u64() > mel.n_frames.to_u64() {
          fail GpuError { message: "window $first + $n is outside the ${mel.n_frames} mel frames" }
@@ -415,7 +485,7 @@ index 00343e2..c677d40 100644
  }
  
 diff --git a/src/kernel_api.blood b/src/kernel_api.blood
-index b5cbcda..ad35951 100644
+index b5cbcda..c5ef054 100644
 --- a/src/kernel_api.blood
 +++ b/src/kernel_api.blood
 @@ -8,9 +8,10 @@ pub struct At { pub buf: Buf, pub off: u64 }
@@ -431,6 +501,24 @@ index b5cbcda..ad35951 100644
  
  /// LayerNorm weight and bias, FP32, as byte offsets in the weight buffer.
  @derive(Copy)
+@@ -26,6 +27,17 @@ pub fn Lanes.consts(l: Lanes, bias: bool, gelu: bool) -> [u32; 4] {
+     [if bias { 1u32 } else { 0u32 }, if gelu { 1u32 } else { 0u32 }, l.xa, l.xb]
+ }
+ 
++/// A pipeline that only some models need. The others do without it, so that their engine starts no slower.
++pub fn Gpu.pipeline_if(g: Gpu, needed: bool, name: str, consts: [u32]) -> Option<Pipe> needs { GpuSys } fails { GpuError } {
++    if needed { .Some(g.pipeline(name, consts)?) } else { .None }
++}
++
++/// The pipeline, or an error if it was not made for this model.
++pub fn made(p: Option<Pipe>) -> Pipe fails { GpuError } {
++    let .Some(pipe) = p else { fail GpuError { message: "a kernel was not prepared for this model" } }
++    pipe
++}
++
+ priv fn lane_rc(v: [u32], lane: u32, which: u32) -> u32 { v[(2 * lane + which).to_u64()] }
+ 
+ /// Runs `lane_map` and derives the two XOR masks. Fails with a clear message when each lane does
 diff --git a/src/kernels/audio.metal b/src/kernels/audio.metal
 index d4a25d2..9da355d 100644
 --- a/src/kernels/audio.metal
@@ -758,7 +846,7 @@ index d2e2418..38790ec 100644
  }
  
 diff --git a/src/mel.blood b/src/mel.blood
-index 37e5f7f..095dd26 100644
+index 37e5f7f..d75a05c 100644
 --- a/src/mel.blood
 +++ b/src/mel.blood
 @@ -1,4 +1,4 @@
@@ -767,7 +855,7 @@ index 37e5f7f..095dd26 100644
  /// padding=480000) up to the global maximum `gmax`.
  namespace wb
  
-@@ -10,8 +10,8 @@ priv const SPEC_ROW: u64 = 1608
+@@ -10,15 +10,15 @@ priv const SPEC_ROW: u64 = 1608
  /// Scratch memory that is enough for a recording of any length.
  pub const MEL_SCRATCH: u64 = 3000 * (X_ROW + SPEC_ROW)
  
@@ -778,6 +866,14 @@ index 37e5f7f..095dd26 100644
  
  /// The pipelines of `Mel.run`, so that a session builds them once.
  @derive(Copy)
+ pub struct MelPipes { priv audio: AudioPipes, priv mm: EncMatmulPipes }
+ 
+ pub fn MelPipes.open(g: Gpu, l: Lanes) -> MelPipes needs { GpuSys } fails { GpuError } {
+-    MelPipes { audio: AudioPipes.open(g, l)?, mm: EncMatmulPipes.open(g, l)? }
++    MelPipes { audio: AudioPipes.open(g, l)?, mm: EncMatmulPipes.open(g, l, false)? }
+ }
+ 
+ pub fn Mel.run(g: Gpu, m: Model, w: Wav, l: Lanes) -> Mel needs { GpuSys } fails { GpuError } {
 @@ -33,7 +33,7 @@ pub fn Mel.run_with(g: Gpu, m: Model, w: Wav, p: MelPipes, scratch: Buf) -> Mel
      // Frames n and n + 1 can still overlap the last samples; OpenAI's maximum includes them.
      // Frame t overlaps the audio while 160 t - 200 <= n_samples - 1.
