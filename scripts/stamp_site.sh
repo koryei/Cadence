@@ -30,7 +30,7 @@ printf '{ "version": "%s", "url": "%s", "sha256": "%s" }\n' "$version" "$url" "$
 # Browsers keep each file for ten minutes. A new address for every publish stops them
 # from combining an old stylesheet with a new page.
 stamp="$(git rev-parse --short=12 HEAD)-$version"
-for file in site/index.html site/page.js site/download/index.html site/download/download.js; do
+for file in site/index.html site/page.js site/download/index.html site/download/download.js site/compare/index.html; do
     replace "s/\?v=dev/?v=$stamp/" "$file"
 done
 echo "The site offers Cadence $version"
