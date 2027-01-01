@@ -7,7 +7,7 @@ You need a Mac with Apple silicon (M1 or later) and macOS 15 or later.
 **Use one command.** Open Terminal, paste this and press Return:
 
 ```sh
-curl -fsSL https://cadence.aarav.wtf/install.sh | bash
+curl -fsSL https://justgetcadence.com/install.sh | bash
 ```
 
 [The script](../site/install.sh) downloads Cadence, checks that it is the published

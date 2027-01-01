@@ -1,7 +1,7 @@
 #!/bin/bash
 # Installs Cadence, or replaces it with the version named below:
 #
-#   curl -fsSL https://cadence.aarav.wtf/install.sh | bash
+#   curl -fsSL https://justgetcadence.com/install.sh | bash
 #
 # What it does: downloads the disk image from the GitHub release, checks that it is
 # exactly the published file and signed by Cadence's certificate, copies the app to

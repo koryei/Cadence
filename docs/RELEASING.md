@@ -24,9 +24,11 @@ domain:
 After merging, open the address and check that it names the new version. GitHub may show
 the old one for about five minutes.
 
-The site keeps publishing its own copy at `https://cadence.aarav.wtf/latest.json`,
-because versions 1.0.3 to 1.0.5 only look there. The Site workflow writes it, so those
-copies are offered the new version at step 6. Keep the domain until they have updated.
+The site keeps publishing its own copy of `latest.json`, now at
+`https://justgetcadence.com/latest.json`. Versions 1.0.3 to 1.0.5 only look at
+`https://cadence.aarav.wtf/latest.json`, which redirects there, so those copies are still
+offered the new version at step 6. Keep the old domain and its redirect until they have
+updated.
 
 From then on, every copy of Cadence that updates automatically installs the new version
 within about a day, without asking. So do step 4 with care: a release that does not
