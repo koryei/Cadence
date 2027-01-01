@@ -5,7 +5,7 @@
 public struct PhrasePolicy: Sendable, Equatable {
     /// How long a pause ends a phrase. People also pause in the middle of a sentence,
     /// and the engine then writes a full stop that can never be taken back. Measured in
-    /// bench/results/live-stream-2026-12-30.md: 0.3 seconds did that at most cuts.
+    /// Measured: 0.3 seconds did that at most cuts.
     public var pauseLength = AudioFormat.sampleRate * 7 / 10
 
     /// Silence that ends the session. Ending too early loses the next words,

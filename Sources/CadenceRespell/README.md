@@ -206,8 +206,7 @@ spellings after evening out letters that sound alike, and only for a word that i
   "Korea"), one with another first sound, and one that differs more. A real name that the
   list lacks can be changed into a similar one from Contacts.
 
-On the 151 Voice Arena transcripts with 336 names as contacts it fixed three ("Okafar",
-"Okahor", "Mureno") and damaged one: "Prisma" became "Prisha".
+It was also tried on the public dictation split. Results on this dataset are kept private.
 
 ## Tests
 

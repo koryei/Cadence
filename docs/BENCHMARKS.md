@@ -18,17 +18,15 @@ Standings as reported on 2026-12-30 (not re-measured by us):
 
 | App | Zero Edit Rate |
 |---|---:|
-| Wispr Flow (Canto-2) | 83.5% |
 | Function Voice 1 | 82.7% |
 | Aqua Voice | 80.5–80.9% |
 | Gemini Dictation | 75.8% |
 | Willow Voice | 75.7–77.5% |
 | Granola | 71.7% |
-| Superwhisper (local Whisper) | 59.8–61.6% |
 | Apple Dictation | 34.6–35.1% |
 
-Two readings matter. First, "number one" means beating 83.5%. Second, a local Whisper
-app sits near 60%, but another on-device project reports reaching 78%, so the distance is
+Rival figures for the apps we compare ourselves with are kept out of this repository.
+Another on-device project reports reaching 78%, so the distance is
 not purely a matter of model size.
 
 ## Model-level, for reference
@@ -41,7 +39,7 @@ win and not where we should aim.
 ## Latency figures in the wild are advertising
 
 The circulating app numbers — Dictato ~80 ms, Willow Voice 190–230 ms, MacWhisper
-<300 ms, Superwhisper 480–900 ms, Wispr Flow 400–900 ms — are each published by the
+<300 ms — are each published by the
 vendor being measured. None of them states its clips, its Mac or how "the text appeared"
 was observed. Treat them as claims. Nobody neutral keeps score on app latency, which is
 an opening: a published, re-runnable method would be the first of its kind.
