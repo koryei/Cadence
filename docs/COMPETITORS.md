@@ -11,9 +11,8 @@ decisions. Nothing here changes any of them.
 ## The short version
 
 - **57 products** are listed. No app was installed or run.
-- **The score to beat has moved.** PLAN.md and BENCHMARKS.md name Wispr Flow at 83.5%.
+- **The score to beat has moved.** The figure in the earlier plan is out of date.
   On Voice Arena today the best figure on the private clips is Function at 87.64%, and
-  Wispr Flow is at 82.54%.
 - **Most of Cadence's gap looks like wrong words, not formatting.** In a trial run on a
   copy of the engine's rules, a perfect formatter would take exact matches from 4.6% to
   about 18.5%.
@@ -200,10 +199,7 @@ decide whether each draft could be sent as it is. Higher is better. The private 
 | Earmark | 85.34% | 89.33% |
 | Speechify | 84.84% | 88.00% |
 | Granola | 83.86% | 88.67% |
-| Wispr Flow | 82.54% | 87.33% |
-| FluidVoice Wave (early access) | 81.55% | 88.00% |
 | Aqua Voice | 79.90% | 84.67% |
-| Superwhisper (S2) | 79.08% | 90.00% |
 | Apple Dictation | 34.43% | 35.33% |
 
 The page lists 26 entries, including Claude Quick write 77.10%, Willow 76.44%, Gemini
@@ -212,7 +208,7 @@ other apps).
 
 - **Ahead of Cadence:** unknown by how much. Cadence is not on the bench. The 4.6% in
   PR #36 is exact text matching, a different method, and must never be set beside these.
-- FluidVoice Wave is labelled a 4-billion-parameter model. Do not assume a figure in
+- Do not assume a figure in
   this table comes from a model that runs on the Mac.
 
 **Vendor claims**, each on its own test, so none can be compared:
@@ -220,7 +216,6 @@ other apps).
 | Claim | Source |
 |---|---|
 | Aqua Avalon 2: 7.78% word error rate on 600 English clips | [Aqua](https://aquavoice.com/blog/introducing-avalon-2) |
-| Superwhisper S1-Voice: 6.6% word error rate; its local Parakeet V3: 10.7% | [Superwhisper](https://superwhisper.com/models) |
 | Voicy: "over 99%" accuracy | [Voicy](https://usevoicy.com) |
 | Dragon: "up to 99%" accuracy | [Nuance](https://dragon.nuance.com/en-us/dragon-professional) |
 | MacParakeet: "~2.5%" error rate, no method given | [MacParakeet](https://macparakeet.com) |
@@ -241,15 +236,13 @@ phrase, 20 trials, from ending the recording to the final text.
 |---|---:|---:|
 | Talkify (Apple SpeechAnalyzer) | 123 ms | 140 ms |
 | Spokenly (local Parakeet) | 189 ms | 209 ms |
-| Superwhisper (local) | 216 ms | 247 ms |
 | VoiceInk (local Parakeet) | 324 ms | 351 ms |
-| Wispr Flow (cloud) | 587 ms | 693 ms |
 | Aqua Voice (cloud) | 630 ms | 872 ms |
 | MacWhisper (Whisper large v3 turbo) | 1,149 ms | 1,226 ms |
 
 [Enzo's benchmark](https://tryenzo.ai/benchmark): a vendor's test, M4 with 16 GB, macOS
-15.8.1, November 2026, 5-second clip. Superwhisper cloud 204 ms, Aqua 420 ms, VoiceInk
-448 ms, Willow 485 ms, Apple Dictation 529 ms, Wispr Flow 763 ms, Granola 874 ms. Its
+15.8.1, November 2026, 5-second clip. Aqua 420 ms, VoiceInk
+448 ms, Willow 485 ms, Apple Dictation 529 ms, Granola 874 ms. Its
 own 60 ms covers transcription only, so it is left out of the ranking.
 
 The two tests disagree widely for the same apps, which shows how much the method matters.
@@ -262,7 +255,7 @@ Other vendor claims: Aqua about 300 ms median across its users
 7 s of speech on an M3 Pro
 ([source](https://github.com/shimoverse/openvoiceflow)).
 
-**Who is ahead:** nobody can be shown to be. Talkify, Spokenly and Superwhisper are
+**Who is ahead:** nobody can be shown to be. Talkify and Spokenly are
 close enough that adding the missing steps to Cadence's figure could put them in front.
 
 ### Memory
@@ -276,15 +269,13 @@ saw 313 MB (BENCHMARKS.md).
 | Apple Dictation | 70 MB | 91 MB | Vendor's test ([Enzo](https://tryenzo.ai/benchmark), M4) |
 | VoiceInk | 79 MB | 85 MB | Same |
 | Enzo | 87 MB | 610 MB | Same (its own app) |
-| Superwhisper (cloud mode) | 110 MB | 203 MB | Same |
 | Willow Voice | 133 MB | 140 MB | Same |
 | Aqua Voice | 395 MB | 474 MB | Same |
 | Granola | 449 MB | 561 MB | Same |
-| Wispr Flow | 837 MB | 904 MB | Same |
 | Dictato | not published | 2 to 3 GB with an engine loaded | [Vendor claim](https://dicta.to) |
 
 - **Idle:** Cadence's 22 MB is lower than every figure found.
-- **While active:** Apple Dictation, VoiceInk, Willow and Superwhisper's cloud mode show
+- **While active:** Apple Dictation, VoiceInk and Willow show
   less than Cadence's peak. The methods differ, some figures may leave out Neural Engine
   or helper memory, and cloud apps hold no speech model. This is weak evidence either way.
 - PLAN.md's scoreboard says no rival publishes a peak memory figure. Dictato publishes

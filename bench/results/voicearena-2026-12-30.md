@@ -21,10 +21,10 @@ exactly. Measured to find out what we are trying to beat, not to publish a rank.
 - **Run:** started 2026-12-30T21:07:01Z, 259 s of wall clock for 43.9 minutes of speech. Nothing about speed is claimed: the figure is here only so a reader knows what the measurement cost.
 - **Empty answers:** 0 clips came back with no text at all.
 - **Data licence:** CC BY-NC-4.0. The recordings and the reference texts stay in
-  `vendor/`, which git ignores. Ten of the 151 references are quoted below, for analysis.
+  `vendor/`, which git ignores. None is quoted here.
 
-**The published leaderboard is not this metric.** The 83.5% Voice Arena reports for
-Wispr Flow is a 3-of-5 majority of five language-model judges answering "could this
+**The published leaderboard is not this metric.** Each Zero Edit Rate Voice Arena reports
+is a 3-of-5 majority of five language-model judges answering "could this
 draft be sent as it is?". The figure below is exact string equality. It is far stricter,
 so it is not a rival's number and must never be set beside one as if the two measured
 the same thing.
@@ -109,237 +109,19 @@ going wrong, every one of those words counts as an extra word, and no formatter 
 
 ## The ten worst clips
 
-Most word errors first, then the longest. References and text are shown as they are,
-cut only where marked.
+Most word errors first, then the longest. Clips are named by id only: the dataset's
+licence keeps its sentences out of public places.
 
-### 1. `dict_0023` — ai_prompt, 26.7 s, wrong words (43 word errors)
-
-Reference:
-
-```
-I need a quick variance explanation for the October budget report. Marketing spent $62,000 against a budget of $58,000, so we're over by $4,000. Most of it was the trade show in Austin. Write two or three sentences I can drop into the report for the CFO, and keep it neutral.
-```
-
-What came out:
-
-```
-I need a quick variance explanation for the October budget report.
-Marketing spent 62,000 against a budget of 55,000, so we're over by 7,000.
-Wait now, the budget was 58, so we're over by 4,000.
-Most of it was the trade show in Austin.
-Bright two or three sentences I can drop into the report for the CFO and keep it neutral.
-Okay.
-Okay.
-Okay.
-Okay.
-Okay.
-Okay.
-Okay.
-Okay.
-Okay.
-Okay.
-Okay.
-Okay.
-Okay.
-Okay.
-Okay.
-Okay … [73 more characters]
-```
-
-### 2. `dict_0533` — long_form, 62.7 s, wrong words (26 word errors)
-
-Reference:
-
-```
-Update on the regional sales summit, since we're about six weeks out now.
-
-Venue's locked in, we're at the Lakeshore Conference Center in Milwaukee, February 19 and 20. Room block at the Harbor View Hotel is 110 rooms at $169 a night, and the cutoff for that rate is January 29, I just double-checked the contract.
-
-We've got 94 people registered so far out of about 130 invited. Budget's $85,000 total and we've committ … [521 more characters]
-```
-
-What came out:
-
-```
-Okay, update on the Regional Sales Summit. Since we're about six weeks out now, then
-you've locked in. We're at the Lakeshore Conference Center in Milwaukee, February 19th
-and 20th. Room block at the Harborview Hotel is 110 rooms at 169 a night, and the cut-off
-for that rate is January 23rd, sorry, January 29th. I just double-checked the contract. We've
-We've got 94 people registered, so far out of about 130 invited, … [563 more characters]
-```
-
-### 3. `dict_0544` — long_form, 67.9 s, wrong words (25 word errors)
-
-Reference:
-
-```
-Meeting recap for the fall food drive planning call
-
-On the call were Lorraine Whitfield, Tomas Herrera, Kiara Bell, and me.
-
-We confirmed the drive runs November 8 through November 22, and the main drop-off is the Eastside Community Center at 1710 Harmon Avenue. Last year we got about 3,900 pounds, and this year we're aiming for 5,000.
-
-Tomas got Greenleaf Market to commit to a $50 gift card donation for every 100 p … [535 more characters]
-```
-
-What came out:
-
-```
-Okay, meeting recap for the Fall Food Drive planning call.
-On the call were Lorraine Whitfield, Thomas Herrera, Kiara Bell, and me.
-So we confirmed the drive runs November 8 through November 22 and the main drop off
-is the Eastside Community Center at 1710 Harmon Avenue.
-Last year we got about 4,200 pounds.
-Sorry, no.
-3,900 pounds and this year we're aiming for 5,000.
-Thomas got Greenleaf Market to commit to a $50 gi … [565 more characters]
-```
-
-### 4. `dict_0228` — ai_prompt, 15.7 s, wrong words (18 word errors)
-
-Reference:
-
-```
-I have $150 to spend on a beginner telescope. Compare these for looking at the moon and Saturn:
-- A refractor
-- A Dobsonian
-- A decent pair of binoculars
-```
-
-What came out:
-
-```
-I have $850 to spend on a beginner telescope.
-Compare a refractor, a dubsonian, and a decent pair of binoculars for looking at the moon
-and Saturn.
-```
-
-### 5. `dict_0551` — long_form, 71.9 s, wrong words (16 word errors)
-
-Reference:
-
-```
-Recap from tonight's PTA meeting, so the people who couldn't make it are in the loop. We talked about a bunch of things, so I'll go through them one at a time.
-
-- The fall fundraiser did better than we expected, and the board voted to put most of it toward new library books and the rest toward the playground shade structure.
-- The teachers asked us for more volunteers at lunch duty, especially on Fridays, because the … [675 more characters]
-```
-
-What came out:
-
-```
-Recap from tonight's PTA meeting so the people who could make it are in the loop.
-We talked about a bunch of things so I'll go through them one at a time.
-The fall fundraiser did better than we expected and the board voted to put most of it
-toward new library books and you know the rest towards the playground shade structure.
-The teachers asked us for more volunteers at lunch duty especially on Fridays
-on Fridays bec … [683 more characters]
-```
-
-### 6. `dict_0539` — long_form, 65.1 s, wrong words (16 word errors)
-
-Reference:
-
-```
-Hey team, quick status on the billing migration since a few people asked in standup.
-
-As of this morning we've moved about 85% of active accounts off the old Paybridge setup and onto Stripe, that's roughly 14,200 customers. What's left is mostly annual plans with custom invoicing and Priya's working through those by hand.
-
-We did hit one real issue Monday: about 300 accounts got double charged because the webhook ret … [626 more characters]
-```
-
-What came out:
-
-```
-Hey team, quick status on the billing migration since a few people asked didn't stand up.
-So as of this morning, we've moved about 85% of active accounts off the old paybridge
-setup and on to Stripe.
-That's roughly 14,000 to 100 customers.
-What's left is mostly annual plans with custom invoicing and pre-as working through those
-by hand.
-We did hit one real issue Monday.
-About 300 accounts got double-charged because t … [643 more characters]
-```
-
-### 7. `dict_0119` — long_form, 85.8 s, wrong words (15 word errors)
-
-Reference:
-
-```
-Hi Mr. Castellano,
-
-I'm writing about the lease renewal notice you left for Unit 4B at 2915 Linden Street. And first off, thank you for getting the heater fixed so fast last winter, I really appreciated that.
-
-I'd like to stay another year, but I wanted to talk about the new rent. The notice has it going from $1,675 to $1,900 a month, which is about a 13% jump. I looked at similar two-bedrooms around here on Zillow a … [590 more characters]
-```
-
-What came out:
-
-```
-Hi Mr. Castellano, I'm writing about the least renewal notice you left for Unit 4B at 2915
-Linden Street.
-And first off, thank you for getting the heater fixed so fast last winter.
-I really appreciate it.
-I like to stay another year, but I wanted to talk about the new rent.
-The notice has it going from 1675 to 1900 a month, which is about a 13% jump.
-I looked at similar two bedrooms around here on Zillow and most of  … [568 more characters]
-```
-
-### 8. `dict_0351` — code, 25.7 s, wrong words (15 word errors)
-
-Reference:
-
-```
-OK, so we're moving the FastAPI app's settings over to Pydantic version 2. Can you swap the old config class for a settings model that reads from env vars, same names, and have it blow up on startup if the database URL or the Redis URL is missing? Pool size defaults to 10, request timeout 30 seconds. And then fix anywhere that imports the old config.
-```
-
-What came out:
-
-```
-Okay, so we're moving the fast APIs app settings over the
-pandemic version two. Can you swap the old config class for
-settings model that reads from ENV, V-A-R-S, same names, and
-have it blow up on startup if the database URL or the Redis URL
-is missing? Pull size defaults to 10, request time out 30
-seconds, and then fix anywhere that imports the old
-configuration.
-```
-
-### 9. `dict_0565` — long_form, 90.2 s, wrong words (12 word errors)
-
-Reference:
-
-```
-Notes from the Q3 budget review with finance, Thursday October 23rd. In the room were Hannah Kowalski from finance, Raj Mehta, and me. So the headline is we came in about $41,000 under budget for the quarter, mostly because the two contractor roles didn't start until September. Hannah wants to know if we're rolling that into Q4 or giving it back, and we need to tell her by November 7th. Software spend was over, we we … [643 more characters]
-```
-
-What came out:
-
-```
-Notes from the Q3 budget review with Finance Thursday October 23rd.
-In the room were Hannah Kowalski from Finance, Rajmetta and me.
-So the headline is we came in about 41,000 under budget for the quarter, mostly because
-the two contractor roles didn't start until September.
-Hannah wants to know if we're rolling Matt into Q4 or giving it back and we need to tell
-her by November 7. Software spend was over. We were at 1 … [648 more characters]
-```
-
-### 10. `dict_0014` — ai_prompt, 16.0 s, wrong words (12 word errors)
-
-Reference:
-
-```
-I'm on the checkout v2 feature branch. How do I undo my last three git commits but keep the changes staged?
-```
-
-What came out:
-
-```
-I'm on the checkout V2 feature branch.
-How do I undo my last get commit, but keep the changes staged?
-Actually no.
-The last three commits, not just one.
-```
+1. `dict_0023`: ai_prompt, 26.7 s, wrong words (43 word errors)
+2. `dict_0533`: long_form, 62.7 s, wrong words (26 word errors)
+3. `dict_0544`: long_form, 67.9 s, wrong words (25 word errors)
+4. `dict_0228`: ai_prompt, 15.7 s, wrong words (18 word errors)
+5. `dict_0551`: long_form, 71.9 s, wrong words (16 word errors)
+6. `dict_0539`: long_form, 65.1 s, wrong words (16 word errors)
+7. `dict_0119`: long_form, 85.8 s, wrong words (15 word errors)
+8. `dict_0351`: code, 25.7 s, wrong words (15 word errors)
+9. `dict_0565`: long_form, 90.2 s, wrong words (12 word errors)
+10. `dict_0014`: ai_prompt, 16.0 s, wrong words (12 word errors)
 
 ## What this is not
 

@@ -2,10 +2,10 @@
 
 **Short answer: none by itself.** Whisper large-v3-turbo is the best model tried. It makes
 7.0% word errors after Cadence's text pipeline, against 7.7% for `small.en` in the same
-program and 3.75% for Wispr Flow. It is also too slow: its encoder alone takes about
+program. It is also too slow: its encoder alone takes about
 480 ms or more on an M4 Pro.
 
-**Most of the gap to Wispr Flow is not hearing.** The references hold what the person
+**Much of the remaining error is not hearing.** The references hold what the person
 *meant*, tidied up. The dataset's own record of what was *said*, scored as if it were a
 model, gets 8.97% wrong.
 
@@ -26,7 +26,6 @@ tuned on the held ones. *After the pipeline* is `TidyTranscripts` from `main` at
 | Qwen3-ASR 0.6B, 8-bit | 10.94% | 12 | 10.19% | 14 | 10.09 / 10.29% |
 | Qwen3-ASR 1.7B, 8-bit | 8.49% | 17 | 7.80% | 20 | 7.75 / 7.86% |
 | *What was said* | 8.97% | 31 | 7.94% | 37 | 7.66 / 8.22% |
-| *Wispr Flow (its saved run)* | 3.75% | 30 | | | |
 
 Against 8-bit turbo, raw, `small.en` is 0.74 points worse (95% interval 0.08 to 1.38).
 large-v3 is not reliably different (+0.45, -0.57 to +2.03).
@@ -70,14 +69,12 @@ the parts do not add up to exactly the WER.
 | `small.en` | 2.61 | 1.89 | 3.35 | 3.75% |
 | turbo, 8-bit | 2.67 | 1.94 | 2.52 | 2.88% |
 | Qwen3-ASR 1.7B | 4.32 | 2.15 | 2.21 | 3.74% |
-| Wispr Flow | 0.84 | 0.69 | 2.27 | 2.48% |
 
-- **Numbers are the largest part of the lead over turbo**, about 1.8 points. An invented example:
+- **Numbers and symbols are a large part of the errors.** An invented example:
   "nineteen oh five" where the reference has 1905.
-- **Words to leave out** are about 1.2 points.
-- **Hearing and rewording** are about 0.3 points for turbo, and 1.1 for `small.en`.
+- **Words to leave out** are about 1.9 points.
 - **The delete-only limit** is what an editor could reach if it knew the answer and could
-  only leave words out. For `small.en` it is 3.75%, which only ties with Wispr Flow. Going
+  only leave words out. For `small.en` it is 3.75%. Going
   lower needs better number writing or fewer misheard words as well.
 
 ## Beams and prompts, on the dev clips only
@@ -103,7 +100,6 @@ list did not help Qwen3-ASR 1.7B either (8.32%, against 7.75% without it).
 - **The port and whisper.cpp agree on turbo.** On the 24 clips run through both, each made 74
   errors in 781 words, and 22 clips had the same words. The port was not run on all 151: one
   clip took about two minutes on the Linux computer used.
-- Wispr Flow's figures come from the text saved by its run on a virtual Mac on 2026-12-31.
 
 ## Not measured
 

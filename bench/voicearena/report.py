@@ -23,7 +23,6 @@ DOMAINS = ("email", "work_chat", "personal_messaging", "ai_prompt", "docs_notes"
 CAUSE_ORDER = ("wrong words", "self-correction not applied", "number not formatted",
                "paragraph break differs", "missing terminal punctuation", "other")
 SHOW = 10
-CUT = 420
 WIDTH = 96
 
 
@@ -84,11 +83,6 @@ def worst(rows):
     """The clips furthest from the reference: most word errors first, then the longest."""
     ranked = sorted(rows, key=lambda r: (-r["edits"], -len(r["reference"])))
     return ranked[:SHOW]
-
-
-def cut(text):
-    flat = text.replace("\r\n", "\n")
-    return flat if len(flat) <= CUT else flat[:CUT] + f" … [{len(flat) - CUT} more characters]"
 
 
 def retraction_paragraph(kept, only_fault):
@@ -154,10 +148,10 @@ def build(clips, heard, details, wrote):
         f"only so a reader knows what the measurement cost.",
         f"- **Empty answers:** {empty} clip{'' if empty == 1 else 's'} came back with no text at all.",
         f"- **Data licence:** CC BY-NC-4.0. The recordings and the reference texts stay in",
-        f"  `vendor/`, which git ignores. Ten of the 151 references are quoted below, for analysis.",
+        f"  `vendor/`, which git ignores. None is quoted here.",
         "",
-        "**The published leaderboard is not this metric.** The 83.5% Voice Arena reports for",
-        "Wispr Flow is a 3-of-5 majority of five language-model judges answering \"could this",
+        "**The published leaderboard is not this metric.** Each Zero Edit Rate Voice Arena",
+        "reports is a 3-of-5 majority of five language-model judges answering \"could this",
         "draft be sent as it is?\". The figure below is exact string equality. It is far stricter,",
         "so it is not a rival's number and must never be set beside one as if the two measured",
         "the same thing.",
@@ -252,14 +246,12 @@ def build(clips, heard, details, wrote):
               "extra word, and no formatter removes them.", WIDTH),
     ]
     lines += ["", "## The ten worst clips", "",
-              "Most word errors first, then the longest. References and text are shown as they are,", 
-              "cut only where marked.", ""]
+              "Most word errors first, then the longest. Clips are named by id only: the dataset's",
+              "licence keeps its sentences out of public places.", ""]
     for place, row in enumerate(worst(rows), 1):
-        lines += [f"### {place}. `{row['id']}` — {row['domain']}, {row['seconds']:.1f} s, "
-                  f"{row['cause']} ({row['edits']} word errors)" if row["edits"]
-                  else f"### {place}. `{row['id']}` — {row['domain']}, {row['seconds']:.1f} s, {row['cause']}",
-                  "", "Reference:", "", "```", cut(row["reference"]), "```", "", "What came out:", "",
-                  "```", cut(row["text"]) if row["text"].strip() else "(nothing)", "```", ""]
+        lines.append(f"{place}. `{row['id']}`: {row['domain']}, {row['seconds']:.1f} s, "
+                     f"{row['cause']} ({row['edits']} word errors)")
+    lines.append("")
     lines += [
         "## What this is not",
         "",

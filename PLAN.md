@@ -229,7 +229,7 @@ until it has been measured on a named Mac.
 
 | Axis | Best rival today | Cadence today | 2.0 target |
 |---|---|---|---|
-| Zero Edit Rate | 83.5% (Wispr Flow, Voice Arena) | not measured, and not measurable on our clips | above 83.5%, measured by someone other than us |
+| Zero Edit Rate | kept private | not measured, and not measurable on our clips | ahead of the best rival, measured by someone other than us |
 | Burst latency, p95 | about 80 ms claimed, unverified | 91 ms from a trial on a Mac in use | under 80 ms, method published |
 | Peak memory | no rival publishes a figure | 313 MB | 200 MB or less |
 | Network | required by every cloud app | none after setup | none |
@@ -534,7 +534,7 @@ First on all three axes on Apple silicon. These are targets, none is met yet.
 | Axis | Target |
 |---|---|
 | Speed | burst latency under 80 ms |
-| Accuracy | Zero Edit Rate above 83.5% out of the box, ahead of Wispr Flow, Superwhisper and FluidVoice |
+| Accuracy | Zero Edit Rate ahead of Wispr Flow, Superwhisper and FluidVoice |
 | Efficiency | idle under 50 MB (about 22 MB today), 0% idle CPU and GPU, no telemetry, peak within 1.8 GB |
 
 The stronger model may use memory up to the existing 1.8 GB guardrail in
@@ -554,11 +554,11 @@ First results on the 151-clip public dictation split, on a Linux CPU port, not o
 |---|---|
 | Efficiency | Reachable. About 22 MB idle and no telemetry today. Peak with a stronger model still needs a Mac figure |
 | Speed, bursts under 80 ms | Plausible with `base.en` and a trimmed encoder. Doubtful with `small.en`. Unmeasured |
-| Accuracy, above 83.5% exact | Not reachable with these models. The published 83.5% is scored by AI judges, so it is also not the same ruler |
+| Accuracy, ahead of the published leader | Not reachable with these models. That figure is scored by AI judges, so it is also not the same ruler |
 
 **Accuracy goal, approved by the owner on 2026-12-30:** beat Wispr Flow,
 Superwhisper and FluidVoice on the same clips, the same Mac and the same scoring.
-This replaces "above 83.5%". A second engine for a non-Whisper model is not yet
+This replaces the earlier leaderboard figure. A second engine for a non-Whisper model is not yet
 approved: show the owner the numbers and ask first.
 
 Order of work. Each step ends in numbers that decide the next:

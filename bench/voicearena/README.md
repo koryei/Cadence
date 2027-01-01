@@ -17,7 +17,7 @@ The published Voice Arena leaderboard scores **Zero Edit Rate** as a 3-of-5
 majority of five language-model judges answering "could this draft be sent as it
 is?". The figure here is **exact string equality**. Ours is far stricter: a single
 capital letter fails a clip. **The two are never comparable**, and no figure from
-this folder may be set beside the 83.5% that Voice Arena reports for Wispr Flow as
+this folder may be set beside a Zero Edit Rate that Voice Arena reports for an app as
 though they measured the same thing.
 
 The set differs as well. The leaderboard reports 761 recordings from 87 speakers;
@@ -69,9 +69,8 @@ redistributed. `setup.sh` fetches it into `vendor/`, which git ignores.
 
 Nothing from it is committed: not the recordings, not the reference texts, and not
 the list of clips that `extract.py` writes, because that list holds the
-references. The one exception is the report, which quotes ten of the 151
-references so that its worst cases can be checked; they are analysis, not a copy
-of the set.
+references. Reports name the worst clips by id and
+never quote them.
 
 ## Run it
 
