@@ -27,6 +27,7 @@ import torch
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import gate  # noqa: E402
 import ggml_file  # noqa: E402
+from unsaid import takes_back  # noqa: E402
 from tuned import MOST_TOKENS, RATE, Tuned, load_pcm, ref  # noqa: E402
 
 # The approved sources, and how often a training window is drawn from each. Drawn by source
@@ -110,6 +111,8 @@ def train(args, spent=lambda: 0.0, saved=lambda: None):
     torch.manual_seed(0)
     model = Tuned(args.model, args.rank, device)
     records, rows = validation(args.data, args.validate), load(args.data, "train")
+    if args.gentle:
+        rows = [row for row in rows if row["source"] != "synthetic" or not takes_back(row["said"], row["meant"])]
     for row in rows:
         row["target"] = model.target(row["sentences"], row["cut"])
         if row["sentences"] and row["sentences"][-1][1] > WINDOW + 0.05:
@@ -119,6 +122,7 @@ def train(args, spent=lambda: 0.0, saved=lambda: None):
     if args.plant:  # for the test: teach it to add a word, and see whether the gate notices
         for row in usable:
             row["target"] = model.target([[a, b, "Honestly, " + text] for a, b, text in row["sentences"]], row["cut"])
+    print(f"{sum(row['source'] == 'synthetic' for row in usable)} synthetic windows, learning rate {args.lr}")
     print(f"{device}: {len(usable)} of {len(rows)} training windows, {len(records)} validation clips, "
           f"{sum(p.numel() for p in model.parameters()):,} numbers to train", flush=True)
 
@@ -220,6 +224,8 @@ def arguments(argv=None):
     parser.add_argument("--warmup", type=int, default=50)
     parser.add_argument("--validate", type=int, default=240, help="validation clips from each source")
     parser.add_argument("--dollars", type=float, default=math.inf, help="stop when this much is spent")
+    parser.add_argument("--gentle", action="store_true",
+                        help="leave out our own clips in which something with content is taken back: they taught it to drop whole sentences")
     parser.add_argument("--plant", action="store_true", help="a test: train it to add a word")
     return parser.parse_args(argv)
 

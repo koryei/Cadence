@@ -4,7 +4,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from unsaid import inserted, share, unsaid  # noqa: E402
+from unsaid import inserted, share, takes_back, unsaid  # noqa: E402
 
 
 class LeavingOut(unittest.TestCase):
@@ -51,6 +51,18 @@ class Planted(unittest.TestCase):
         planted = clean[:-1] + [("Can you send the full report to Marta by Friday?", self.SAID)]
         self.assertEqual(share(clean), 0)
         self.assertGreater(share(planted), 0)
+
+
+class TakenBack(unittest.TestCase):
+    def test_hesitations_and_stammers_are_not_taken_back(self):
+        for said, meant in (("um send the, the report", "Send the report"), ("we need, we need, you know, chairs", "We need chairs"), ("send it", "Send it"),
+                            ("it costs twelve, uh, dollars", "It costs $12"), ("the the the cat", "The cat"),
+                            ("ask sam dot ortiz at example dot com", "Ask sam.ortiz@example.com"), ("up four point three percent at four thirty p m", "Up 4.3% at 4:30 p.m.")):
+            self.assertFalse(takes_back(said, meant), said)
+
+    def test_content_is(self):
+        for said, meant in (("on tuesday no wait wednesday", "On Wednesday"), ("so the um send it", "Send it"), ("twelve sorry thirteen chairs", "13 chairs")):
+            self.assertTrue(takes_back(said, meant), said)
 
 
 class Invented(unittest.TestCase):

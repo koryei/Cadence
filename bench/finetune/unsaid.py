@@ -197,6 +197,39 @@ def inserted(text, spoken):
     return out + max(0, unknown - free)
 
 
+FILLERS = ("you know", "i mean", "um", "uh", "er", "erm", "uhm", "hmm", "mm", "like")
+
+
+def takes_back(said, meant):
+    """Whether the speaker gave up words with content, such as "on Tuesday, no wait".
+
+    Hesitations, and words said twice in a row, are not that: leaving them out loses nothing.
+    """
+    words = spoken_words(said)
+    _, used = matches(written_words(meant), words)
+    i = 0
+    while i < len(words):
+        if used[i]:
+            i += 1
+            continue
+        start = i
+        while i < len(words) and not used[i]:
+            i += 1
+        dropped = f" {' '.join(words[start:i])} "
+        for filler in FILLERS:
+            while f" {filler} " in dropped:
+                dropped = dropped.replace(f" {filler} ", " ")
+        # "dollars", "percent", "dot" and "at" are there as a symbol.
+        dropped = [w for w in dropped.split() if w not in BETWEEN and w != "at"]
+        before = [w for w in words[:start] if w not in FILLERS][-len(dropped):]
+        after = [w for w in words[i:] if w not in FILLERS][:len(dropped)]
+        if dropped and dropped != after and dropped != before and len(set(dropped)) > 1:
+            return True
+        if len(set(dropped)) == 1 and dropped[0] not in (*before, *after):
+            return True
+    return False
+
+
 def share(pairs):
     """Written words that nobody said, for every word that was said, over many (text, spoken) pairs.
 
