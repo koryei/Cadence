@@ -18,7 +18,7 @@ public enum AudioFormat {
 /// Until `finish()` the file claims to be empty; `repair` fixes a file that was
 /// never finished by working out the length from the file's real size.
 public final class RecordingFile {
-    private static let headerSize = 44
+    static let headerSize = 44
 
     public let url: URL
     public private(set) var sampleCount = 0

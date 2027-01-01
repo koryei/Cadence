@@ -12,7 +12,7 @@ struct PillMessage: Equatable {
     /// Nil if nothing should be shown.
     init?(_ state: DictationState, cancellation: HotkeyGesture.Cancellation?) {
         switch (state, cancellation) {
-        case (.listening, _), (.processing, _):
+        case (.preparing, _), (.listening, _), (.processing, _):
             return nil
         // Shown whatever else happened: words arrived, or may be missing.
         case (.inserted, _):
@@ -24,7 +24,7 @@ struct PillMessage: Equatable {
             return nil
         case (_, .singleTap):
             self.init(.neutral, "Hold to talk", "Or tap twice to type as you speak")
-        case (.failed(.noSpeech), .byUser):
+        case (.failed(.noSpeech), .byUser), (.failed(.microphoneNotReady), .byUser):
             self.init(.neutral, "Cancelled")
 
         case (.savedToHistoryOnly(let reason), _):
@@ -47,6 +47,8 @@ struct PillMessage: Equatable {
             self.init(.neutral, "Didn't hear anything")
         case (.failed(.microphoneUnavailable), _):
             self.init(.problem, "Microphone not available")
+        case (.failed(.microphoneNotReady), _):
+            self.init(.problem, "Microphone wasn't ready", "Speak once “Getting ready” is gone")
         }
     }
 

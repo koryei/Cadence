@@ -45,7 +45,8 @@ final class Rig: Sendable {
     /// Presses the key and waits until the microphone is on.
     func press() async {
         session.press()
-        await state { if case .listening = $0 { true } else { false } }
+        await state { $0 == .preparing }
+        while !microphone.isOn { await Task.yield() }
     }
 
     /// Presses twice, as far as the session can tell.
@@ -60,6 +61,14 @@ final class Rig: Sendable {
         fatalError("The session went away")
     }
 
+    /// Answers every request until cancelled, as a real engine does. For sounds in which
+    /// Cadence may or may not find a pause to draft in before it notices the release.
+    func answerAll(with text: String) -> Task<Void, Never> {
+        Task { [requests] in
+            for await request in requests { request.reply(text) }
+        }
+    }
+
     @discardableResult
     func result() async -> DictationState { await state(\.isFinal) }
 
@@ -69,6 +78,7 @@ final class Rig: Sendable {
         fatalError("The session went away")
     }
 
+    var wasEngineAsked: Bool { started.value.withLock { $0.contains(where: \.wasAsked) } }
     var inserted: [String] { inserter.inserted.withLock { $0 } }
 }
 
@@ -262,7 +272,8 @@ struct DictationSessionTests {
 
     /// A retry that hears nothing must not invent text either, and the recording
     /// has to stay so the next attempt can still use it.
-    @Test func aRetryThatHearsNothingAddsNoWordsAndKeepsTheRecording() async throws {
+    @Test(arguments: [0.95, 0])
+    func aRetryThatHearsNothingAddsNoWordsAndKeepsTheRecording(noSpeech: Double) async throws {
         let rig = try Rig()
         await rig.press()
         rig.microphone.hear(speech(1))
@@ -275,7 +286,7 @@ struct DictationSessionTests {
         let entry = try await onlyEntry(rig.history)
 
         let retried = Task { try await rig.session.retry(entry.id) }
-        await rig.nextRequest().reply("Thank you.", noSpeech: 0.95)
+        await rig.nextRequest().reply("Thank you.", noSpeech: noSpeech)
         #expect(try await retried.value.outcome == .noWords)
         #expect(try await retried.value.text == nil)
         #expect(rig.folder.files("wav").count == 1)
@@ -379,15 +390,65 @@ struct DictationSessionTests {
         #expect(try statedSampleCount(recording) == 16_000)
     }
 
-    @Test(arguments: [[Int16](repeating: 0, count: 16_000), room(0.2)])
-    func aMutedMicrophoneOrAQuietTapLeavesNothingBehind(sound: [Int16]) async throws {
+    @Test func aQuietTapLeavesNothingBehind() async throws {
         let rig = try Rig()
         await rig.press()
-        rig.microphone.hear(sound)
+        rig.microphone.hear(room(0.2))
         rig.session.release()
         #expect(await rig.result() == .failed(.noSpeech))
         #expect(await rig.history.entries().isEmpty)
         #expect(rig.folder.files("wav").isEmpty)
+    }
+
+    // MARK: - A microphone that starts late, as in wireless headphones
+
+    /// Someone speaks and lets go before the headphones have switched their microphone
+    /// on. The engine would write "Thank you." for what little there is.
+    @Test(arguments: [0, 0.5], [[], room(0.1), speech(0.1), speech(0.1) + nothing(0.5)])
+    func aMicrophoneThatWasNotReadyIsReportedWithoutAskingTheEngine(
+        late: Double, sound: [Int16]
+    ) async throws {
+        let rig = try Rig()
+        await rig.press()
+        rig.microphone.hear(nothing(late) + sound)
+        rig.session.release()
+        #expect(await rig.result() == .failed(.microphoneNotReady))
+        #expect(!rig.wasEngineAsked)
+        #expect(rig.inserted.isEmpty)
+        // A sound the person made is kept, even one too short to be a word.
+        let kept = sound.starts(with: speech(0.1)) ? 1 : 0
+        #expect(rig.folder.files("wav").count == kept)
+        #expect(await rig.history.entries().count == kept)
+    }
+
+    @Test func listeningIsShownOnlyOnceThereIsSoundAndNothingIsCutOff() async throws {
+        let rig = try Rig()
+        await rig.press()
+        rig.microphone.hear(nothing(0.1))
+        #expect(await rig.state { _ in true } == .preparing)
+        rig.microphone.hear(speech(0.1))
+        guard case .listening(let level) = await rig.state({ _ in true }) else {
+            Issue.record("still getting ready although there is sound")
+            return
+        }
+        #expect(level > 0.5)
+        rig.microphone.hear(speech(0.3))
+        rig.session.release()
+        let request = await rig.nextRequest()
+        #expect(request.sampleCount == 8_000)
+        request.reply("hello")
+        #expect(await rig.result() == .inserted)
+    }
+
+    /// Some headphones send perfect silence whenever nobody speaks, so a short whisper may
+    /// be the only sound there is.
+    @Test func aShortWhisperAfterALateStartIsTranscribed() async throws {
+        let rig = try Rig()
+        await rig.press()
+        rig.microphone.hear(nothing(0.5) + noise(0.2, level: -42) + nothing(0.2))
+        rig.session.release()
+        await rig.nextRequest().reply("yes")
+        #expect(await rig.result() == .inserted)
     }
 
     @Test func soundWithoutWordsIsKept() async throws {
@@ -412,6 +473,43 @@ struct DictationSessionTests {
         #expect(await rig.result() == .savedToHistoryOnly(.noWords))
         #expect(rig.inserted.isEmpty)
         #expect(rig.folder.files("wav").count == 1)
+    }
+
+    /// `large-v3-turbo` writes this for silence and is sure that somebody spoke.
+    @Test(arguments: ["Thank you.", "Thank you. Thank you.", "Oh god.", "."])
+    func aStockPhraseWithoutAVoiceIsNotInserted(phrase: String) async throws {
+        let rig = try Rig()
+        await rig.press()
+        rig.microphone.hear(room(1) + speech(0.1) + room(1))
+        rig.session.release()
+        await rig.nextRequest().reply(phrase)
+        #expect(await rig.result() == .savedToHistoryOnly(.noWords))
+        #expect(rig.inserted.isEmpty)
+        #expect(rig.folder.files("wav").count == 1)
+    }
+
+    @Test(arguments: [-25.0, -52])
+    func aSpokenThankYouIsInserted(level: Double) async throws {
+        let rig = try Rig()
+        await rig.press()
+        let answers = rig.answerAll(with: "Thank you.")
+        defer { answers.cancel() }
+        // At -52 only the loudest moment of the voice stands out, and the rest of it looks
+        // like a pause.
+        rig.microphone.hear(room(0.5) + voice(0.5, level: level) + room(0.1))
+        rig.session.release()
+        #expect(await rig.result() == .inserted)
+        #expect(rig.inserted == ["Thank you."])
+    }
+
+    /// A whisper has no pitch, so no voice is found in it. Its words must still arrive.
+    @Test func whisperedWordsAreInserted() async throws {
+        let rig = try Rig()
+        await rig.press()
+        rig.microphone.hear(room(0.5) + quietWord(1) + room(0.1))
+        rig.session.release()
+        await rig.nextRequest().reply("Thank you for the lovely flowers.")
+        #expect(await rig.result() == .inserted)
     }
 
     @Test func wordsAreInsertedWhenTheEngineHeardSomebodySpeak() async throws {

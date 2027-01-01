@@ -19,7 +19,8 @@ As of 2026-12-30 every part of version 1 is built, and 1.0.2 is published as a
 pre-release. The owner still has to try it with a real microphone and real apps.
 The site and the one-line installer are in `site/`, and
 the brand is in [site/brand/README.md](site/brand/README.md). Polished mode comes after
-version 1.
+version 1. Since 2027-01-01 the code uses `large-v3-turbo` instead of `base.en`; 1.0.5 does not,
+and its speed and memory on a real Mac are still unmeasured.
 
 ## Hard limits
 

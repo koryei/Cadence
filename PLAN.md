@@ -104,6 +104,27 @@ that the model is loaded as usual. `PreparedWeights.swift` makes the copy in the
 background, and [engine/README.md](engine/README.md) says where it is and when it is
 renewed.
 
+**When nobody spoke.** `large-v3-turbo` writes "Thank you." for silence and noise and is sure
+of it. So if the whole answer is one of a few such stock phrases, Cadence looks for a voice in
+the recording itself (`VoiceCheck.swift`), by its pitch and not its loudness. Without a voice
+nothing is typed and the recording stays in History. Any other text is typed without that
+check, so quiet and whispered words still arrive. Two known limits: a whispered "Thank you"
+alone is only in History, and a cough or hum can pass for a voice. In Live Stream Mode, typing goes on
+after such a phrase and the recording is kept.
+
+The pitch has to hold over 150 ms of sound, where 110 ms used to be enough. That halves how
+often a short noise passes (29% to 16% of 360 one-second clips from ESC-50), but it also leaves
+out more of the very short words. Of 277 stock phrases cut out of read sentences, 32% are missed
+instead of 18%, and 55% instead of 30% when the voice is only 8 dB above the room. That only
+matters when such a phrase is all that was said, and the recording is then in History.
+
+**When the microphone starts late.** macOS needs up to half a second to switch AirPods from
+playing to recording, and delivers nothing or perfect digital silence until then. The pill says
+"Getting ready" and turns to the moving bars with the first real sound. If less than 150 ms of
+real sound arrived before the key was let go, the engine is not asked, nothing is typed, and the
+pill says that the microphone wasn't ready. The microphone is never kept open between dictations
+to avoid this wait.
+
 ## Decisions
 
 | Decision | Reason |
@@ -111,7 +132,9 @@ renewed.
 | Apple silicon only, macOS 15 or later, English only | The engine requires it, and it keeps the first version small |
 | Use `whisper.blood`, fixed at commit `504c2b633eeab9fbd8d55aac74b3d63343b93179` | It is days old, so an unreviewed update could break Cadence |
 | Reach the engine through one small interface | We can replace it without changing the rest of the app |
-| Default to the `base.en` model | Published figures suggest `small.en` misses the 500 ms limit |
+| Default to `large-v3-turbo` with 8-bit weights. Up to 1.0.5 it was `base.en` | It makes far fewer mistakes. Its speed and memory are not measured on a real Mac yet |
+| People who have `base.en` keep dictating with it until the new model is downloaded and prepared. It also steps in if the new one fails | Nobody should have to wait for 874 MB, or be left without dictation |
+| The new model downloads by itself only if **Update automatically** is on, and never over a phone's connection. Otherwise the menu offers it | With that switch off, Cadence promises not to use the network |
 | Tidy text with fixed rules in the standard mode | Rules take almost no time. They remove "um" and "uh" and fix basic punctuation and capitals |
 | Put AI cleanup in an optional Polished mode, off by default | It probably cannot finish within 500 ms |
 | Insert text through Accessibility; paste only where that is unsupported | This leaves the clipboard alone in most apps. When pasting, Cadence restores the clipboard once the app has read the text |
@@ -140,8 +163,8 @@ Two modes, with no model names in Settings: **Default** (best accuracy) and **Ul
   memory at peak and 22 MB idle. Model files read in place do not count toward 1.8 GB.
 - No 2.0 release until Default meets the private accuracy target.
 - Built 2027-01-01: the engine loads large-v3-turbo and encodes only the real sound
-  (`engine/patches/0011` and `0012`). The app does not use it yet, and its speed and memory
-  must still be measured on the M5. Working at pauses is designed in the blueprint, not built.
+  (`engine/patches/0011` and `0012`). The app uses it as its only model. Its speed and memory must still be
+  measured on the M5. There is no Ultra Fast switch yet. Working at pauses is designed in the blueprint, not built.
 
 ## Build order
 

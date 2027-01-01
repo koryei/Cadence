@@ -60,10 +60,10 @@ It used to make two new ones for every request, 9.4 MB together from 30 seconds 
   the engine copies the weights as before. The ready message says which: `"weights":"mapped"`
   or `"weights":"copied"`.
 - The app keeps the file next to the model, in
-  `~/Library/Application Support/Cadence/Models/ggml-base.en.prepared`. It makes or checks it in
+  `~/Library/Application Support/Cadence/Models/`, under the model's name. It makes or checks it in
   the background a few seconds after Cadence starts, and never while an engine runs: a key press
-  ends the preparation at once, and it is done later. There is only ever one such file. Those of
-  former models are deleted, and nothing is written unless 1 GB would stay free.
+  ends the preparation at once, and it is done later. Only the model in use and the one it
+  replaces have such a file. Others are deleted, and nothing is written unless 1 GB would stay free.
 - If an engine fails while using the file, the app deletes the file and starts the next engine
   without it, so that the dictation still gets its text. It tries again at the next launch.
   `PreparedWeights.swift` holds these rules.
@@ -135,9 +135,8 @@ limits are far above deliberate repetition. Cadence's text rules then keep one c
 the unit tests for this without a Mac, run `blood test --engine vm -k loop` in the patched
 source.
 
-**`patches/0011-large-v3-turbo.patch`** lets the engine load `large-v3-turbo`, the model of the
-Default mode planned for 2.0. Before, it took only the small English models. The app does not
-use this yet.
+**`patches/0011-large-v3-turbo.patch`** lets the engine load `large-v3-turbo`, the model the
+app uses. Before, it took only the small English models.
 
 - **What is different about the model:** it hears 128 pitch bands instead of 80, its rows are
   1,280 values wide, and it knows 100 languages. So its word list has other numbers, and the
@@ -171,7 +170,7 @@ wherever the sound looks at the silence behind it, it finds the kept values.
   version made 2.53% word errors instead of 2.28%, which is within chance. The
   [accuracy lab](../bench/accuracy-lab/README.md#encoding-only-the-real-sound-2027-01-01) has the details.
 - **`no_speech` is always close to 0 with this model**, even for silence, so it cannot be used to tell
-  that nobody spoke. [The blueprint](../docs/DEFAULT_MODE_BLUEPRINT.md#7-how-step-4-would-work) says why that matters.
+  that nobody spoke. The app listens for a voice itself (`VoiceCheck.swift`).
 - **Speed and memory are not measured on a real Mac yet.** By arithmetic the engine's own large
   buffers come to about 84 MB for one window: 46 MB of work memory, 31 MB for what the decoder
   listens to, and 7 MB of smaller ones. A session on GitHub's virtual Mac had a footprint of 93 MB,
