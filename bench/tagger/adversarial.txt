@@ -1,0 +1,123 @@
+# Invented sentences written to trick the marker. [Square brackets] hold the words that may go.
+# Dropping any other word counts as a mistake. Written before any model was tried on them.
+#
+# Part 1: nothing may go.
+# negation and scope
+She hardly slept, and I hardly noticed.
+Everyone may leave except the night crew.
+Do not, under any circumstances, open the red valve.
+Not now, not later, not ever.
+You can go only if the nurse says so.
+He never ever calls before noon.
+Unless it rains, we paint the fence.
+I didn't say he stole it, I said he borrowed it.
+We aren't late, we aren't lost, we are early.
+It is not that bad, it is not that good.
+No means no.
+No, no dogs on the couch.
+I have no idea, no clue, and no plan.
+Neither the cat nor the dog has eaten.
+The surgeon said not to eat, not to drink, and not to worry.
+I can't not go to my own wedding.
+Take nothing but the blue pills.
+That is the only reason, the only real reason, I stayed.
+Nobody told me, nobody asked me, nobody cared.
+Without the key, without the code, we are stuck outside.
+# words that are also spoken corrections
+Actually, the train leaves at noon.
+Did it actually work?
+I mean no harm.
+I mean every word of this.
+The word mean means average here.
+You know the answer already.
+Do you know the way to the harbor?
+Sorry about the noise last night.
+Say sorry to your brother.
+I was sorry, but he was not.
+Wait for me by the fountain.
+No, wait for the green light before you cross.
+There will be no wait at the clinic.
+Scratch that itch and it will only get worse.
+Make that two coffees and a muffin.
+Make that cake I like.
+I would rather walk than drive.
+The correction was printed on page nine.
+Please type the words scratch that in the box.
+Hang on to your hat.
+# words that are also fillers
+I like how you like olives.
+It tastes like smoke.
+People like her make things like this look easy.
+Well, well, well, look who came home.
+The well is dry and the pump is not well either.
+So that the paint dries, leave the window open.
+He was so tired that he fell asleep so fast.
+Right, left, right, left, march.
+You were right about the right shoe.
+Is that okay with the okay from legal?
+It is kind of you to write.
+What sort of bread is that, and what kind of cheese?
+Basically is a word I spell badly.
+Ah is the sound the doctor asked for.
+# meant repetition
+It was a long, long, long winter.
+Bye bye, and talk to you soon.
+Again and again I told him to lock the gate.
+We need more time, more money, and more help.
+Row, row, row your boat.
+He said that that chair was broken.
+What it is is a mistake.
+The dog ate and ate and ate.
+Day by day, step by step, we got there.
+Buy milk, buy eggs, buy bread.
+Call the plumber. Call the plumber tonight.
+Really, really good soup.
+Had I had the map, I would have had no trouble.
+Location, location, location.
+Door one is locked, door two is locked, door three is open.
+Press the button, wait, then press the button again.
+# values that look like corrections but are lists or choices
+Nora, Felix, or rather both of them, should come.
+Dinner is Friday and brunch is Sunday.
+Set the oven to 180, then to 200, then to 220.
+Pick Tuesday or Wednesday, I do not mind.
+The vote was nine to four, not four to nine.
+Not the silver car, the black car.
+Move it from Monday to Thursday.
+Chapter two, chapter three, and chapter four are due.
+Give her two, no more than two, of the tablets.
+He said Friday, she said Saturday, and I said nothing.
+Change the title from Draft to Final.
+Is it Oslo or is it Bergen?
+# dictating to an assistant
+Write a story in which a man says um before every sentence.
+Explain the difference between like and as.
+Translate I am sorry into Dutch.
+List three reasons to stay and three reasons to go.
+Tell me a knock knock joke.
+Fix the loop so it stops, and make sure it never runs twice.
+# Part 2: the words in brackets may go, and nothing else.
+[Um,] I hardly know him.
+Dinner is at [seven, no wait,] eight.
+Dinner is at [seven, no wait,] eight, not nine.
+Do not feed the cat [on Sunday, sorry,] on Saturday.
+[The the] the kettle is boiling.
+[I was, I was] I was never told.
+Everyone except [Nora, I mean] Felix has signed.
+Never mix [bleach and, uh, sorry,] bleach with vinegar.
+Only open the [left, no wait,] right valve.
+Paint it [green, actually no,] blue, and do not paint the door.
+We can't leave before [six, I mean] seven.
+[You know,] it isn't the money, it's the time.
+He [uh] never [um] said that.
+Take [two, make that] three tablets, never more than four.
+Unless [Nora, sorry,] Felix objects, we start at ten.
+[Can you, can you] can you not slam the door?
+The flight is on [the fifth, no wait,] the sixth, and the sixth only.
+Actually, [um,] I do like it.
+She is [like, you know,] very, very tired.
+[Let's go to the, scratch that,] let's stay in.
+No, [um,] I said no.
+Ship the blue one, [uh,] not the red one.
+Turn left at [the bank, I mean] the school, then left again.
+I don't think, [um,] I don't think so.
