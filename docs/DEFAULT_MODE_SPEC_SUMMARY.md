@@ -48,6 +48,9 @@ examples, temperature 0):
 | Qwen3.5 4B | 6.49% | 4.98% |
 | Gemma 4 E2B | 5.41% | 5.02% |
 | Qwen2.5 3B | 6.97% | 5.11% |
+| Qwen2.5 1.5B | 9.88% | 5.44% |
+
+Over all 151 clips the 4B model goes from 6.18% to 5.09% with the guard.
 
 A typical failure is answering a dictated request instead of copying it.
 

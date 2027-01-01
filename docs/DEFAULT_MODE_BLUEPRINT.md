@@ -66,12 +66,13 @@ The target needs about 2 points; a perfect editor wins 3.16.
 | Qwen3.5 4B | 6.49% | 4.98% | 0.79 |
 | Gemma 4 E2B | 5.41% | 5.02% | 0.75 |
 | Qwen2.5 3B | 6.97% | 5.11% | 0.66 |
-| Qwen2.5 1.5B | still running | | |
+| Qwen2.5 1.5B | 9.88% | 5.44% | 0.33 |
 
-The best is 4.86%, under a third of the gain a perfect editor makes. The same test on the held clips is
-still running.
+Qwen3.5 4B also ran on the held clips: 6.60% became 5.19%. **Over all 151 clips it goes from 6.18% to
+5.09%**, about a third of what a perfect editor wins. The differences between the larger models are too
+small to rank them. The only one fast enough to come near 100 ms, the 1.5B, gains least.
 
-- **Without the guard, most models made the text worse**; only Gemma 4 helped a little. Some answer a dictated request
+- **Without the guard, four of five models made the dev text worse.** The 4B helped on the held clips. Some answer a dictated request
   instead of copying it. With a first, plainer instruction, Qwen2.5 3B did this on 4 of its
   first 21 clips.
 - The guard makes that harmless, but it cannot make a model find corrections it missed.
