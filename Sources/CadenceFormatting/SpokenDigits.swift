@@ -48,10 +48,17 @@ enum SpokenDigits {
             // "four oh seven twelve" is not a run of single digits.
             end == fragments.count || !fragments[end - 1].mark.isEmpty
                 || !fragments[end].isNumberWord,
+            !endsInAPronoun(before: end, in: fragments),
             let isPhone = naming(before: start, in: fragments)
         else { return }
         SpokenNumbers.replace(
             start..<end, with: [isPhone ? hyphenated(run) : run], in: &fragments)
+    }
+
+    /// "nine one one one of them" ends in "one of them", not in a digit.
+    private static func endsInAPronoun(before end: Int, in fragments: [Fragment]) -> Bool {
+        end < fragments.count && fragments[end - 1].key == "one" && fragments[end - 1].mark.isEmpty
+            && fragments[end].key == "of"
     }
 
     /// Whether the few words before say these digits are a phone number (true)

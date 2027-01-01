@@ -58,6 +58,7 @@ private let leftAsHeard = [
     "One two three four is a bad code.",
     "Read out five five five oh one four two.",
     "The code is four oh seven twelve.",
+    "Call me when nine one one one of them rings.",
     "A hundred and one kilobytes of doubt.",
     "One kilometre is enough.",
     "The dot com boom was loud.",
