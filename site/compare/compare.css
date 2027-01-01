@@ -70,9 +70,9 @@ thead th { vertical-align: top; }
 .modes span { font-size: 0.875rem; font-weight: 600; }
 main .ultra-only, main:has(#ultra:checked) .normal-only { display: none; }
 main:has(#ultra:checked) thead .ultra-only { display: block; margin-inline: auto; }
-main:has(#ultra:checked) b.ultra-only { display: inline; font-style: italic; font-weight: 800; }
+main:has(#ultra:checked) img.ultra-only.word { display: inline-block; height: 12px; width: auto; margin: 0 0 0 6px; border-radius: 0; }
 @media (max-width: 760px) {
-  main:has(#ultra:checked) .app img.ultra-only { display: block; width: 46px; }
+  main:has(#ultra:checked) .app img.ultra-only:not(.word) { display: block; width: 38px; }
   .modes label { min-width: 0; width: 100%; }
 }
 
