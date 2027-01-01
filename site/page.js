@@ -308,18 +308,19 @@ function addCanvas(parent, style) {
 let smoke = null; // made on first use, so a visit that never points costs nothing
 function makeSmoke() {
   const rising = addCanvas(find(".stage"), "inset:0;width:100%;height:100%");
-  const filled = addCanvas(headline, "opacity:0;transition:opacity 300ms");
+  const filled = addCanvas(headline, "visibility:hidden");
+  const mix = document.createElement("canvas");
   const source = document.createElement("canvas");
   source.style.cssText = "position:absolute;visibility:hidden;pointer-events:none;left:0;top:0";
   headline.appendChild(source);
   headline.style.position = "relative";
-  return { rising, filled, source, drawRising: createSmoke(rising, sweep, 0.5), drawFill: createSmoke(source, lettersOnInk, 0.5) };
+  return { rising, filled, source, mix, drawRising: createSmoke(rising, sweep, 0.5), drawFill: createSmoke(source, lettersOnInk, 0.5) };
 }
 
-/// Paints the smoke, then keeps only what falls inside the letters, each one placed
-/// exactly where the page has put it.
-function fillWords(time) {
-  const { filled, source, drawFill } = smoke;
+/// Draws the two words into a canvas laid exactly over them: cream letters, and smoke
+/// filling them from the bottom up to `amount` (0 is all cream, 1 is all smoke).
+function fillWords(time, amount) {
+  const { filled, source, mix, drawFill } = smoke;
   const frameBox = headline.getBoundingClientRect();
   const boxes = words.map((word) => word.getBoundingClientRect());
   const left = Math.min(...boxes.map((b) => b.left)), top = Math.min(...boxes.map((b) => b.top));
@@ -327,9 +328,26 @@ function fillWords(time) {
   const density = Math.min(devicePixelRatio || 1, 2);
   Object.assign(filled.style, { left: `${left - frameBox.left}px`, top: `${top - frameBox.top}px`, width: `${width}px`, height: `${height}px` });
   Object.assign(source.style, { width: `${width}px`, height: `${height}px` });
-  if (filled.width !== Math.round(width * density)) filled.width = Math.round(width * density);
-  if (filled.height !== Math.round(height * density)) filled.height = Math.round(height * density);
+  for (const canvas of [filled, mix]) {
+    if (canvas.width !== Math.round(width * density)) canvas.width = Math.round(width * density);
+    if (canvas.height !== Math.round(height * density)) canvas.height = Math.round(height * density);
+  }
   drawFill(time);
+
+  // The smoke, with everything above its soft waterline rubbed out.
+  const paint = mix.getContext("2d");
+  paint.setTransform(density, 0, 0, density, 0, 0);
+  paint.globalCompositeOperation = "source-over";
+  paint.clearRect(0, 0, width, height);
+  paint.drawImage(source, 0, 0, width, height);
+  const soft = height * 0.45;
+  const line = height + soft - amount * (height + soft * 2);
+  const fade = paint.createLinearGradient(0, line - soft / 2, 0, line + soft / 2);
+  fade.addColorStop(0, "#000");
+  fade.addColorStop(1, "transparent");
+  paint.globalCompositeOperation = "destination-out";
+  paint.fillStyle = fade;
+  paint.fillRect(0, 0, width, height);
 
   const ink = filled.getContext("2d");
   ink.setTransform(density, 0, 0, density, 0, 0);
@@ -338,6 +356,7 @@ function fillWords(time) {
   const type = getComputedStyle(headline);
   ink.font = `${type.fontWeight} ${type.fontSize} ${type.fontFamily}`;
   ink.textBaseline = "alphabetic";
+  ink.fillStyle = cream;
   const ascent = ink.measureText("U").fontBoundingBoxAscent;
   const range = document.createRange();
   for (const word of words) {
@@ -349,41 +368,55 @@ function fillWords(time) {
       ink.fillText(text.data[i], spot.left - left, spot.top - top + ascent);
     }
   }
-  ink.globalCompositeOperation = "source-in";
-  ink.drawImage(source, 0, 0, width, height);
+  // Colour only where there are already letters.
+  ink.globalCompositeOperation = "source-atop";
+  ink.drawImage(mix, 0, 0, width, height);
 }
 
+// Where the smoke is on its way up the page, and how full the letters are. Both travel
+// towards 1 while the words are pointed at, and back to 0 afterwards, more slowly.
 let pointing = false;
-let sweptAt = -Infinity;
 let leaving = 0;
 let ticking = 0;
+let risen = 0;
+let full = 0;
+let before = 0;
+
+const towards = (value, target, passed, lasts) =>
+  target > value ? Math.min(target, value + passed / lasts) : Math.max(target, value - passed / lasts);
+const ease = (x) => (1 - Math.cos(Math.PI * x)) / 2;
 
 function tick(now) {
   ticking = 0;
-  const done = Math.min(1, (now - sweptAt) / SWEEP);
+  const passed = Math.min(50, before ? now - before : 16);
+  before = now;
+  const target = pointing ? 1 : 0;
+  if (calmMotion.matches) risen = full = target;
+  else {
+    risen = towards(risen, target, passed, pointing ? SWEEP : SWEEP * 0.75);
+    full = towards(full, target, passed, pointing ? 1100 : 2200);
+  }
   const time = calmMotion.matches ? 9 : now / 1000;
-  if (smoke.drawRising) smoke.drawRising(time, calmMotion.matches ? 1 : (1 - Math.cos(Math.PI * done)) / 2);
-  const showing = pointing || done < 1;
-  if (showing && smoke.drawFill) fillWords(time);
-  smoke.filled.style.opacity = showing ? "1" : "0";
-  // The cream letters step aside, so they do not fringe the coloured ones.
+  if (smoke.drawRising) smoke.drawRising(time, ease(risen));
+  const showing = pointing || full > 0 || risen > 0;
+  if (showing && smoke.drawFill) fillWords(time, ease(full));
+  smoke.filled.style.visibility = showing ? "visible" : "hidden";
+  // The canvas carries its own cream letters, so the page's step aside while it is up.
   for (const word of words) word.style.color = showing && smoke.drawFill ? "transparent" : "";
-  if (!calmMotion.matches && showing) ticking = requestAnimationFrame(tick);
+  if (showing && !calmMotion.matches) ticking = requestAnimationFrame(tick);
+  else before = 0;
 }
 
 for (const word of words) {
   word.style.cursor = "default";
-  word.style.transition = "color 300ms";
   word.addEventListener("pointerenter", () => {
     clearTimeout(leaving);
     smoke ??= makeSmoke();
-    const now = performance.now();
-    // Moving between the two words, or back again mid-sweep, does not start it over.
-    if (!pointing && now - sweptAt > SWEEP) sweptAt = now;
     pointing = true;
     ticking ||= requestAnimationFrame(tick);
   });
   word.addEventListener("pointerleave", () => {
+    // Crossing the space between the two words is not leaving.
     leaving = setTimeout(() => {
       pointing = false;
       ticking ||= requestAnimationFrame(tick);
