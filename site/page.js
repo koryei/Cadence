@@ -2,6 +2,7 @@
 // through Cadence's pill. The speech is a sample. The microphone is never used.
 
 import { createLiquid } from "./liquid.js?v=dev";
+import { createSmoke, sweep, lettersOnInk } from "./smoke.js?v=dev";
 
 const find = (selector) => document.querySelector(selector);
 const calmMotion = matchMedia("(prefers-reduced-motion: reduce)");
@@ -287,4 +288,105 @@ for (const button of document.querySelectorAll(".button")) {
       button.style.setProperty("--from", `${across * 100}%`);
     });
   }
+}
+
+// ----------------------------------------------------------------- "Ultra fast"
+
+// Pointing at the words sends smoke up the page once, and keeps it streaming inside the
+// letters for as long as the pointer stays.
+const words = [...document.querySelectorAll("h1 .row:first-child > span")].slice(0, 2);
+const headline = find("h1");
+const SWEEP = 3600;
+
+function addCanvas(parent, style) {
+  const canvas = parent.appendChild(document.createElement("canvas"));
+  canvas.setAttribute("aria-hidden", "true");
+  canvas.style.cssText = `position:absolute;pointer-events:none;${style}`;
+  return canvas;
+}
+
+let smoke = null; // made on first use, so a visit that never points costs nothing
+function makeSmoke() {
+  const rising = addCanvas(find(".stage"), "inset:0;width:100%;height:100%");
+  const filled = addCanvas(headline, "opacity:0;transition:opacity 300ms");
+  const source = document.createElement("canvas");
+  source.style.cssText = "position:absolute;visibility:hidden;pointer-events:none;left:0;top:0";
+  headline.appendChild(source);
+  headline.style.position = "relative";
+  return { rising, filled, source, drawRising: createSmoke(rising, sweep, 0.5), drawFill: createSmoke(source, lettersOnInk, 0.5) };
+}
+
+/// Paints the smoke, then keeps only what falls inside the letters, each one placed
+/// exactly where the page has put it.
+function fillWords(time) {
+  const { filled, source, drawFill } = smoke;
+  const frameBox = headline.getBoundingClientRect();
+  const boxes = words.map((word) => word.getBoundingClientRect());
+  const left = Math.min(...boxes.map((b) => b.left)), top = Math.min(...boxes.map((b) => b.top));
+  const width = Math.max(...boxes.map((b) => b.right)) - left, height = Math.max(...boxes.map((b) => b.bottom)) - top;
+  const density = Math.min(devicePixelRatio || 1, 2);
+  Object.assign(filled.style, { left: `${left - frameBox.left}px`, top: `${top - frameBox.top}px`, width: `${width}px`, height: `${height}px` });
+  Object.assign(source.style, { width: `${width}px`, height: `${height}px` });
+  if (filled.width !== Math.round(width * density)) filled.width = Math.round(width * density);
+  if (filled.height !== Math.round(height * density)) filled.height = Math.round(height * density);
+  drawFill(time);
+
+  const ink = filled.getContext("2d");
+  ink.setTransform(density, 0, 0, density, 0, 0);
+  ink.globalCompositeOperation = "source-over";
+  ink.clearRect(0, 0, width, height);
+  const type = getComputedStyle(headline);
+  ink.font = `${type.fontWeight} ${type.fontSize} ${type.fontFamily}`;
+  ink.textBaseline = "alphabetic";
+  const ascent = ink.measureText("U").fontBoundingBoxAscent;
+  const range = document.createRange();
+  for (const word of words) {
+    const text = word.firstChild;
+    for (let i = 0; i < text.length; i++) {
+      range.setStart(text, i);
+      range.setEnd(text, i + 1);
+      const spot = range.getBoundingClientRect();
+      ink.fillText(text.data[i], spot.left - left, spot.top - top + ascent);
+    }
+  }
+  ink.globalCompositeOperation = "source-in";
+  ink.drawImage(source, 0, 0, width, height);
+}
+
+let pointing = false;
+let sweptAt = -Infinity;
+let leaving = 0;
+let ticking = 0;
+
+function tick(now) {
+  ticking = 0;
+  const done = Math.min(1, (now - sweptAt) / SWEEP);
+  const time = calmMotion.matches ? 9 : now / 1000;
+  if (smoke.drawRising) smoke.drawRising(time, calmMotion.matches ? 1 : (1 - Math.cos(Math.PI * done)) / 2);
+  const showing = pointing || done < 1;
+  if (showing && smoke.drawFill) fillWords(time);
+  smoke.filled.style.opacity = showing ? "1" : "0";
+  // The cream letters step aside, so they do not fringe the coloured ones.
+  for (const word of words) word.style.color = showing && smoke.drawFill ? "transparent" : "";
+  if (!calmMotion.matches && showing) ticking = requestAnimationFrame(tick);
+}
+
+for (const word of words) {
+  word.style.cursor = "default";
+  word.style.transition = "color 300ms";
+  word.addEventListener("pointerenter", () => {
+    clearTimeout(leaving);
+    smoke ??= makeSmoke();
+    const now = performance.now();
+    // Moving between the two words, or back again mid-sweep, does not start it over.
+    if (!pointing && now - sweptAt > SWEEP) sweptAt = now;
+    pointing = true;
+    ticking ||= requestAnimationFrame(tick);
+  });
+  word.addEventListener("pointerleave", () => {
+    leaving = setTimeout(() => {
+      pointing = false;
+      ticking ||= requestAnimationFrame(tick);
+    }, 120);
+  });
 }
