@@ -32,11 +32,26 @@ enum Addresses {
                 slash.spacing == .space, name.spacing == .space, name.openingMark.isEmpty,
                 name.isPlainWord, !notPathNames.contains(name.key),
                 isWebHost(address.stem.prefix { $0 != "/" })
+                    || isNamedPath(at: index, in: fragments)
             else { return }
             let joined = address.text + "/" + name.text
             fragments[index].text = joined
             fragments.removeSubrange((index + 1)...(index + 2))
         }
+    }
+
+    private static let pathHolders: Set<String> = [
+        "branch", "directory", "drive", "folder", "path", "repo", "repository",
+    ]
+
+    /// "the shared drive under reports slash 2025" or "a branch called fix slash
+    /// login". Without both words "slash" may be a verb: "branch managers slash
+    /// prices".
+    private static func isNamedPath(at index: Int, in fragments: [Fragment]) -> Bool {
+        guard index >= 2, ["under", "called", "named"].contains(fragments[index - 1].key),
+            fragments[index].stem.utf8.allSatisfy({ Fragment.isWordByte($0) || "-_/.".utf8.contains($0) })
+        else { return false }
+        return fragments[index - 2].mark.isEmpty && pathHolders.contains(fragments[index - 2].key)
     }
 
     /// The endings common enough that a word with one is surely a web address,
