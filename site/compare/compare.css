@@ -45,6 +45,10 @@ thead img { display: block; margin: 0 auto 10px; }
 img[src*=".png"] { border-radius: 10px; }
 tbody th { font-weight: 600; text-align: left; }
 .app { display: none; }
+.soon { opacity: 0.6; }
+.ultra { display: flex; justify-content: center; align-items: center; gap: 6px; margin-top: 4px; font-size: 0.8125rem; font-weight: 600; }
+.ultra img { display: block; margin: 0; }
+thead th { vertical-align: top; }
 
 /* Cadence's column is the cream one, as its buttons are. */
 thead th:nth-child(2), tbody td:nth-of-type(1) { background: var(--cream); color: var(--ink); border-color: rgb(7 8 15 / 0.16); }

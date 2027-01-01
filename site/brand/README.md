@@ -15,6 +15,7 @@ flat shape, so it works in one colour and at the size of a menu bar icon.
 | `logo/mark-*.svg` | Logo alone |
 | `logo/wordmark-*.svg` | Name alone, as outlines |
 | `logo/favicon.svg` | Browser tab; follows light and dark |
+| `logo/mark-ultra-*.svg` | Ultra mode: the mark leaning forward with three streaks |
 | [`packaging/icon.png`](../../packaging/icon.png) | App icon, 1024 by 1024 |
 | `social.png` | Link previews |
 
