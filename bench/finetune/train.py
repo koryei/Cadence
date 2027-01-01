@@ -109,7 +109,7 @@ def train(args, spent=lambda: 0.0, saved=lambda: None):
     args.out.mkdir(parents=True, exist_ok=True)
     device = "cuda" if torch.cuda.is_available() else "cpu"
     torch.manual_seed(0)
-    model = Tuned(args.model, args.rank, device)
+    model = Tuned(args.model, args.rank, device, args.encoder)
     records, rows = validation(args.data, args.validate), load(args.data, "train")
     if args.gentle:
         rows = [row for row in rows if row["source"] != "synthetic" or not takes_back(row["said"], row["meant"])]
@@ -224,6 +224,7 @@ def arguments(argv=None):
     parser.add_argument("--warmup", type=int, default=50)
     parser.add_argument("--validate", type=int, default=240, help="validation clips from each source")
     parser.add_argument("--dollars", type=float, default=math.inf, help="stop when this much is spent")
+    parser.add_argument("--encoder", action="store_true", help="train the part that hears too")
     parser.add_argument("--gentle", action="store_true",
                         help="leave out our own clips in which something with content is taken back: they taught it to drop whole sentences")
     parser.add_argument("--plant", action="store_true", help="a test: train it to add a word")

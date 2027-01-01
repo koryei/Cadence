@@ -90,14 +90,14 @@ def ledger(change=None):
 
 
 @app.local_entrypoint()
-def main(name: str, steps: int = 900, every: int = 150, validate: int = 240, batch: int = 16, dollars: float = 2.0, lr: float = 1e-4, gentle: bool = False):
+def main(name: str, steps: int = 900, every: int = 150, validate: int = 240, batch: int = 16, dollars: float = 2.0, lr: float = 1e-4, gentle: bool = False, encoder: bool = False):
     spent = max(already_spent(), ledger())
     worst = (TIMEOUT + STARTUP) / 3600 * DOLLARS_PER_HOUR
     print(f"spent ${spent:.2f}, this run at most ${worst:.2f}, cap ${CAP:.2f}")
     if spent + worst > CAP:
         raise SystemExit("This could go over the cap, so it was not started")
     ledger({name: worst})
-    options = ["--steps", str(steps), "--every", str(every), "--validate", str(validate), "--batch", str(batch), "--lr", str(lr), *["--gentle"] * gentle]
+    options = ["--steps", str(steps), "--every", str(every), "--validate", str(validate), "--batch", str(batch), "--lr", str(lr), *["--gentle"] * gentle, *["--encoder"] * encoder]
     result = pilot.remote(name, options, dollars)
     if "minutes" in result:  # half as much again, for the time before and after our own clock
         ledger({name: min(worst, 1.5 * result["minutes"] / 60 * DOLLARS_PER_HOUR + 0.05)})

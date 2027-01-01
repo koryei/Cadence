@@ -1,11 +1,11 @@
-"""Whisper with a LoRA on its decoder, on top of the accuracy lab's port of the engine.
+"""Whisper with a LoRA, on top of the accuracy lab's port of the engine.
 
 A LoRA is a small correction beside each weight matrix. Only the corrections are trained;
 the model itself stays as it is. At the end they are added into the weights, so the result
 is an ordinary model file.
 
-Only the decoder, which writes the words, is trained. The encoder, which hears, is left
-alone: what is wanted here is a change in what gets written down.
+Normally only the decoder, which writes the words, is trained, because what is wanted is a
+change in what gets written down. With `encoder`, the part that hears is trained as well.
 
 The port is reused so that validation decodes by the engine's own rules, with its time
 stamps and its way of moving through long recordings.
@@ -30,14 +30,15 @@ MOST_TOKENS = ref.SAMPLE_LEN - 4  # the engine stops a window at 224
 
 
 class Tuned(ref.Model):
-    def __init__(self, path, rank=16, device="cpu"):
+    def __init__(self, path, rank=16, device="cpu", encoder=False):
         torch.set_default_device(device)
         super().__init__(path)
         self.mask = self.mask.cpu()  # words are chosen on the processor
         self.on, self.choosing = True, False
         self.scale = 2.0
-        self.lora = {}
-        for name in [n[:-len(".weight")] for n in self.w if n.startswith("decoder.blocks.") and n.endswith(".weight")]:
+        self.lora, self.encoder = {}, encoder
+        parts = ("decoder.blocks.", "encoder.blocks.") if encoder else ("decoder.blocks.",)
+        for name in [n[:-len(".weight")] for n in self.w if n.startswith(parts) and n.endswith(".weight")]:
             if name.endswith("_ln"):
                 continue
             rows, columns = self.w[name + ".weight"].shape
@@ -59,8 +60,8 @@ class Tuned(ref.Model):
         return logits.cpu() if self.choosing else logits
 
     def hear(self, pcm):
-        """The encoder's result for one window. It is never trained."""
-        with torch.no_grad():
+        """The encoder's result for one window."""
+        with torch.set_grad_enabled(self.encoder and torch.is_grad_enabled()):
             return self.encode(self.mel(pcm)[0], 0.0, ref.FULL_CTX)
 
     # --- Training -------------------------------------------------------------
