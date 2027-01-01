@@ -167,9 +167,13 @@ wherever the sound looks at the silence behind it, it finds the kept values.
   so that the noise of an empty recording does not become a loud one.
 - **Only for `large-v3-turbo`.** The English models encode the full window as before.
 - **To compare the two ways**, `transcribe --full-window` encodes all 30 seconds.
-- **Not measured on a Mac yet:** how fast it is and how much memory it takes. By arithmetic the
-  engine's own large buffers come to about 85 MB for one window: 46 MB of work memory, 31 MB for
-  what the decoder listens to, and 8 MB of smaller ones.
+- **The text is close to that of the full window, not the same.** On 126 held-out clips the CPU
+  version made 2.53% word errors instead of 2.28%, which is within chance. The
+  [accuracy lab](../bench/accuracy-lab/README.md#encoding-only-the-real-sound-2027-01-01) has the details.
+- **Speed and memory are not measured on a real Mac yet.** By arithmetic the engine's own large
+  buffers come to about 84 MB for one window: 46 MB of work memory, 31 MB for what the decoder
+  listens to, and 7 MB of smaller ones. A session on GitHub's virtual Mac had a footprint of 93 MB,
+  which is encouraging but proves nothing about a real one.
 
 [The blueprint](../docs/DEFAULT_MODE_BLUEPRINT.md#7-how-step-4-would-work) says what comes next.
 
