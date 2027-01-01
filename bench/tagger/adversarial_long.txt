@@ -1,0 +1,65 @@
+# A second set of invented trick sentences, for the word marker's second version. Same marks as
+# adversarial.txt: [square brackets] hold the words that may go, and dropping any other word is a
+# mistake. Written before the second version was trained, and never used for training or for the
+# threshold. It leans on long dictations, where one wrong word is easy to miss.
+#
+# Part 1: nothing may go.
+# a trigger that corrects nothing
+Hi Lena, sorry for the slow reply. I was away all week and only saw your note this morning.
+I mean it this time. If the parcel is late again, we are changing couriers.
+The demo went well, actually better than the last one, and nobody asked about the price.
+Wait for the kettle to click, then pour slowly, then wait another four minutes.
+She asked me to hold on to the spare key, so I did, and I still have it.
+It was wrong and I am sorry. It was careless and I am sorry. It will not happen again.
+I would rather pay more now than pay twice, or rather, than pay forever.
+He told the court it was a mistake, no more and no less.
+Could you make that font bigger and make that margin smaller?
+What I actually want is a refund, not a voucher.
+The sign says hold on, and the driver says hold on, so hold on.
+We had no wait at the border, no wait at the hotel, and no wait for dinner.
+# words that are talked about
+Add a button that says scratch that and another that says keep it.
+In the minutes, replace the word actually with the word currently.
+Her favorite words are so, like, and whatever.
+The captcha wanted me to type sorry, so I typed sorry.
+Search the transcript for um and uh and count them.
+My coach says I say like and you know too often.
+# lists and choices that look like corrections
+Bring the tent, the stove, or better, both.
+Ask Ines, ask Ravi, ask anyone who was on shift.
+The colors are teal, no white, and a little gold.
+We could go by train, or by bus, or actually by boat.
+Monday works, Tuesday works, Wednesday does not.
+The first draft was long, the second draft was longer, and the third draft was perfect.
+I called on the fourth, I called on the fifth, and on the sixth they called me.
+It is either the fuse or the switch, or rather all of it, judging by the smell.
+Eggs, flour, sugar, sorry notes for the neighbors, and candles.
+# meant repetition over several sentences
+Check the locks. Check the windows. Check the locks again.
+I think she knows. I think she has always known. I think that is why she left.
+No sugar. No salt. No butter. No fun.
+We tried the blue one and it broke, so we tried the green one and it broke too.
+It is very, very, very cold in the lab, and the lab is very far away.
+The plan is the plan. Stick to the plan.
+# limits and negations inside long dictations
+Please book the room for Thursday, but only if the projector works, and not before ten.
+I am not saying we should never ship on a Friday, I am saying we should hardly ever do it.
+Everybody except the interns gets a badge, and nobody except the guards gets a key.
+You may take the car unless it snows, and if it snows you may take the bus.
+It is not that I do not trust him, it is that I do not know him.
+# Part 2: the words in brackets may go, and nothing else.
+[So um] I talked to the landlord this morning and he said the boiler gets replaced on [Tuesday, no wait,] Wednesday, which means [we, we] we need someone at home between nine and noon.
+Hi Ravi, [um,] thanks for the photos. The second one is [the, the] the best of the lot, and I want it on the cover. Actually, the third one is good too.
+[I think we should, um,] let's move the launch to October. The team needs the time, and [uh] the client has not signed.
+Remind me to buy [three, sorry,] four light bulbs, a ladder, and, [you know,] some of that tape.
+The meeting went fine. [They were, they were] they were worried about the cost, but not about the schedule, and [uh] they never asked about the lease.
+Tell Ines the gate code is [four four one, no wait,] four four two, and tell her not to share it.
+[What I want to, what I] what I want to say is that the report is good. It is not finished, but it is good.
+We landed at six, [um,] no bags, no taxi, and no signal. [I was, uh,] I was not amused.
+Set the timer for [fifteen, actually no, make that] twenty minutes, then stir [the the] the sauce again and again.
+[Can we, could you] could you send the slides to Omar [or, sorry,] and Priya, and only to them?
+I mean what I said about the deposit. Send it back by [Friday, I mean,] Monday, or I call the bank.
+The patient slept well, [uh,] ate well, and, [um,] had no pain. Keep the dose at [ten, scratch that,] five, never more.
+[Okay so,] the garden needs water, the cat needs food, and the plants [in the, in the] in the kitchen need nothing.
+My flight lands at [gate, um,] terminal two, not terminal three, and I do not need a ride.
+[Let's start with, no, wait, hang on,] let's begin with the numbers. Sales are up, costs are flat, and hardly anyone quit.

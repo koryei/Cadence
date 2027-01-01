@@ -16,7 +16,7 @@ SLOTS = {
     "verb2": "check|delete|sign|postpone|publish|copy|finish|rewrite".split("|"),
     "cue": ("no wait|wait no|sorry|I mean|actually no|no sorry|or rather|make that|scratch that|no actually|"
             "hang on|oh wait|correction|well actually").split("|"),
-    "um": "um|uh|er|you know|like|I mean|uh um|sort of".split("|"),
+    "um": "um|uh|er|you know|like|uh um|sort of".split("|"),
     "neg": "not|never|don't|can't|won't|shouldn't|didn't|hardly|only|barely".split("|"),
     "adv": "very|really|much|far|so|way".split("|"),
 }
@@ -79,6 +79,48 @@ It is the kind of work {who} enjoys, sort of a hobby.
 We {neg} {verb} on {day}, we {verb} on {day2}.
 I can {verb} {thing}, I can {verb2} it, and I can {verb} it again.
 Write a function that returns {num}, not {num2}.
+Bring {thing}, {thing}, or rather all of it.
+We could ask {who}, or rather both of you could.
+Invite {who} and {who}, or actually, invite everybody.
+It was I mean the worst {day} ever, I mean, truly.
+I mean, {who} could {verb} it on {day}.
+And, actually, {who} liked {thing}.
+It is, I mean, a good idea to {verb} {thing}.
+Sorry, {thing} is late, sorry about that.
+We should, sorry, I lost my place, {verb} {thing}.
+The button that says sorry should say thanks.
+Replace the word like with the phrase such as.
+He types um whenever he pauses.
+Spell the word actually with two l's.
+The title is called hold on, and the next one is called make that two.
+Do I write well or good here?
+Choose between so and very in that line.
+She says you know after every sentence.
+Delete the line that says no wait and keep the line that says make it {num}.
+Higher, higher, higher, there, stop.
+Patience, patience, patience.
+Please, please, please {verb} {thing}.
+Never, never, never {verb} {thing}.
+Big, big news from {who}.
+A long, long time ago {who} lived here.
+Coffee, coffee, and more coffee.
+Go, go, go, before {day}.
+Ready, steady, go.
+{who} can come, {who} can come, and maybe {who}.
+I saw {who}. I saw {thing}. I saw it all.
+The price went from {num} to {num2} and then back to {num}.
+Count {num}, {num2}, {num}, and stop.
+Either {day} or {day2}, both are fine.
+It is on {day}. It is on {day} because {who} asked.
+Hold on tight, and wait for {who}.
+Correction fluid is on the shelf next to {thing}.
+So that {who} can sleep, turn it down.
+Kind of blue is an album, and it is the kind of album {who} likes.
+Something like {num} people, or something like that.
+You know what I like, and I like what you know.
+Is this right, or is the right one the one on the right?
+Okay is not the same as good.
+Well, the well behind the house is deep.
 """
 CORRECTIONS, MEANT = (text.strip().splitlines() for text in (CORRECTIONS, MEANT))
 

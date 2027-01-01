@@ -9,6 +9,7 @@ import torch
 from transformers import AutoConfig, AutoModelForTokenClassification, AutoTokenizer
 
 MOST_PIECES = 512
+OVERLAP = 60
 
 
 def load(folder):
@@ -37,9 +38,21 @@ def chances(tokenizer, model, words):
         return []
     pieces, (first,) = encode(tokenizer, [words])
     if pieces["input_ids"].shape[1] > MOST_PIECES:
-        return [0.0] * len(words)
+        return in_windows(words, lambda part: chances(tokenizer, model, part))
     sure = model(**pieces).logits[0].softmax(-1)[:, 1].tolist()
     return [sure[first[i]] if i in first else 0.0 for i in range(len(words))]
+
+
+def in_windows(words, read):
+    """A text too long for one look, read in two halves that overlap.
+
+    Each word takes its answer from the half where it has more words around it.
+    """
+    if len(words) < 2 * OVERLAP:  # a few endless "words": not speech
+        return [0.0] * len(words)
+    middle, side = len(words) // 2, OVERLAP // 2
+    left, right = read(words[:middle + side]), read(words[middle - side:])
+    return left[:middle] + right[side:]
 
 
 def megabytes(folder):

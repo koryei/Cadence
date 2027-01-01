@@ -1,42 +1,57 @@
 """Builds the marker's training words: each word with "keep" or "leave out".
 
-    data.py OUT_DIR --disfl-qa DIR --disfluency-speech DIR --invented-scripts DIR
+    data.py OUT_DIR --ami DIR --oasst FILE --invented-scripts DIR --never manifest.json
 
-Sources, none of which is an evaluation set of this project:
+Every source has a clean licence, and README.md names each one:
 
-- **Disfl-QA** (Google Research, CC BY 4.0): questions with a correction added by a person.
-- **DisfluencySpeech** (amaai-lab, tagged Apache-2.0): chat with each disfluency marked. Its
-  wording comes from the Switchboard corpus, which has its own licence. Settle that before
-  shipping a model trained on it. `train.py --without disfluency-speech` leaves it out.
-- **Invented** sentences: an earlier generator, plus the frames in `frames.py`.
+- **AMI Meeting Corpus** (CC BY 4.0): real people talking without a script, with each stumble
+  marked by hand. Whole turns are joined into long dictations.
+- **OpenAssistant** (Apache-2.0): messages written by volunteers. `rambling.py` adds stumbles.
+  Only the people's own messages are used, not the answers, which may hold another AI's text.
+- **Invented**: whole dictations (`paragraphs.txt`), single sentences (`frames.py`) and an
+  earlier generator.
 
-An example is skipped when the guard would not allow its labels, such as a "not" that was
-taken back. So the model is never taught to drop a word that the guard keeps, nor to keep one
-that was plainly abandoned.
+`--never` names evaluation clips. Any example that shares eight words in a row with one, or that
+holds a whole trick sentence, is thrown away. Only the count is printed.
+
+Where the guard would not allow a label, the word is taught as "keep" if it is a spoken
+correction, and is not taught at all otherwise. So the model is never taught to drop a word
+that the guard keeps, nor to keep one that was plainly abandoned.
 """
 import argparse
+import concurrent.futures
 import functools
+import gzip
+import hashlib
 import importlib
 import json
 import pathlib
 import random
 import re
 import sys
+import xml.etree.ElementTree as ElementTree
 
+import evaluate
 import frames
 import guard
+import rambling
 
-SPOKEN_FILLERS = {"uh", "um", "huh", "ah", "er", "you know", "like", "well", "so", "i mean", "actually",
-                  "yeah", "okay", "right"}
-MARKUP = re.compile(r"<[^>]*>|\(\(|\)\)|(?<=\s)-+(?=\s|$)|#")
-LONGEST = 160
+LONGEST = 220
+SHARED = 8  # this many words in a row shared with an evaluation clip rules an example out
+# AMI meetings kept apart for choosing the threshold. None of their speakers is in training.
+AMI_VALID = ("ES2008", "IS1009", "TS3007")
+NITE = "{http://nite.sourceforge.net/}"
+AMI_FILLERS = {"like", "you know", "sort of", "kind of"}
+AMI_KINDS = {"1": "delete", "2": "disrupt", "3": "marker", "4": "editing", "5": "hesitation", "6": "insert",
+             "12": "repeat", "13": "replace", "14": "restart", "15": "slip", "16": "stutter", "19": "abandoned"}
 
 
 def row(words, drop, source):
-    """One example, or None when the guard would not allow its labels."""
-    if guard.decide(words, [float(d) for d in drop], 0.5) != list(drop):
-        return None
-    return {"words": words, "drop": [int(d) for d in drop], "source": source}
+    """One example. A label the guard would not allow is changed: see the top of this file."""
+    allowed = guard.decide(words, [float(d) for d in drop], 0.5)
+    in_trigger = {i for start, end in guard.find_triggers([guard.plain(w) for w in words]) for i in range(start, end)}
+    labels = [1 if ok else 0 if not d or i in in_trigger else None for i, (d, ok) in enumerate(zip(drop, allowed))]
+    return {"words": list(words), "drop": labels, "source": source}
 
 
 def align(said, meant):
@@ -69,49 +84,142 @@ def align(said, meant):
     return out
 
 
-def marked(text):
-    """Reads DisfluencySpeech's marks: {F um} is a filler, [ first try + second try ]."""
-    words, drop, stack = [], [], []
-    text = re.sub(r"(\{[A-Z]\b|[\[\]+}])", r" \1 ", MARKUP.sub(" ", text))
-    for token in text.split():
-        if token == "[":
-            stack.append(["try", len(words)])
-        elif token == "+" and stack and stack[-1][0] == "try":
-            for i in range(stack[-1][1], len(words)):
-                drop[i] = True
-            stack[-1][0] = "repair"
-        elif token == "]" and stack:
-            stack.pop()
-        elif re.fullmatch(r"\{[A-Z]", token):
-            stack.append([token[1], len(words)])
-        elif token == "}" and stack:
-            kind, start = stack.pop()
-            phrase = " ".join(guard.plain(w) for w in words[start:])
-            if kind in "FDE" and (kind == "E" or phrase in SPOKEN_FILLERS):
-                for i in range(start, len(words)):
+def ami_speaker(folder, name):
+    """One person's words in one meeting: {word id: place}, the words, and which to leave out.
+
+    A half-said word ("w-") has no text here: a speech engine hardly ever writes one.
+    """
+    places, words = {}, []
+    for element in ElementTree.parse(folder / "words" / f"{name}.words.xml").getroot():
+        text = (element.text or "").strip() if element.tag == "w" else ""
+        places[element.get(NITE + "id")] = len(words)
+        if element.get("punc") and words and words[-1]:
+            words[-1] += text
+            words.append("")
+        else:
+            words.append("" if element.get("punc") else text.replace("_", " ").strip())
+    drop = [False] * len(words)
+
+    def spans(element):
+        for child in element.iter(NITE + "child"):
+            ids = re.findall(r"id\(([^)]*)\)", child.get("href"))
+            yield places[ids[0]], places[ids[-1]] + 1
+
+    def kind(element):
+        for pointer in element.findall(NITE + "pointer"):
+            if pointer.get("role") == "dsfl-type":
+                return AMI_KINDS.get(re.search(r"dsfl_(\d+)", pointer.get("href")).group(1))
+        return None
+
+    def visit(element, parent):
+        this = kind(element)
+        found = list(spans(element))
+        phrase = " ".join(guard.plain(w) for a, b in found for w in words[a:b] if guard.plain(w))
+        gone = (this in {"hesitation", "disrupt"} or this == "marker" and phrase in AMI_FILLERS
+                or this == "editing" or this == "abandoned" and parent in {"repeat", "replace", "restart", "insert", "delete"})
+        for start, end in found:
+            for i in range(start, end):
+                if this in {"slip", "stutter"} and end - start == 1:
+                    words[i] = ""
+                elif gone:
                     drop[i] = True
-        elif guard.plain(token):
-            words.append(token)
-            drop.append(False)
-        elif words and words[-1][-1].isalnum() and token[0] in ",.?!":
-            words[-1] += token[0]
-    return None if stack else (words, drop)
+        for child in element.findall("dsfl"):
+            visit(child, this)
+    for element in ElementTree.parse(folder / "disfluency" / f"{name}.disfluency.xml").getroot():
+        visit(element, None)
+    return places, words, drop
 
 
-def disfl_qa(folder, part):
-    for pair in json.loads((folder / f"{part}.json").read_text()).values():
-        said, drop = pair["disfluent"].split(), None
-        drop = align(said, pair["original"].split())
-        if drop:
-            yield row(said, drop, "disfl-qa")
-            yield row(pair["original"].split(), [False] * len(pair["original"].split()), "disfl-qa")
+def ami(folder, part, r):
+    """Long stretches of one person talking, several turns joined together."""
+    for path in sorted((folder / "disfluency").glob("*.disfluency.xml")):
+        name = path.name.replace(".disfluency.xml", "")
+        if name.startswith(AMI_VALID) != (part == "valid"):
+            continue
+        places, words, drop = ami_speaker(folder, name)
+        said, gone, wanted = [], [], r.randint(8, 150)
+        for segment in ElementTree.parse(folder / "segments" / f"{name}.segments.xml").getroot():
+            for child in segment.findall(NITE + "child"):
+                ids = re.findall(r"id\(([^)]*)\)", child.get("href"))
+                here = [i for i in range(places[ids[0]], places[ids[-1]] + 1) if guard.plain(words[i])]
+                if len(here) < 4:  # "yeah", "okay": an answer, not dictation
+                    continue
+                for i in here:
+                    for token in words[i].split():
+                        said.append(token)
+                        gone.append(drop[i])
+            if len(said) >= wanted:
+                yield row(said[:LONGEST], gone[:LONGEST], "ami")
+                said, gone, wanted = [], [], r.randint(8, 150)
+        if len(said) >= 8:
+            yield row(said[:LONGEST], gone[:LONGEST], "ami")
 
 
-def disfluency_speech(folder, part):
-    for line in (folder / f"{part}.jsonl").read_text().splitlines():
-        found = marked(json.loads(line)["transcript_annotated"])
-        if found and found[0]:
-            yield row(*found, "disfluency-speech")
+def oasst(path, part):
+    """People's own English messages. Short ones from one conversation are joined."""
+    threads = {}
+    with gzip.open(path, "rt", encoding="utf-8") as lines:
+        for message in map(json.loads, lines):
+            text = message["text"]
+            if (message["lang"] == "en" and message["role"] == "prompter" and not message["synthetic"]
+                    and not message["deleted"] and text.isascii() and not re.search(r"[`*#|{}<>\[\]\\=_]|https?:|\n\s*(\d+[.)]|-)", text)):
+                threads.setdefault(message["message_tree_id"], []).append(" ".join(text.split()))
+    for name, texts in sorted(threads.items()):
+        if (int(hashlib.sha256(name.encode()).hexdigest(), 16) % 20 == 0) != (part == "valid"):
+            continue
+        joined = []
+        for text in dict.fromkeys(texts):
+            joined.append(text if text[-1] in ".?!" else text + ".")
+            if sum(len(t.split()) for t in joined) >= 40:
+                yield " ".join(joined)
+                joined = []
+        if joined:
+            yield " ".join(joined)
+
+
+def rambled(texts, source, r):
+    """Each text spoken badly, and about a third of them once more left clean."""
+    pool = rambling.nouns(texts)
+    others = [s for text in texts for s in rambling.sentences(text) if len(s) > 3]
+    for text in texts:
+        filled = rambling.fill(text, r)
+        if not 4 <= len(filled.split()) <= 150:
+            continue
+        yield row(*rambling.ramble(filled, others, pool, r, r.choice([0.4, 0.8, 1.2])), source)
+        if r.random() < 0.35:
+            yield row(filled.split(), [False] * len(filled.split()), source)
+
+
+def dictations(part, count, r):
+    """Invented whole dictations, a few sentences of one or two of them at a time."""
+    made = []
+    for _ in range(count):
+        chosen = []
+        for text in r.sample(rambling.paragraphs(part), r.choice([1, 1, 2])):
+            lines = re.split(r"(?<=[.?!]) ", text)
+            start = r.randrange(len(lines))
+            chosen += lines[start:start + r.randint(2, 6)]
+        if r.random() < 0.3:  # a sentence full of traps, meant word for word
+            chosen.insert(r.randrange(len(chosen) + 1), r.choice(frames.MEANT))
+        made.append(" ".join(chosen))
+    return made
+
+
+def spoken(words):
+    """The words alone, without marks and capitals."""
+    return " ".join(name for name in map(guard.plain, words) if name)
+
+
+def stretches(words):
+    names = spoken(words).split()
+    return {tuple(names[i:i + SHARED]) for i in range(len(names) - SHARED + 1)}
+
+
+def without_exam(rows, clips, tricks):
+    """Leaves out every example that shares words with an evaluation clip, or holds a trick sentence."""
+    seen = set().union(*(stretches(clip[key].split()) for clip in clips for key in ("reference", "spoken")))
+    trick = re.compile("|".join(rf"\b{spoken(words)}\b" for words in tricks))
+    return [x for x in rows if not stretches(x["words"]) & seen and not trick.search(spoken(x["words"]))]
 
 
 def invented(folder, r):
@@ -143,26 +251,38 @@ def roughen(example, r):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("out", type=pathlib.Path)
-    parser.add_argument("--disfl-qa", type=pathlib.Path, required=True)
-    parser.add_argument("--disfluency-speech", type=pathlib.Path, required=True)
+    parser.add_argument("--ami", type=pathlib.Path, required=True)
+    parser.add_argument("--oasst", type=pathlib.Path, required=True)
     parser.add_argument("--invented-scripts", type=pathlib.Path, required=True)
+    parser.add_argument("--never", type=pathlib.Path, required=True, help="manifest of the evaluation clips")
     args = parser.parse_args()
-    sys.setrecursionlimit(10000)
-    r = random.Random(20270101)
-    made = [*invented(args.invented_scripts, r), *(row(*frames.example(r), "frames") for _ in range(6000))]
-    r.shuffle(made)
-    parts = {
-        "train": [*disfl_qa(args.disfl_qa, "train"), *disfluency_speech(args.disfluency_speech, "train"), *made[800:]],
-        "valid": [*disfl_qa(args.disfl_qa, "dev"), *disfluency_speech(args.disfluency_speech, "validation"), *made[:800]],
-    }
     args.out.mkdir(parents=True, exist_ok=True)
-    for name, rows in parts.items():
-        rows = [roughen(x, r) for x in rows if x and 0 < len(x["words"]) <= LONGEST]
-        (args.out / f"{name}.jsonl").write_text("".join(json.dumps(x) + "\n" for x in rows))
-        for source in sorted({x["source"] for x in rows}):
-            chosen = [x for x in rows if x["source"] == source]
-            print(f"{name} {source}: {len(chosen)} examples, {sum(map(sum, (x['drop'] for x in chosen)))} words to leave out, "
-                  f"{sum(not any(x['drop']) for x in chosen)} with nothing to leave out")
+    with concurrent.futures.ProcessPoolExecutor(max_workers=2) as pool:  # the two parts share nothing
+        for report in pool.map(build, [args, args], ["train", "valid"]):
+            print(report)
+
+
+def build(args, part):
+    """Writes one part and returns what it holds, in numbers."""
+    sys.setrecursionlimit(10000)
+    r = random.Random(f"20270101 {part}")
+    train = part == "train"
+    rows = [*(x for _ in range(3 if train else 1) for x in ami(args.ami, part, r)),  # cut elsewhere each time
+            *rambled(list(oasst(args.oasst, part)), "oasst", r),
+            *rambled(dictations(part, 6000 if train else 500, r), "dictations", r)]
+    if train:
+        rows += [*(row(*frames.example(r), "frames") for _ in range(5000)), *invented(args.invented_scripts, r)]
+    rows = [roughen(x, r) for x in rows if 0 < len(x["words"]) <= LONGEST]
+    found = len(rows)
+    rows = without_exam(rows, json.loads(args.never.read_text())["clips"], [x["words"] for x in evaluate.tricks()])
+    (args.out / f"{part}.jsonl").write_text("".join(json.dumps(x) + "\n" for x in rows))
+    report = [f"{part}: {found - len(rows)} of {found} examples left out for sharing text with an evaluation clip or a trick sentence"]
+    for source in sorted({x["source"] for x in rows}):
+        chosen = [x["drop"] for x in rows if x["source"] == source]
+        report.append(f"{part} {source}: {len(chosen)} examples, {sum(map(len, chosen))} words, "
+                      f"{sum(d.count(1) for d in chosen)} to leave out, {sum(d.count(None) for d in chosen)} not taught, "
+                      f"{sum(1 not in d for d in chosen)} examples with nothing to leave out")
+    return "\n".join(report)
 
 
 if __name__ == "__main__":

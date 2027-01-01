@@ -1,6 +1,6 @@
 """Trains the word marker on this computer's processor.
 
-    train.py DATA_DIR BASE_MODEL_DIR OUT_DIR [--epochs 2] [--threads 6] [--without SOURCE]
+    train.py DATA_DIR BASE_MODEL_DIR OUT_DIR [--epochs 1] [--threads 6] [--without SOURCE]
 """
 import argparse
 import json
@@ -11,6 +11,8 @@ import time
 import torch
 
 import model as marker
+
+SIZE = 16  # texts at a time
 
 
 def read(path, without):
@@ -31,7 +33,7 @@ def main():
     parser.add_argument("data", type=pathlib.Path)
     parser.add_argument("base", type=pathlib.Path)
     parser.add_argument("out", type=pathlib.Path)
-    parser.add_argument("--epochs", type=int, default=2)
+    parser.add_argument("--epochs", type=int, default=1)
     parser.add_argument("--threads", type=int, default=6)
     parser.add_argument("--rate", type=float, default=1e-4)
     parser.add_argument("--without", action="append", default=[], help="a source to leave out")
@@ -42,18 +44,18 @@ def main():
     r = random.Random(0)
     tokenizer, network = marker.load(args.base)
     rows = read(args.data / "train.jsonl", args.without)
-    steps = args.epochs * len(batches(rows, 32, r))
+    steps = args.epochs * len(batches(rows, SIZE, r))
     decay = torch.optim.AdamW(network.parameters(), lr=args.rate, weight_decay=0.01)
     plan = torch.optim.lr_scheduler.LambdaLR(decay, lambda s: min((s + 1) / 100, max(0.02, 1 - s / steps)))
     started, done, total = time.time(), 0, 0.0
     network.train()
     for epoch in range(args.epochs):
-        for group in batches(rows, 32, r):
+        for group in batches(rows, SIZE, r):
             pieces, places = marker.encode(tokenizer, [x["words"] for x in group])
             labels = torch.full(pieces["input_ids"].shape, -100)
             for i, (x, first) in enumerate(zip(group, places)):
                 for word, place in first.items():
-                    labels[i, place] = x["drop"][word]
+                    labels[i, place] = -100 if x["drop"][word] is None else x["drop"][word]
             loss = network(**pieces, labels=labels).loss
             loss.backward()
             torch.nn.utils.clip_grad_norm_(network.parameters(), 1.0)

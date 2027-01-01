@@ -1,4 +1,5 @@
 """Scores cleaned transcripts of the Voice Arena clips: numbers only, never their text.
+Brackets hold 95% ranges.
 
     clips.py BEFORE.jsonl AFTER.jsonl --manifest FILE --split split.json
 
@@ -43,28 +44,41 @@ def clip(reference, before, after):
             "dropped": dropped, "extra": extra, "right": right, "lost": lost}
 
 
+def interval(rows, parts, whole, rounds=2000):
+    """95% range, in percent, of one count (or one less another) out of `whole`. Resamples whole clips."""
+    pick, rates = random.Random(0), []
+    for _ in range(rounds):
+        chosen = pick.choices(rows, k=len(rows))
+        counts = [sum(r[part] for r in chosen) for part in parts]
+        rates.append(100 * (counts[0] - sum(counts[1:])) / max(1, sum(r[whole] for r in chosen)))
+    rates.sort()
+    return f"{rates[int(rounds * 0.025)]:.2f} to {rates[int(rounds * 0.975)]:.2f}"
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("before", type=pathlib.Path)
     parser.add_argument("after", type=pathlib.Path)
     parser.add_argument("--manifest", type=pathlib.Path, required=True)
     parser.add_argument("--split", type=pathlib.Path, required=True)
-    parser.add_argument("--part", action="append", help="dev or held; both when not given")
+    parser.add_argument("--part", action="append", help="dev, held or all; each of them when not given")
     args = parser.parse_args()
     references = {c["id"]: c["reference"] for c in json.loads(args.manifest.read_text())["clips"]}
     before, after = ({r["id"]: r["text"] for r in map(json.loads, p.read_text().splitlines())}
                      for p in (args.before, args.after))
     split = json.loads(args.split.read_text())
-    for part in args.part or ("dev", "held"):
+    split["all"] = split["dev"] + split["held"]
+    for part in args.part or ("dev", "held", "all"):
         rows = [clip(references[i], before[i], after[i]) for i in split[part]]
         t = {k: sum(r[k] for r in rows) for k in rows[0]}
-        pick = random.Random(0)
-        gains = sorted(100 * sum(r["before"] - r["after"] for r in s) / sum(r["words"] for r in s)
-                       for s in (pick.choices(rows, k=len(rows)) for _ in range(2000)))
-        print(f"{part}: {len(rows)} clips, {t['words']} words | WER {100 * t['before'] / t['words']:.2f}% -> "
-              f"{100 * t['after'] / t['words']:.2f}% (gain, 95% range {gains[50]:.2f} to {gains[1950]:.2f} points) | "
+        ranges = {name: interval(rows, *parts) for name, parts in {
+            "before": (("before",), "words"), "after": (("after",), "words"), "gain": (("before", "after"), "words"),
+            "precision": (("right",), "dropped"), "recall": (("right",), "extra")}.items()}
+        print(f"{part}: {len(rows)} clips, {t['words']} words | WER {100 * t['before'] / t['words']:.2f}% ({ranges['before']}) -> "
+              f"{100 * t['after'] / t['words']:.2f}% ({ranges['after']}), gain {ranges['gain']} | "
               f"dropped {t['dropped']}, right {t['right']}, needed words lost {t['lost']} | "
-              f"precision {t['right'] / max(1, t['dropped']):.1%}, recall {t['right'] / max(1, t['extra']):.1%} | "
+              f"precision {t['right'] / max(1, t['dropped']):.1%} ({ranges['precision']}), "
+              f"recall {t['right'] / max(1, t['extra']):.1%} ({ranges['recall']}) | "
               f"clips better {sum(r['after'] < r['before'] for r in rows)}, worse {sum(r['after'] > r['before'] for r in rows)}")
 
 
