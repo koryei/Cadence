@@ -157,6 +157,14 @@ None of the speed or memory aims in 4 and 5 is proven for turbo yet.
 
 ## 7. How step 4 would work
 
+**Solve this first: turbo cannot tell that nobody spoke.** On silence and on generated room noise it wrote
+"Thank you.", with a no-speech score of 0, in all 7 recordings we tried, with the full window and with the
+real sound only. That is how the model behaves, also
+[in OpenAI's own version](https://github.com/argmaxinc/argmax-oss-swift/pull/554). Cadence relies on that score
+(`isPhantom` in `SpeechEngine.swift`) to drop such text, so **the guard does nothing with turbo**. Before
+the app uses turbo, something else must decide whether anybody spoke, such as a small speech detector.
+It must not drop a quiet voice.
+
 Steps 2 and 3 are in the engine ([patches 0011 and 0012](../engine/README.md#what-we-changed)).
 Step 4, working at pauses, is **not built**. This is how we would do it.
 

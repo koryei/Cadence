@@ -148,8 +148,7 @@ use this yet.
   1,625 MB. They stay 8-bit in memory. The GPU turns them into numbers as it reads them, in
   blocks of 32 that share one scale. This also works for the English models.
 - **The English models keep their own kernels**, and the new ones are not even prepared for them, so
-  their engine starts as fast as before. Their prepared
-  files stay valid too.
+  that their engine starts no slower. Their prepared files stay valid too.
 
 **`patches/0012-encode-real-sound.patch`** makes `large-v3-turbo` encode only the real sound.
 
@@ -171,6 +170,8 @@ wherever the sound looks at the silence behind it, it finds the kept values.
 - **The text is close to that of the full window, not the same.** On 126 held-out clips the CPU
   version made 2.53% word errors instead of 2.28%, which is within chance. The
   [accuracy lab](../bench/accuracy-lab/README.md#encoding-only-the-real-sound-2027-01-01) has the details.
+- **`no_speech` is always close to 0 with this model**, even for silence, so it cannot be used to tell
+  that nobody spoke. [The blueprint](../docs/DEFAULT_MODE_BLUEPRINT.md#7-how-step-4-would-work) says why that matters.
 - **Speed and memory are not measured on a real Mac yet.** By arithmetic the engine's own large
   buffers come to about 84 MB for one window: 46 MB of work memory, 31 MB for what the decoder
   listens to, and 7 MB of smaller ones. A session on GitHub's virtual Mac had a footprint of 93 MB,
