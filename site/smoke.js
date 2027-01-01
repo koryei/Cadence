@@ -69,6 +69,9 @@ void main() {
 export function createSmoke(canvas, fragment, sharpness, settings = {}) {
   const gl = canvas.getContext("webgl", { premultipliedAlpha: true });
   if (!gl) return null;
+  // A browser may take the graphics away, for one when the computer wakes. Without this
+  // the canvas would be left as a white box over the words.
+  canvas.addEventListener("webglcontextlost", () => (canvas.style.visibility = "hidden"));
   const program = gl.createProgram();
   for (const [kind, code] of [[gl.VERTEX_SHADER, "attribute vec2 a; void main() { gl_Position = vec4(a, 0., 1.); }"],
     [gl.FRAGMENT_SHADER, fragment]]) {
@@ -109,19 +112,27 @@ export const lettersOnInk = letters
   .replace("c = mix(c, ember,", "c = mix(c, cream,")
   .replace("c = mix(c, blue, smoothstep(.56, .70, w));", "c = mix(c, blue, smoothstep(.64, .76, w));");
 
-// A button is a small chamber of smoke: a low lick of it at rest, and full when pointed
-// at. `light` picks colours that keep the label readable on a cream or an ink button.
+// A button is a small chamber of smoke: a thin ring of it curling round the edge at rest,
+// and closing in to the middle when pointed at. `light` picks colours that keep the label
+// readable on a cream or an ink button.
 const button = common + `
 uniform float light;
 void main() {
   vec2 uv = gl_FragCoord.xy / size;
-  vec2 p = vec2(uv.x * size.x / size.y * .8, uv.y * 1.5);
-  vec2 q = vec2(fbm(p + vec2(time * .10, -time * .55)), fbm(p + vec2(5.2 - time * .08, -time * .42)));
-  vec2 r = vec2(fbm(p + 2.4 * q + vec2(1.7, -time * .7)), fbm(p + 2.4 * q + vec2(8.3, time * .2)));
+  vec2 at = gl_FragCoord.xy / size.y;
+  float wide = size.x / size.y;
+
+  // The smoke turns slowly round the button, so the ring never looks still.
+  float turn = time * .35;
+  vec2 p = at * 2.1;
+  vec2 q = vec2(fbm(p + vec2(cos(turn), sin(turn)) * .9), fbm(p + vec2(5.2, 1.3) - vec2(sin(turn), cos(turn)) * .9));
+  vec2 r = vec2(fbm(p + 2.4 * q + vec2(1.7, -time * .4)), fbm(p + 2.4 * q + vec2(8.3, time * .3)));
   float billow = fbm(p + 2.2 * r);
 
-  float front = mix(.16, 1.75, rise);
-  float d = front - uv.y + (billow - .5) * 1.35 + (r.x - .5) * .5;
+  // How close this point is to the nearest edge, as a share of half the height.
+  float edge = min(min(at.y, 1. - at.y), min(at.x, wide - at.x)) * 2.;
+  float front = mix(.14, 1.5, rise);
+  float d = front - edge + (billow - .5) * 1.25 + (r.x - .5) * .45;
 
   // From the leading edge down. On ink the colours run deep, so cream words hold.
   vec3 deep = mix(blue, red, smoothstep(.14, .40, d));
@@ -136,7 +147,7 @@ void main() {
   pale = mix(pale, blue * .5 + cream * .5, smoothstep(.60, .76, q.x) * .85);
 
   vec3 c = mix(deep, pale, light) + (billow - .5) * .2;
-  float alpha = smoothstep(-.08, .22, d);
+  float alpha = smoothstep(-.06, .26, d);
   gl_FragColor = vec4(c * alpha, alpha);
 }`;
 
@@ -148,7 +159,7 @@ export function smokeButtons() {
     const holder = element.querySelector(".fill");
     if (!holder) continue;
     const canvas = holder.appendChild(document.createElement("canvas"));
-    const draw = createSmoke(canvas, button, 0.8, { light: element.classList.contains("primary") ? 1 : 0 });
+    const draw = createSmoke(canvas, button, 1, { light: element.classList.contains("primary") ? 1 : 0 });
     if (!draw) {
       canvas.remove();
       continue;

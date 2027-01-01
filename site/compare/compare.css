@@ -20,7 +20,7 @@ h1, p { margin: 0; }
 
 /* Everything on the first screen sizes itself by the window's height, so it always fits. */
 .first {
-  --row: clamp(28px, 5.8svh, 60px);
+  --row: clamp(27px, 5.5svh, 58px);
   display: flex;
   flex-direction: column;
   justify-content: space-evenly;
@@ -115,6 +115,9 @@ thead img { display: block; width: clamp(26px, 5svh, 40px); height: clamp(26px, 
   .button:hover svg { scale: 1.12; }
 }
 
+/* Room around the button, so it reads as its own step and not as the foot of the chart. */
+.download { margin-top: clamp(24px, 4.4svh, 48px); }
+
 footer { max-width: 760px; margin: 0 auto; padding: 64px 20px 32px; color: var(--text-quiet); font-size: 0.8125rem; }
 footer h2 { margin: 0 0 8px; font-size: 0.9375rem; font-weight: 600; }
 footer ul { margin: 0 0 16px; padding: 0; list-style: none; }
@@ -122,7 +125,7 @@ footer li { margin-bottom: 4px; }
 
 /* Phones: still one chart. Each question runs across, with the four answers under it. */
 @media (max-width: 700px) {
-  .first { --row: clamp(22px, 4.1svh, 36px); padding-inline: 8px; }
+  .first { --row: clamp(21px, 3.8svh, 34px); padding-inline: 8px; }
   table, thead, tbody { display: block; }
   tr { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
   thead td { display: none; }
