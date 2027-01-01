@@ -17,7 +17,7 @@ The published Voice Arena leaderboard scores **Zero Edit Rate** as a 3-of-5
 majority of five language-model judges answering "could this draft be sent as it
 is?". The figure here is **exact string equality**. Ours is far stricter: a single
 capital letter fails a clip. **The two are never comparable**, and no figure from
-this folder may be set beside the 83.5% that Voice Arena reports for Wispr Flow as
+this folder may be set beside a Zero Edit Rate that Voice Arena reports for an app as
 though they measured the same thing.
 
 The set differs as well. The leaderboard reports 761 recordings from 87 speakers;
@@ -69,9 +69,8 @@ redistributed. `setup.sh` fetches it into `vendor/`, which git ignores.
 
 Nothing from it is committed: not the recordings, not the reference texts, and not
 the list of clips that `extract.py` writes, because that list holds the
-references. The one exception is the report, which quotes ten of the 151
-references so that its worst cases can be checked; they are analysis, not a copy
-of the set.
+references. Reports name the worst clips by id and
+never quote them.
 
 ## Run it
 
@@ -90,7 +89,7 @@ PYTHON=vendor/va-venv/bin/python bench/voicearena/run.sh
 
 Each step also runs alone: `extract.py` writes the WAV files and the list of clips,
 `transcribe.py` writes one line of text per clip, `report.py` scores them and
-writes `bench/results/voicearena-<date>.md`. A run that is stopped and started
+writes `vendor/voicearena/report-<date>.md`. A run that is stopped and started
 again skips the clips it already has.
 
 The checks for the scoring run anywhere, without a model:
@@ -125,44 +124,12 @@ That is the rule a `RivalBench` run on a Mac will use, so the two can be
 reconciled; the difference is exactly the clips whose only fault is a line break
 where a space belongs.
 
-## What it found on 2026-12-30
+## Results
 
-The full report is
-[bench/results/voicearena-2026-12-30.md](../results/voicearena-2026-12-30.md), and
-everything below comes from it. All 151 clips, one Linux x86_64 box, CPU only,
-`base.en`, greedy decoding, no audio lost.
+Results on this dataset are kept private. Reports are written to `vendor/`, which git ignores.
 
-| Number | Result |
-|---|---:|
-| Exact Zero Edit Rate | **7 of 151, 4.6%** |
-| Words-only word error rate | **688 of 6,664 words, 10.3%** |
-| Formatting-only gap | **21 clips, an estimated 18.5%** |
-
-Counted with `RivalScoring.swift`'s whitespace-forgiving rule instead, the exact
-figure is 13 of 151, 8.6%; those six extra clips differ only by a line break.
-
-- **Misheard words are the problem, not the writing.** 118 of the 144 failed clips
-  are wrong words, and only 31 clips (20.5%) had no word errors at all. A perfect
-  formatter could therefore rescue at most a fifth of this set.
-- **Formatting would take 4.6% to 18.5% at best**, under a rule that already
-  forgives numbers, ordinals, decimals and casing. That is the size of the prize,
-  and it is an estimate.
-- **Paragraph breaks are a decision, not punctuation.** 20 clips differ only there,
-  and 16 of them broke the text into *more* lines than the reference. Of the 50
-  clips with a paragraph break in the reference, none came out exact, and 92 clips
-  overall had more line breaks than the reference.
-- **One clip looped**: `dict_0023` said the same word 28 times, Whisper's classic
-  failure. It stays in every figure above.
-- **Nothing was lost:** no clip came back empty.
-
-A second full run of all 151 clips came out character for character the same, so
-greedy decoding here is repeatable and these numbers can be checked again.
-
-## Other models on the same clips
-
-[`compare/`](compare/) runs other local speech models over these clips, and over
-the 252 `held-out` LibriSpeech clips, with the same scoring. What it found is in
-[voicearena-models-2026-12-30.md](../results/voicearena-models-2026-12-30.md).
+[`compare/`](compare/) runs other local speech models over these clips, and over the
+`held-out` LibriSpeech clips, with the same scoring.
 
 ## How much is hearing, and how much is editing
 
@@ -170,12 +137,9 @@ the 252 `held-out` LibriSpeech clips, with the same scoring. What it found is in
 python3 bench/voicearena/gap.py small.en=vendor/voicearena/raw/small.en.jsonl
 ```
 
-The references hold what the person meant, not what was said, so even a perfect
-transcript scores 8.97% word errors here. [`gap.py`](gap.py) splits a run's errors into
-numbers, words that only need leaving out, and the rest. It also gives the limit of an
-editor that may only leave words out, and the share of words the person never said, which
-is how rewording would show up. Results for larger models are in
-[voicearena-turbo-2026-12-31.md](../results/voicearena-turbo-2026-12-31.md).
+[`gap.py`](gap.py) splits a run's errors into numbers, words that only need leaving out, and
+the rest. It also gives the limit of an editor that may only leave words out, and the share
+of words the person never said, which is how rewording would show up.
 
 ## How low could it go with perfect cleanup?
 
@@ -195,8 +159,7 @@ not on this computer, because the clips' text may not be sent to anyone. The fin
 
 Measured:
 
-- The engine's rules on the CPU, on the app's own `base.en` weights, on 151 clips
-  from 71 speakers (43.9 minutes) across seven domains.
+- The engine's rules on the CPU, on the app's own `base.en` weights, on the public test split.
 - The exact text, word by word, against the reference a person approved.
 
 Not measured:

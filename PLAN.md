@@ -52,7 +52,7 @@ tap, or 30 s quiet -> type the last phrase, then delete the recording
   text, so a failed phrase or a crash can be repaired from History.
 - What was typed is never changed. If a phrase cannot be typed, the ones after it wait.
 - Phrases only go into the app the session started in.
-- The pause was chosen by [measurement](bench/results/live-stream-2026-12-30.md).
+- The pause was chosen by measurement.
   The 30 seconds were not: they leave time to think before words could be lost.
 
 ### Dropped audio files
@@ -244,7 +244,7 @@ until it has been measured on a named Mac.
 
 | Axis | Best rival today | Cadence today | 2.0 target |
 |---|---|---|---|
-| Zero Edit Rate | 83.5% (Wispr Flow, Voice Arena) | not measured, and not measurable on our clips | above 83.5%, measured by someone other than us |
+| Zero Edit Rate | kept private | not measured, and not measurable on our clips | ahead of the best rival, measured by someone other than us |
 | Burst latency, p95 | about 80 ms claimed, unverified | 91 ms from a trial on a Mac in use | under 80 ms, method published |
 | Peak memory | no rival publishes a figure | 313 MB | 200 MB or less |
 | Network | required by every cloud app | none after setup | none |
@@ -379,8 +379,7 @@ sets their order. Whenever a rule is unsure, the words stay as they were said.
   two corrections.
 - **Line breaks:** the engine starts a line for every segment, which says nothing about
   what the person meant. Only a spoken "new line" or "new paragraph" makes a break.
-- **Measured** on the 151 Voice Arena clips, from saved transcripts: see
-  [bench/results/pipeline-2026-12-30.md](bench/results/pipeline-2026-12-30.md).
+- **Measured** on the public dictation split. Results on this dataset are kept private.
 
 The precedent matters: the personal dictionary fed to the model as an initial prompt
 made accuracy worse by 1.62 points and cost 580 ms, because the model does not take
@@ -498,10 +497,9 @@ and a green pull request, as CLAUDE.md requires.
 
 ### Decisions on the first dictation score (2026-12-30)
 
-`base.en` scored 4.6% exact Zero Edit Rate and 10.3% word error rate on the 151-clip
-public dictation split, on a Linux stand-in for the engine
-([PR #36](https://github.com/koryei/Cadence/pull/36)). Misheard words are most of the
-failures.
+`base.en` was scored on the public dictation split, on a Linux stand-in for the engine
+([PR #36](https://github.com/koryei/Cadence/pull/36)). Misheard words were most of the
+failures. Results on this dataset are kept private.
 
 - **Model:** no decision yet. The owner wants to see a comparison of models first.
   Until then "No bigger model" above is under review, and `base.en` stays the default.
@@ -538,9 +536,8 @@ The owner tried Live Stream Mode on the M5 and found it works well. Queued, not 
    filter that drops them breaks principle 1. Apps cannot switch on macOS Voice
    Isolation themselves; the user picks the microphone mode.
 2. **Show phrases sooner in Live Stream Mode** without more full stops in mid-sentence.
-   A shorter pause alone will not do it: on 51 clips, 0.5 s left a wrong full stop at 21
-   of 40 cuts, against 5 of 16 at 0.7 s (`bench/results/live-stream-2026-12-30.md`, on
-   PR #63). It needs a better sign that a phrase has ended.
+   A shorter pause alone will not do it.
+   It needs a better sign that a phrase has ended.
 
 ### North star for 2.0 (owner, 2026-12-30)
 
@@ -549,7 +546,7 @@ First on all three axes on Apple silicon. These are targets, none is met yet.
 | Axis | Target |
 |---|---|
 | Speed | burst latency under 80 ms |
-| Accuracy | Zero Edit Rate above 83.5% out of the box, ahead of Wispr Flow, Superwhisper and FluidVoice |
+| Accuracy | Zero Edit Rate ahead of Wispr Flow, Superwhisper and FluidVoice |
 | Efficiency | idle under 50 MB (about 22 MB today), 0% idle CPU and GPU, no telemetry, peak within 1.8 GB |
 
 The stronger model may use memory up to the existing 1.8 GB guardrail in
@@ -558,22 +555,17 @@ Which model ships is still decided from the measurements.
 
 ### Feasibility and plan for the three goals (2026-12-30)
 
-First results on the 151-clip public dictation split, on a Linux CPU port, not on a Mac:
-
-| Model | Clips needing no edit (exact) | Words wrong | Best case with perfect formatting |
-|---|---|---|---|
-| `base.en` | 4.6% | 10.3% | 18.5% |
-| `small.en` | 4.6% | 8.3% | 26.5% |
+Results on this dataset are kept private. The verdicts:
 
 | Goal | Verdict |
 |---|---|
 | Efficiency | Reachable. About 22 MB idle and no telemetry today. Peak with a stronger model still needs a Mac figure |
 | Speed, bursts under 80 ms | Plausible with `base.en` and a trimmed encoder. Doubtful with `small.en`. Unmeasured |
-| Accuracy, above 83.5% exact | Not reachable with these models. The published 83.5% is scored by AI judges, so it is also not the same ruler |
+| Accuracy, ahead of the published leader | Not reachable with the models tried then. That figure is scored by AI judges, so it is also not the same ruler |
 
 **Accuracy goal, approved by the owner on 2026-12-30:** beat Wispr Flow,
 Superwhisper and FluidVoice on the same clips, the same Mac and the same scoring.
-This replaces "above 83.5%". A second engine for a non-Whisper model is not yet
+This replaces the earlier leaderboard figure. A second engine for a non-Whisper model is not yet
 approved: show the owner the numbers and ask first.
 
 Order of work. Each step ends in numbers that decide the next:
