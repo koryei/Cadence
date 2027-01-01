@@ -196,6 +196,18 @@ func room(_ seconds: Double) -> [Int16] { noise(seconds, level: -60) }
 /// Barely louder than the room, like a trailing "...please".
 func quietWord(_ seconds: Double = 0.3) -> [Int16] { noise(seconds, level: -52) }
 
+/// A voice in a quiet room: a buzz with overtones whose pitch glides, as in speech.
+func voice(_ seconds: Double, level: Double) -> [Int16] {
+    var phase = 0.0
+    let loudness = pow(10, level / 20) * 32_768
+    return zip(room(seconds), 0...).map { noise, index in
+        let time = Double(index) / 16_000
+        phase += 2 * .pi * (130 + 30 * sin(2 * .pi * 1.5 * time)) / 16_000
+        let buzz = (1...6).reduce(0) { $0 + sin(Double($1) * phase) } / 3.0.squareRoot()
+        return Int16(max(-32_767, min(32_767, Double(noise) + buzz * loudness)))
+    }
+}
+
 // MARK: - Files
 
 /// A folder that disappears with the test.

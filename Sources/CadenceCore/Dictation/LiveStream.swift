@@ -51,6 +51,10 @@ final class LiveStream {
     private(set) var lostEnd: String?
     /// Some words may be missing from the text, so the recording is kept.
     private(set) var mayMissWords = false
+    /// A stock phrase was left out. It nearly always stands for a cough or some other
+    /// noise, so typing goes on, or every cough would end the session. It may have been a
+    /// whisper, so the recording is kept and the entry says that words may be missing.
+    private(set) var leftOutInvented = false
 
     /// - Parameter audio: everything since the first press of the key.
     init(audio: [Int16], app: Int32?, policy: PhrasePolicy, phraseURL: @escaping (Int) -> URL) {
@@ -129,6 +133,9 @@ final class LiveStream {
             transcript, soundSamples: phrase.sampleCount, speechSamples: phrase.speechSamples)
         switch verdict {
         case .nothing: return false
+        case .invented:
+            leftOutInvented = true
+            return false
         case .doubtful:
             mayMissWords = true
             return false

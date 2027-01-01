@@ -189,7 +189,7 @@ public actor DictationSession {
                 guard job.isInterrupted || job.isCancelled else { throw error }
             }
         }
-        guard let transcript = finished, !transcript.isBlank else {
+        guard let transcript = finished, !transcript.isBlank, !transcript.isInvented else {
             guard !job.isCancelled, !isClosed else { throw CancellationError() }
             return nil
         }
@@ -376,7 +376,8 @@ public actor DictationSession {
             sampleCount: sampleCount,
             transcript: Task {
                 let result = try? await engine.transcribe(
-                    url, timeout: Self.timeout(sampleCount: sampleCount))
+                    url, timeout: Self.timeout(sampleCount: sampleCount)
+                ).checked(against: url)
                 dictation.draftInFlight = false
                 try? FileManager.default.removeItem(at: url)
                 if result == nil {
@@ -640,7 +641,8 @@ public actor DictationSession {
         }
 
         var entry = liveEntry(live, of: dictation)
-        entry.mayBeIncomplete = live.gap != nil || live.mayMissWords || dictation.problem != nil
+        entry.mayBeIncomplete =
+            live.gap != nil || live.mayMissWords || live.leftOutInvented || dictation.problem != nil
         entry.timings.releaseToInserted = secondsSince(dictation.released)
         let result: DictationState
         if dictation.ending == .cancelled {
@@ -712,7 +714,8 @@ public actor DictationSession {
             do {
                 let engine = try slot.current ?? launchEngine(in: slot)
                 return try await engine.transcribe(
-                    recording, timeout: Self.timeout(sampleCount: sampleCount))
+                    recording, timeout: Self.timeout(sampleCount: sampleCount)
+                ).checked(against: recording)
             } catch {
                 failure = error
                 stopEngine(slot)

@@ -245,6 +245,21 @@ struct LiveStreamTests {
         #expect(rig.folder.files("wav").count == (isPlausible ? 1 : 0))
     }
 
+    /// Typing stops after missing words, but not after a phrase nobody said.
+    @Test func aStockPhraseInAPauseIsLeftOutAndTypingGoesOn() async throws {
+        let rig = try Rig()
+        await rig.goLive()
+        for answer in ["one", "Thank you.", "two"] {
+            rig.microphone.hear(phrase)
+            await rig.nextRequest().reply(answer)
+        }
+        #expect(await finished(rig) == .inserted)
+        #expect(rig.inserted == ["one", " two"])
+        // It may have been whispered after all.
+        #expect(try await onlyEntry(rig.history).mayBeIncomplete)
+        #expect(rig.folder.files("wav").count == 1)
+    }
+
     // MARK: - Where and whether to type
 
     @Test func withoutAKnownAppNothingIsTyped() async throws {

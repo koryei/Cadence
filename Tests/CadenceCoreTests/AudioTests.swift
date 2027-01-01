@@ -100,6 +100,38 @@ struct SilenceTrackerTests {
     }
 }
 
+struct VoiceCheckTests {
+    /// 8 dB above the room is about as quiet as a voice can be and still be understood.
+    @Test(arguments: [-20.0, -40, -52])
+    func hearsLoudAndQuietVoices(level: Double) {
+        #expect(VoiceCheck.hearsVoice(in: room(0.5) + voice(0.5, level: level) + room(0.5)))
+    }
+
+    @Test(arguments: [-60.0, -45, -25])
+    func steadyNoiseIsNotAVoice(level: Double) {
+        #expect(!VoiceCheck.hearsVoice(in: noise(20, level: level)))
+    }
+
+    @Test func clicksAndRumbleAreNotAVoice() {
+        let clicks = (0..<20).flatMap { _ in speech(0.02) + room(0.13) }
+        #expect(!VoiceCheck.hearsVoice(in: clicks))
+        // A lorry outside: 20 waves a second, far below any voice.
+        let rumble = (0..<32_000).map { Int16(3_000 * sin(2 * .pi * 20 * Double($0) / 16_000)) }
+        #expect(!VoiceCheck.hearsVoice(in: rumble))
+        #expect(!VoiceCheck.hearsVoice(in: [Int16](repeating: 0, count: 32_000)))
+    }
+
+    /// The file is read in pieces, and the voice may be anywhere in it.
+    @Test func findsAVoiceLateInAFile() throws {
+        let folder = try TemporaryFolder()
+        let file = try RecordingFile(creating: folder.url.appendingPathComponent("a.wav"))
+        try file.append(room(20))
+        #expect(try !VoiceCheck.hearsVoice(in: file.url))
+        try file.append(voice(0.3, level: -40))
+        #expect(try VoiceCheck.hearsVoice(in: file.url))
+    }
+}
+
 struct DraftPolicyTests {
     private let policy = DraftPolicy()
     private var paused: SilenceTracker {

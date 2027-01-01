@@ -262,7 +262,8 @@ struct DictationSessionTests {
 
     /// A retry that hears nothing must not invent text either, and the recording
     /// has to stay so the next attempt can still use it.
-    @Test func aRetryThatHearsNothingAddsNoWordsAndKeepsTheRecording() async throws {
+    @Test(arguments: [0.95, 0])
+    func aRetryThatHearsNothingAddsNoWordsAndKeepsTheRecording(noSpeech: Double) async throws {
         let rig = try Rig()
         await rig.press()
         rig.microphone.hear(speech(1))
@@ -275,7 +276,7 @@ struct DictationSessionTests {
         let entry = try await onlyEntry(rig.history)
 
         let retried = Task { try await rig.session.retry(entry.id) }
-        await rig.nextRequest().reply("Thank you.", noSpeech: 0.95)
+        await rig.nextRequest().reply("Thank you.", noSpeech: noSpeech)
         #expect(try await retried.value.outcome == .noWords)
         #expect(try await retried.value.text == nil)
         #expect(rig.folder.files("wav").count == 1)
@@ -412,6 +413,40 @@ struct DictationSessionTests {
         #expect(await rig.result() == .savedToHistoryOnly(.noWords))
         #expect(rig.inserted.isEmpty)
         #expect(rig.folder.files("wav").count == 1)
+    }
+
+    /// `large-v3-turbo` writes this for silence and is sure that somebody spoke.
+    @Test(arguments: ["Thank you.", "Thank you. Thank you.", "."])
+    func aStockPhraseWithoutAVoiceIsNotInserted(phrase: String) async throws {
+        let rig = try Rig()
+        await rig.press()
+        rig.microphone.hear(room(1) + speech(0.1) + room(1))
+        rig.session.release()
+        await rig.nextRequest().reply(phrase)
+        #expect(await rig.result() == .savedToHistoryOnly(.noWords))
+        #expect(rig.inserted.isEmpty)
+        #expect(rig.folder.files("wav").count == 1)
+    }
+
+    @Test(arguments: [-25.0, -52])
+    func aSpokenThankYouIsInserted(level: Double) async throws {
+        let rig = try Rig()
+        await rig.press()
+        rig.microphone.hear(room(0.5) + voice(0.5, level: level) + room(0.1))
+        rig.session.release()
+        await rig.nextRequest().reply("Thank you.")
+        #expect(await rig.result() == .inserted)
+        #expect(rig.inserted == ["Thank you."])
+    }
+
+    /// A whisper has no pitch, so no voice is found in it. Its words must still arrive.
+    @Test func whisperedWordsAreInserted() async throws {
+        let rig = try Rig()
+        await rig.press()
+        rig.microphone.hear(room(0.5) + quietWord(1) + room(0.1))
+        rig.session.release()
+        await rig.nextRequest().reply("Thank you for the lovely flowers.")
+        #expect(await rig.result() == .inserted)
     }
 
     @Test func wordsAreInsertedWhenTheEngineHeardSomebodySpeak() async throws {

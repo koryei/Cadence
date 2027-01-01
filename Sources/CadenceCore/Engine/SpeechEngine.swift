@@ -17,6 +17,9 @@ public struct Transcript: Sendable, Equatable {
     public var noSpeechProbability: Double
     /// The engine reached its length limit, so the end may be missing.
     public var hitLimit: Bool
+    /// The text is what the model writes when nobody spoke, and no voice was heard.
+    /// See `checked(against:)`.
+    private(set) var isInvented = false
 
     public init(text: String, noSpeechProbability: Double = 0, hitLimit: Bool = false) {
         self.text = text
@@ -26,8 +29,8 @@ public struct Transcript: Sendable, Equatable {
 
     var isBlank: Bool { text.isBlank }
 
-    /// True when the engine is so sure nobody spoke that its text cannot be
-    /// words it heard.
+    /// True when the text cannot be words the engine heard: either it is so sure
+    /// that nobody spoke, or the recording says so (`isInvented`).
     ///
     /// The engine drops a window of its own accord, but only when it is unsure
     /// of the words as well: `src/lanes.blood` throws a window away on
@@ -35,11 +38,46 @@ public struct Transcript: Sendable, Equatable {
     /// it can answer "Thank you." with high confidence, and that confidence is
     /// what its own rule lets through. So the app keeps a second opinion.
     /// Nothing is inserted, and the recording stays in history either way.
-    var isPhantom: Bool { noSpeechProbability >= Self.phantomLimit }
+    var isPhantom: Bool { isInvented || noSpeechProbability >= Self.phantomLimit }
 
     /// The engine's own limit on the speech (`0.6`, in `src/lanes.blood`), so
     /// that the two agree on what doubt means.
     static let phantomLimit = 0.6
+
+    /// `large-v3-turbo` is always sure that somebody spoke, so its probability says
+    /// nothing. For silence and noise it writes one of a few stock phrases instead. Such
+    /// a phrase is believed only if there is a voice in the recording.
+    ///
+    /// Any other text is believed without looking, so a voice too quiet to be
+    /// recognised here still gets its words. Somebody who whispers just "Thank you"
+    /// finds the recording in history.
+    func checked(against recording: URL) async -> Transcript {
+        guard isStockPhrase else { return self }
+        // Away from the session, because a dropped file can last for hours.
+        let hearsVoice = await Task.detached(priority: .userInitiated) {
+            // If in doubt, the words count.
+            (try? VoiceCheck.hearsVoice(in: recording)) ?? true
+        }.value
+        var checked = self
+        checked.isInvented = !hearsVoice
+        return checked
+    }
+
+    /// Nothing but phrases, or marks without any word, that the model is known to make up.
+    /// An empty answer is not one of them: that is the engine saying it found no words.
+    var isStockPhrase: Bool {
+        !isBlank && text.lowercased()
+            .split { ".!?,…\n".contains($0) }
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { $0.contains { $0.isLetter || $0.isNumber } }
+            .allSatisfy(Self.stockPhrases.contains)
+    }
+
+    /// The first four are what turbo wrote for 75 of 78 recordings of noise, often several
+    /// times over. The others are well known from Whisper models.
+    private static let stockPhrases: Set = [
+        "thank you", "you", "oh", "ah", "thank you for watching", "thanks for watching",
+    ]
 }
 
 extension String {

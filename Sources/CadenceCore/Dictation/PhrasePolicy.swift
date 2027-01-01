@@ -40,6 +40,8 @@ public struct PhrasePolicy: Sendable, Equatable {
         case words
         /// Not typed, but it could have been a quiet word, so the recording is kept.
         case doubtful
+        /// A stock phrase without a voice. Not typed, but the recording is kept.
+        case invented
         /// Something was said and the engine has no words for it.
         case missing
         /// A sound too short for a word, and no words or impossible ones.
@@ -51,6 +53,8 @@ public struct PhrasePolicy: Sendable, Equatable {
     func judge(_ transcript: Transcript, soundSamples: Int, speechSamples: Int) -> Verdict {
         let words = transcript.text.split(whereSeparator: \.isWhitespace)
             .filter { $0.contains { $0.isLetter || $0.isNumber } }
+        // Without any word, the rules below decide: a sound without words is a gap.
+        if transcript.isInvented, !words.isEmpty { return .invented }
         guard speechSamples < shortestWord else { return words.isEmpty ? .missing : .words }
         if words.isEmpty { return .nothing }
         if Double(words.count) > 2 + AudioFormat.seconds(soundSamples) * fastestSpeech {
