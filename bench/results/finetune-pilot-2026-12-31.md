@@ -5,7 +5,9 @@ figures makes 7.23% word errors on Voice Arena after Cadence's text rules, again
 the untouched model. That gain could still be chance (95% interval: 1.18 points better to
 0.11 worse). Wispr Flow is at 3.75%. **This does not beat it.**
 
-No extra words are added and no more are dropped. The app does not use this model.
+Counted over all clips, it adds no more words and drops no more than `small.en`. Single clips can
+still get worse, and one meaning was turned round (see Limits). The app does not use this model.
+Fine-tuning is paused.
 
 ## The exam: 151 Voice Arena clips, scored once
 
