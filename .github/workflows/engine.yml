@@ -47,3 +47,22 @@ jobs:
           path: ${{ runner.temp }}/engine-downloads
           key: engine-downloads-turbo-${{ hashFiles('scripts/check_engine.sh') }}
       - run: scripts/check_engine.sh "$RUNNER_TEMP/engine-downloads" turbo
+
+  f16:
+    name: TEMPORARY 16-bit turbo
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          d="$RUNNER_TEMP/d"; mkdir -p "$d/b"
+          curl -fL -sS -o "$d/b.tgz" https://github.com/anomalyco/blood/releases/download/v0.0.22/blood-0.0.22-macos-arm64.tar.gz
+          echo "c25990eff1787df0a1be04a66173f5f46c32d0c9c90766ec3b28a70d6f17d5c4  $d/b.tgz" | shasum -a 256 -c -
+          tar -xzf "$d/b.tgz" -C "$d/b"
+          curl -fL -sS -o "$d/m.bin" https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-turbo.bin
+          echo "1fc70f774d38eb169993ac391eea357ef47c88757ef72ee5943879b7e8e2bc69  $d/m.bin" | shasum -a 256 -c -
+          curl -fL -sS -o "$d/jfk.wav" https://raw.githubusercontent.com/ggml-org/whisper.cpp/96ec4d9823e9d0211944172da35f9f29134af990/samples/jfk.wav
+          engine/build.sh --blood "$d/b/blood"
+          python3 engine/test_turbo.py build/engine/whisper_blood "$d/m.bin" "$d/jfk.wav"
