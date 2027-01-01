@@ -84,9 +84,18 @@ class Tuned(ref.Model):
             out.append(ref.TS_BEGIN + max(last, min(round(cut * 50), ref.FULL_CTX)))
         return out + [ref.EOT]
 
+    @staticmethod
+    def given(target):
+        """What the decoder has seen before each piece it should write.
+
+        For a clip without speech that is a time stamp, and not "no speech": the engine always
+        makes the decoder begin with a time stamp, so stopping must be learned from there.
+        """
+        return [ref.SOT, ref.TS_BEGIN] if target[0] == ref.NO_SPEECH else [ref.SOT, *target[:-1]]
+
     def loss(self, pcms, targets):
         longest = max(map(len, targets))
-        given = torch.tensor([[ref.SOT, *t[:-1], *[ref.EOT] * (longest - len(t))] for t in targets])
+        given = torch.tensor([self.given(t) + [ref.EOT] * (longest - len(t)) for t in targets])
         wanted = torch.tensor([t + [IGNORE] * (longest - len(t)) for t in targets])
         cross, allowed = self.cross([self.hear(pcm) for pcm in pcms])
         logits = self.step(given, 0, cross, allowed, [None] * self.dec_layers)

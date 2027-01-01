@@ -184,6 +184,16 @@ class Target(unittest.TestCase):
         from tuned import ref
         self.assertLessEqual(self.model.target([[4.0, 5.0, "a"]], None)[0], ref.TS_BEGIN + 50)
 
+    def test_silence_stops_where_the_engine_starts(self):
+        from tuned import ref
+        target = self.model.target([], None)
+        self.assertEqual(list(zip(self.model.given(target), target)), [(ref.SOT, ref.NO_SPEECH), (ref.TS_BEGIN, ref.EOT)])
+        # The engine lets the decoder stop there, and then writes nothing.
+        low, high, _, _ = ref.next_ranges([ref.TS_BEGIN])
+        self.assertTrue(low <= ref.EOT < high)
+        speech = self.model.target([[0.0, 1.0, "a"]], None)
+        self.assertEqual(self.model.given(speech), [ref.SOT, *speech[:-1]])
+
     def test_silence_is_silence(self):
         from tuned import ref
         self.assertEqual(self.model.target([], None), [ref.NO_SPEECH, ref.EOT])
