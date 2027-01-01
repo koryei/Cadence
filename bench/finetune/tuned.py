@@ -25,6 +25,7 @@ import whisper_ref as ref  # noqa: E402
 
 RATE = 16000
 IGNORE = -100
+SILENCE_WEIGHT = 10.0
 MOST_TOKENS = ref.SAMPLE_LEN - 4  # the engine stops a window at 224
 
 
@@ -89,7 +90,11 @@ class Tuned(ref.Model):
         wanted = torch.tensor([t + [IGNORE] * (longest - len(t)) for t in targets])
         cross, allowed = self.cross([self.hear(pcm) for pcm in pcms])
         logits = self.step(given, 0, cross, allowed, [None] * self.dec_layers)
-        return F.cross_entropy(logits.flatten(0, 1), wanted.flatten(), ignore_index=IGNORE)
+        each = F.cross_entropy(logits.flatten(0, 1), wanted.flatten(), ignore_index=IGNORE, reduction="none")
+        # "There is no speech" is two tokens among hundreds, and would hardly be learned.
+        weight = torch.tensor([[SILENCE_WEIGHT if t[0] == ref.NO_SPEECH else 1.0] * longest for t in targets]).flatten()
+        weight = weight * (wanted.flatten() != IGNORE)
+        return (each * weight).sum() / weight.sum()
 
     # --- Use ------------------------------------------------------------------
 
