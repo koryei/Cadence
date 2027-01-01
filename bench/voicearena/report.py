@@ -3,7 +3,7 @@
     report.py --name base.en
 
 Reads `vendor/voicearena/manifest.json` and the run's `.jsonl`, prints the report
-and writes the same thing to `bench/results/voicearena-<date>.md`.
+and writes the same thing to `vendor/voicearena/report-<date>.md`.
 
 Every figure comes from those two files. The report names what produced the text,
 because a number without that is not evidence of anything.
@@ -275,7 +275,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--name", default="base.en")
     parser.add_argument("--root", type=pathlib.Path, default=ROOT / "vendor/voicearena")
-    parser.add_argument("--out", type=pathlib.Path, help="default: bench/results/voicearena-<date>.md")
+    parser.add_argument("--out", type=pathlib.Path, help="default: vendor/voicearena/report-<date>.md")
     args = parser.parse_args()
 
     clips, heard, details = load(args.name, args.root)
@@ -283,7 +283,7 @@ def main():
         sys.exit(f"{len(heard)} of {len(clips)} clips have text. Finish transcribe.py first.")
     wrote = int(details.get("wall_seconds") or 0)
     text, rows = build(clips, heard, details, wrote)
-    out = args.out or ROOT / "bench/results" / f"voicearena-{details['started'][:10]}.md"
+    out = args.out or args.root / f"report-{details['started'][:10]}.md"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(text)
     print(text)

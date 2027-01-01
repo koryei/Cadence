@@ -13,9 +13,7 @@ decisions. Nothing here changes any of them.
 - **57 products** are listed. No app was installed or run.
 - **The score to beat has moved.** The figure in the earlier plan is out of date.
   On Voice Arena today the best figure on the private clips is Function at 87.64%, and
-- **Most of Cadence's gap looks like wrong words, not formatting.** In a trial run on a
-  copy of the engine's rules, a perfect formatter would take exact matches from 4.6% to
-  about 18.5%.
+- **Most of Cadence's gap looks like wrong words, not formatting.**
 - **One cheap fix stands out:** the engine starts a new line at most sentence ends.
 - **Speed and memory look competitive, but no comparison is like for like.**
 
@@ -155,14 +153,11 @@ that can be sent with no change at all.
 The main evidence for the order is a trial on the 151 public Voice Arena clips, in
 [pull request #36](https://github.com/koryei/Cadence/pull/36) (open, not merged). It
 used a Linux copy of the engine's rules rather than the app, and no tidying rules, so
-treat it as a guide, not a result. Of 144 clips that did not match exactly: 118 had
-wrong words, 20 differed in paragraph breaks, 2 kept a retracted phrase, 1 missed the
-final mark and 3 differed in other ways. A clip with several faults is counted once,
-under the first.
+treat it as a guide, not a result. Results on this dataset are kept private.
 
 | # | Build | Moves | Conflict with PRINCIPLES.md |
 |---:|---|---|---|
-| 1 | **Stop breaking lines at every sentence.** Join the engine's lines into paragraphs. 16 of the 20 paragraph failures had too many breaks. The real engine does this too: its `text_out` writes one line per segment, and Cadence's tidying keeps line breaks (read in the source, not run on a Mac) | Edits | None. Formatting is allowed by principle 3 |
+| 1 | **Stop breaking lines at every sentence.** Join the engine's lines into paragraphs. Most paragraph failures had too many breaks. The real engine does this too: its `text_out` writes one line per segment, and Cadence's tidying keeps line breaks (read in the source, not run on a Mac) | Edits | None. Formatting is allowed by principle 3 |
 | 2 | **Measure the judged score on the real app.** Run PR #36's clips through the app on a Mac and use the five-judge protocol, or submit to Voice Arena. Without it, the gains from items 3 to 10 are guesses | Edits | The judges are cloud models. Acceptable for a test on public clips, never inside the app (principle 2) |
 | 3 | **Use words already on screen** to settle names and terms (window title, file path, nearby text) | Edits; goal 5 | Principle 4: must stay within PLAN's 2 ms. Principle 3: a wrong swap changes what was said, so swap only on a close sound match |
 | 4 | **Built-in list of developer, AI and internet names** | Edits; goal 5 | Principle 3: needs context guards so ordinary words stay |
@@ -206,8 +201,8 @@ The page lists 26 entries, including Claude Quick write 77.10%, Willow 76.44%, G
 75.62%, ChatGPT 64.25% and Perplexity 52.72% (a voice mode that does not type into
 other apps).
 
-- **Ahead of Cadence:** unknown by how much. Cadence is not on the bench. The 4.6% in
-  PR #36 is exact text matching, a different method, and must never be set beside these.
+- **Ahead of Cadence:** unknown by how much. Cadence is not on the bench, and an exact text
+  match is a different method that must never be set beside these.
 - Do not assume a figure in
   this table comes from a model that runs on the Mac.
 
