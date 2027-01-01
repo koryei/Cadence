@@ -103,25 +103,32 @@
 </footer>
 
 <script type="module">
-import { createLiquid } from "../liquid.js?v=dev";
+import { createLiquid, afterFirstPaint } from "../liquid.js?v=dev";
 import { createSmoke, sweep, letters } from "../smoke.js?v=dev";
 
 // The liquid behind the title. It keeps clear of the words and stands still for people
 // who ask for less motion.
 const canvas = document.querySelector("#liquid");
-const liquid = createLiquid(canvas);
+let liquid = null; // made once the page is on screen
+let painted = 0;
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 function draw(now) {
   if (!liquid) return;
+  if (!calm.matches) requestAnimationFrame(draw);
+  if (now - painted < 30) return;
+  painted = now;
   const page = canvas.getBoundingClientRect();
   const clear = ["header img", ".title", ".compare", ".button", "footer"].map((selector) => {
     const box = document.querySelector(selector).getBoundingClientRect();
     return [box.left - 8, box.top - page.top - 4, box.right + 8, box.bottom - page.top + 4];
   });
   liquid.draw({ time: calm.matches ? 8 : now / 1000, calm: clear, portrait: page.height > page.width ? 1 : 0, calmFloor: page.width <= 860 ? 0.1 : 0, scale: 0.6 });
-  if (!calm.matches) requestAnimationFrame(draw);
+  canvas.classList.add("ready");
 }
-requestAnimationFrame(draw);
+afterFirstPaint(() => {
+  liquid = createLiquid(canvas);
+  requestAnimationFrame(draw);
+});
 
 // Ultra: smoke rises through Cadence's column, clears to cream again, and stays moving
 // inside the ULTRA letters.
@@ -130,10 +137,13 @@ const column = compare.querySelector(".column");
 const card = compare.querySelector(".cadence");
 const SWEEP = 3600; // milliseconds
 
+// Built the first time Ultra is chosen, so that a visit that never asks costs nothing.
 // The sweep is soft, so half resolution is plenty. The letters need to be crisp.
-const drawSweep = createSmoke(column.querySelector("canvas"), sweep, 0.6);
-const drawLetters = createSmoke(card.querySelector(".word canvas"), letters, 1);
-if (!drawLetters) compare.classList.add("plain");
+let drawSweep = null, drawLetters = null;
+function prepare() {
+  drawSweep ??= createSmoke(column.querySelector("canvas"), sweep, 0.6);
+  drawLetters ??= createSmoke(card.querySelector(".word canvas"), letters, 1);
+}
 const ease = (x) => (1 - Math.cos(Math.PI * x)) / 2;
 let running = 0;
 
@@ -141,6 +151,7 @@ let running = 0;
 // Going back to Default runs it the other way, a little faster, from wherever it is.
 let level = 0;
 function choose(ultra) {
+  if (ultra) prepare();
   cancelAnimationFrame(running);
   compare.classList.toggle("is-ultra", ultra);
   const from = level;

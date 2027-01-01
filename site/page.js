@@ -1,7 +1,7 @@
 // The moving parts of the landing page: the liquid, and the ribbon of speech that runs
 // through Cadence's pill. The speech is a sample. The microphone is never used.
 
-import { createLiquid } from "./liquid.js?v=dev";
+import { createLiquid, afterFirstPaint } from "./liquid.js?v=dev";
 import { createSmoke, sweep, lettersOnInk } from "./smoke.js?v=dev";
 
 const find = (selector) => document.querySelector(selector);
@@ -199,7 +199,7 @@ function drawBars(time) {
 // ------------------------------------------------------------------ The liquid
 
 const liquidCanvas = find("#liquid");
-let liquid = createLiquid(liquidCanvas);
+let liquid = null; // made once the page is on screen
 // A computer can take the graphics away, for example after sleep. The canvas would
 // turn white, so it hides until they are back.
 liquidCanvas.addEventListener("webglcontextlost", (event) => {
@@ -227,6 +227,7 @@ let isStill = calmMotion.matches;
 let momentum = 0;
 let frame = 0;
 let lastTime = 0;
+let painted = 0;
 
 function draw(now) {
   frame = 0;
@@ -241,7 +242,9 @@ function draw(now) {
     flow += elapsed * momentum * (0.5 + pointer.stir * 0.7);
     ribbonTime += elapsed * momentum;
   }
-  liquid?.draw({
+  if (liquid && now - painted > 30) {
+    painted = now;
+    liquid.draw({
     time: flow,
     voice: pointer.stir * 0.8,
     source: [pointer.x, pointer.y],
@@ -250,8 +253,11 @@ function draw(now) {
     calmFloor: view.calmFloor,
     // The picture is soft, so fewer pixels look the same and save power.
     scale: 0.6,
-  });
+    });
+    liquidCanvas.classList.add("ready");
+  }
   drawRibbon(ribbonTime);
+  ribbon.classList.add("ready");
   drawBars(ribbonTime);
   if (!isStill) wake();
 }
@@ -265,7 +271,8 @@ calmMotion.addEventListener("change", () => {
 });
 
 // Letters are measured, so this has to wait for the typeface.
-document.fonts.load('500 24px "Host Grotesk"').finally(() => {
+afterFirstPaint(() => document.fonts.load('500 24px "Host Grotesk"').finally(() => {
+  liquid = createLiquid(liquidCanvas);
   pointer.x = innerWidth / 2;
   new ResizeObserver(() => {
     measure();
@@ -275,7 +282,7 @@ document.fonts.load('500 24px "Host Grotesk"').finally(() => {
     measure();
     wake();
   });
-});
+}));
 
 // ----------------------------------------------------------------- "Ultra fast"
 

@@ -1,6 +1,6 @@
 // The download page: starts the download, and plays the three steps that follow it.
 
-import { createLiquid } from "../liquid.js?v=dev";
+import { createLiquid, afterFirstPaint } from "../liquid.js?v=dev";
 
 const find = (selector) => document.querySelector(selector);
 const still = matchMedia("(prefers-reduced-motion: reduce)");
@@ -120,7 +120,12 @@ function mark(time) {
 // ----------------------------------------------------------------- Keeping time
 
 const canvas = find("#liquid");
-let liquid = createLiquid(canvas);
+let liquid = null; // made once the page is on screen
+let painted = 0;
+afterFirstPaint(() => {
+  liquid = createLiquid(canvas);
+  wake();
+});
 canvas.addEventListener("webglcontextlost", (event) => {
   event.preventDefault();
   liquid = null;
@@ -159,7 +164,11 @@ function draw(now) {
   }
   show(sceneTime);
   mark(sceneTime);
-  liquid?.draw({ time: flow, calm, scale: 0.6 });
+  if (liquid && (still.matches || now - painted > 30)) {
+    painted = now;
+    liquid.draw({ time: flow, calm, scale: 0.6 });
+    canvas.classList.add("ready");
+  }
   if (!still.matches) wake();
 }
 function wake() {

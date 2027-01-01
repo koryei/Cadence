@@ -144,3 +144,9 @@ export function createLiquid(canvas) {
     },
   };
 }
+
+/// Runs `work` after the page has been painted, so that setting up the graphics never
+/// holds back the words and buttons.
+export function afterFirstPaint(work) {
+  requestAnimationFrame(() => setTimeout(work, 0));
+}

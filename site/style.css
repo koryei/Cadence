@@ -91,18 +91,9 @@ footer p { color: var(--text-quiet); font-size: 0.8125rem; }
   .pill { gap: 3px; }
   }
 
-/* Arrival: the headline first, then what to do. */
-@media (prefers-reduced-motion: no-preference) {
-  @keyframes arrive { from { opacity: 0; filter: blur(10px); translate: 0 0.55em; } }
-  h1 .row > span { animation: arrive 1500ms var(--ease-settle) backwards; }
-  h1 .row:nth-child(1) > :nth-child(2) { animation-delay: 110ms; }
-  h1 .row:nth-child(1) > :nth-child(3) { animation-delay: 220ms; }
-  h1 .row:nth-child(2) > :nth-child(1) { animation-delay: 330ms; }
-  h1 .row:nth-child(2) > :nth-child(2) { animation-delay: 440ms; }
-  h1 .row:nth-child(3) > :nth-child(1) { animation-delay: 550ms; }
-  h1 .row:nth-child(3) > :nth-child(2) { animation-delay: 660ms; }
-  h1 .row:nth-child(3) > :nth-child(3) { animation-delay: 770ms; }
-  .actions { animation: arrive 1500ms 900ms var(--ease-settle) backwards; }
-}
+/* The words and buttons are there at once. Only the moving background arrives after them. */
+#liquid, #ribbon { transition: opacity 700ms ease-out; }
+#liquid:not(.ready), #ribbon:not(.ready) { opacity: 0; }
+
 @media (prefers-reduced-motion: reduce) {
 }
