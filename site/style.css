@@ -22,10 +22,6 @@ button { color: inherit; font: inherit; cursor: pointer; }
 
 .logo { display: block; height: 30px; }
 
-/* The landing page runs on past its first screen; the other pages that use this file do not. */
-body.landing { display: block; min-height: 0; }
-.screen { position: relative; display: grid; grid-template-rows: minmax(0, 1fr) auto; min-height: 100svh; overflow: clip; }
-
 /* The headline and buttons sit in the exact middle of the window. The logo has the space
    above to itself, and the ribbon shares the space below with the last line. */
 body { display: grid; grid-template-rows: minmax(0, 1fr) auto; }

@@ -64,7 +64,7 @@ function keepClear(page) {
 }
 
 function measure() {
-  const page = find(".screen").getBoundingClientRect();
+  const page = document.body.getBoundingClientRect();
   const box = pill.getBoundingClientRect();
   const density = Math.min(devicePixelRatio || 1, 2);
   const font = page.width < 700 ? 18 : Math.min(28, page.width / 62);
