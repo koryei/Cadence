@@ -90,7 +90,6 @@ thead img { display: block; width: clamp(26px, 5svh, 40px); height: clamp(26px, 
 
 /* The same button as on the home page. */
 .button {
-  --from: 50%;
   position: relative;
   isolation: isolate;
   overflow: hidden;
@@ -111,33 +110,10 @@ thead img { display: block; width: clamp(26px, 5svh, 40px); height: clamp(26px, 
 .button svg { width: 22px; height: 22px; transition: scale 1100ms var(--ease-weight); }
 .button:active { scale: 0.965; transition-duration: 200ms; }
 .fill { position: absolute; inset: 0; z-index: -1; }
-.fill i {
-  position: absolute;
-  left: var(--from);
-  top: 100%;
-  width: 240%;
-  aspect-ratio: 1;
-  border-radius: 46% 54% 52% 48% / 52% 47% 53% 48%;
-  translate: -50% -50%;
-  scale: 0;
-  transition: scale 1100ms var(--ease-weight), rotate 1600ms var(--ease-weight);
-}
-.fill i:nth-child(1) { background: var(--blue); transition-delay: 270ms; }
-.fill i:nth-child(2) { border-radius: 50%; background: var(--cream); transition-delay: 180ms; }
-.fill i:nth-child(3) { background: var(--red); transition-delay: 90ms; }
-.fill i:nth-child(4) { background: var(--orange); }
+.fill canvas { display: block; width: 100%; height: 100%; }
 @media (hover: hover) {
   .button:hover svg { scale: 1.12; }
-  .button:hover .fill i { scale: 1; rotate: 50deg; transition-duration: 1700ms, 2600ms; }
-  .button:hover .fill i:nth-child(1) { transition-delay: 0ms; }
-  .button:hover .fill i:nth-child(2) { transition-delay: 170ms; }
-  .button:hover .fill i:nth-child(3) { transition-delay: 330ms; }
-  .button:hover .fill i:nth-child(4) { transition-delay: 520ms; }
 }
-.button:active .fill i { scale: 1; transition-duration: 900ms; }
-
-/* Room around the button, so it reads as its own step and not as the foot of the chart. */
-.download { margin-top: clamp(16px, 3.6svh, 40px); }
 
 footer { max-width: 760px; margin: 0 auto; padding: 64px 20px 32px; color: var(--text-quiet); font-size: 0.8125rem; }
 footer h2 { margin: 0 0 8px; font-size: 0.9375rem; font-weight: 600; }
@@ -170,6 +146,4 @@ footer li { margin-bottom: 4px; }
   .compare .ultra-only, .compare.is-ultra .normal-only, .compare.is-ultra .ultra-only { translate: none; filter: none; transition-delay: 0ms; }
   .switch::before, .switch label, .button, .button svg { transition: none; }
   .button:active, .button:hover svg { scale: none; }
-  .fill i:nth-child(-n + 3) { display: none; }
-  .fill i { transition: none !important; }
 }

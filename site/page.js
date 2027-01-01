@@ -2,7 +2,7 @@
 // through Cadence's pill. The speech is a sample. The microphone is never used.
 
 import { createLiquid } from "./liquid.js?v=dev";
-import { createSmoke, sweep, lettersOnInk } from "./smoke.js?v=dev";
+import { createSmoke, smokeButtons, sweep, lettersOnInk } from "./smoke.js?v=dev";
 
 const find = (selector) => document.querySelector(selector);
 const calmMotion = matchMedia("(prefers-reduced-motion: reduce)");
@@ -277,18 +277,7 @@ document.fonts.load('500 24px "Host Grotesk"').finally(() => {
   });
 });
 
-// ----------------------------------------------------------------- The buttons
-
-// The liquid wells up where the pointer comes in, and drains where it leaves.
-for (const button of document.querySelectorAll(".button")) {
-  for (const name of ["pointerenter", "pointerleave", "pointerdown"]) {
-    button.addEventListener(name, (event) => {
-      const box = button.getBoundingClientRect();
-      const across = Math.min(1, Math.max(0, (event.clientX - box.left) / box.width));
-      button.style.setProperty("--from", `${across * 100}%`);
-    });
-  }
-}
+smokeButtons();
 
 // ----------------------------------------------------------------- "Ultra fast"
 
