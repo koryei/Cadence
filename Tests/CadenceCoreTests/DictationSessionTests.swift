@@ -61,6 +61,14 @@ final class Rig: Sendable {
         fatalError("The session went away")
     }
 
+    /// Answers every request until cancelled, as a real engine does. For sounds in which
+    /// Cadence may or may not find a pause to draft in before it notices the release.
+    func answerAll(with text: String) -> Task<Void, Never> {
+        Task { [requests] in
+            for await request in requests { request.reply(text) }
+        }
+    }
+
     @discardableResult
     func result() async -> DictationState { await state(\.isFinal) }
 
@@ -484,9 +492,12 @@ struct DictationSessionTests {
     func aSpokenThankYouIsInserted(level: Double) async throws {
         let rig = try Rig()
         await rig.press()
+        let answers = rig.answerAll(with: "Thank you.")
+        defer { answers.cancel() }
+        // At -52 only the loudest moment of the voice stands out, and the rest of it looks
+        // like a pause.
         rig.microphone.hear(room(0.5) + voice(0.5, level: level) + room(0.1))
         rig.session.release()
-        await rig.nextRequest().reply("Thank you.")
         #expect(await rig.result() == .inserted)
         #expect(rig.inserted == ["Thank you."])
     }
