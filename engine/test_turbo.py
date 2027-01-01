@@ -20,8 +20,8 @@ import wave
 from pathlib import Path
 
 TIMEOUT = 600  # seconds; a virtual GPU is slow, and only a hang takes this long
-# Average log-probability per token. Both sides round differently, but not by this much.
-TOLERANCE = 0.03
+# Average log-probability per token. In the first runs on a Mac both sides agreed to about 0.0003.
+TOLERANCE = 0.01
 options = None
 
 
