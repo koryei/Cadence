@@ -125,6 +125,21 @@ renewed.
 | Trust the signature, not the site | An update is installed only if it is signed with the certificate of the running app, so taking over the site or the downloads is not enough |
 | Sign every release with the same free, self-made certificate | Intended to keep Accessibility permission across updates. Must be tested |
 
+### Default mode for 2.0 (owner, 2027-01-01)
+
+Two modes, with no model names in Settings: **Default** (best accuracy) and **Ultra Fast**
+(the `base.en` engine). The evidence is in [docs/DEFAULT_MODE_BLUEPRINT.md](docs/DEFAULT_MODE_BLUEPRINT.md).
+
+- Default uses large-v3-turbo, encodes only real sound, and transcribes finished clauses at
+  pauses while the key is held. **This lifts the rule above against joining pieces, for
+  Default only**, with tests for lost or repeated words at the joins.
+- A small model marks words keep or drop. Training it is approved.
+- Numbers and symbols may be written as figures. A word may be swapped only for an exact
+  sound-alike from the personal dictionary or the words on screen.
+- Aims, not yet proven: under 100 ms from release to text, about 100 to 150 MB of private
+  memory at peak and 22 MB idle. Model files read in place do not count toward 1.8 GB.
+- No 2.0 release until Default meets the private accuracy target.
+
 ## Build order
 
 ### Step 1: speed test

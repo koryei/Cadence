@@ -2,7 +2,7 @@
 
 **Verdict: not as written. Change the speech model and how cleanup works before building.**
 
-- **Accuracy:** under 3.75% is *possible on paper* with Whisper large-v3-turbo, and not with
+- **Accuracy:** the private accuracy target is *possible on paper* with Whisper large-v3-turbo, and not with
   Parakeet v3. No cleanup model we tried gets close to it.
 - **Speed:** the two-stage design does not reach 100 ms on an M5. The best measured parts add
   up to about 160 ms, with the weakest cleanup model. It does fit the existing 500 ms limit.
@@ -16,7 +16,7 @@
 
 Measured on the 151 Voice Arena clips (CC BY-NC-4.0; no sound or text of it is stored here),
 from saved transcripts, after the text rules on `main` at 2b98ed2. Dev is 76 clips, held is 75.
-Wispr Flow's 3.75% is from its saved run (dev 4.26%, held 3.24%).
+The target's figure is kept private.
 
 A "perfect guarded editor" sees the answer, but may only make the allowed edits: leave out
 fillers, repeats and spoken corrections, and write numbers and symbols the usual way. It is a
@@ -79,7 +79,7 @@ small to rank them. The only one fast enough to come near 100 ms, the 1.5B, gain
 - The instruction was improved once on dev clips. More work could help; closing the rest of the
   gap by instructions alone looks unlikely. That is a judgement, not a measurement.
 
-### Is under 3.75% reachable? The owner's choice
+### Is the target reachable?
 
 **Not with what we have today. Possible in principle with turbo**, if most correctable errors
 are really corrected. Each relaxation lowers turbo's limit and makes the target easier:
@@ -211,21 +211,26 @@ earlier, after its v2 returned nothing for one clip.
 | 6 | Word marker: a one-day trial on the CPU, **if training is approved** | Under 1 point won on dev |
 | 7 | Marker in the app, with the guard and a time limit: too slow means plain text | Any dropped "not" in the tests |
 | 8 | Default and Ultra Fast in Settings, models fetched at setup | |
-| 9 | Final check on **new** clips, then 2.0 | Not under 3.75% |
+| 9 | Final check on **new** clips, then 2.0 | Target not met |
 
 **Steps 2 to 4 are the fastest useful prototype** and improve accuracy whatever happens with cleanup.
-Step 9 matters because these 151 clips have been used for many choices, and because a true 3.7% and
-3.75% cannot be told apart with them.
+Step 9 matters because these 151 clips have been used for many choices, and because differences of a
+few hundredths of a point cannot be seen with them.
 
-## 6. Decisions for the owner
+## 6. The owner's decisions (2027-01-01)
 
-1. Is writing numbers and symbols the usual way an allowed edit? Without it, the target is out of reach.
-2. Any relaxation from the table in part 1? Recommended: only swaps to the person's own dictionary words.
-3. May we train a small word marker?
-4. Is 100 ms a target for Default, or is the 500 ms limit enough until accuracy is met?
-5. Does the 1.8 GB limit count model files held in memory, or only what macOS charges to the app?
-6. May Default join pieces transcribed at pauses? It is needed for 100 ms on longer dictations, and goes
-   against the present rule that protects words at the joins.
+Made after this report. They are recorded in [PLAN.md](../PLAN.md).
+
+1. Numbers and symbols may be written as figures, with context guards.
+2. A misheard word may be swapped only for an exact sound-alike from the personal dictionary or
+   the words on screen.
+3. Training a small keep/drop word marker is approved.
+4. Default must insert text in under 100 ms after release.
+5. Private working memory should stay around 100 to 150 MB at peak and about 22 MB idle. Model
+   files read in place do not count toward the 1.8 GB limit.
+6. Default may join clauses transcribed at pauses, with tests for lost or repeated words.
+
+None of the speed or memory aims in 4 and 5 is proven for turbo yet.
 
 ## Not measured
 

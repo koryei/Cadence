@@ -5,8 +5,8 @@
 A free, open-source Mac dictation app. Hold a key, speak English, release, and text appears at the cursor.
 Everything runs on the Mac, with no network after a one-time model download.
 
-**Targets:** word error rate (WER) under 3.75% on a 151-clip public dictation set, where the best
-commercial rival scores 3.75%; under 100 ms from key release to text; about 22 MB when idle.
+**Targets:** word error rate (WER) under a private target on a 151-clip public
+dictation set; under 100 ms from key release to text; about 22 MB when idle.
 **Hard limits:** 500 ms from release to text; 1.8 GB peak memory; 50 MB idle; native code only.
 **Faithfulness:** the app may leave out fillers, false starts and words the speaker took back, and fix
 punctuation, capitals and the writing of numbers. It may never add or swap words, or lose a "not".
@@ -104,5 +104,5 @@ The design as written misses both targets: about 160 ms at best, and no tested m
 4. Could several guesses from the speech model (n-best or word confidence) safely fix near-identical
    spellings without breaking the no-swapped-words rule?
 5. How would you commit text at pauses so that a late correction never leaves wrong text behind?
-6. With 151 clips, what test would show convincingly that we beat 3.75%?
+6. With 151 clips, what test would show convincingly that we meet the target?
 7. What have we missed that would sink this plan?
