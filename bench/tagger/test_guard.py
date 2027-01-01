@@ -2,6 +2,7 @@
 
     python3 bench/tagger/test_guard.py
 """
+import random
 import unittest
 
 import guard
@@ -49,6 +50,83 @@ class HardRules(unittest.TestCase):
     def test_scores_must_match_the_words(self):
         with self.assertRaises(ValueError):
             guard.decide(["one", "two"], [1.0], 0.5)
+
+
+def lone_triggers(tokens, dropped):
+    """Dropped triggers with no dropped word of substance just before them.
+
+    Written on its own, without the guard's helpers, so that it can catch a fault in them.
+    """
+    names, found = [guard.plain(t) for t in tokens], []
+    phrases = ("no wait", "wait no", "sorry", "i mean", "actually", "scratch that", "make that", "or rather")
+    cues = set(" ".join(phrases).split())
+    for phrase in phrases:
+        size = len(phrase.split())
+        for i in range(len(names) - size + 1):
+            if " ".join(names[i:i + size]) != phrase or not any(dropped[i:i + size]):
+                continue
+            j = i
+            while j and dropped[j - 1]:
+                j -= 1
+            if not all(dropped[i:i + size]) or not set(names[j:i]) - cues - guard.HESITATIONS - guard.FILLERS:
+                found.append(phrase)
+    return found
+
+
+class CoupledSpans(unittest.TestCase):
+    """A spoken correction goes together with the abandoned words before it, or stays."""
+
+    def test_the_pair_goes_together(self):
+        for text, drop, left in [
+                ("Meet at seven, sorry, eight.", {2, 3}, "Meet at eight."),
+                ("Ask Ines, I mean, Ravi to call.", {1, 2, 3}, "Ask Ravi to call."),
+                ("Pay forty, actually, fifty dollars.", {1, 2}, "Pay fifty dollars."),
+                ("Pay forty, no, um, wait, fifty dollars.", {1, 2, 3, 4}, "Pay fifty dollars."),
+                ("Pay forty, sorry, I mean, fifty dollars.", {1, 2, 3, 4}, "Pay fifty dollars.")]:
+            self.assertEqual(after(text, drop), left)
+
+    def test_a_trigger_never_goes_alone(self):
+        for text, drop in [("Meet at seven, sorry, eight.", {3}), ("I mean, it was fine.", {0, 1}),
+                           ("Actually, the train is late.", {0}), ("It was, like, actually, good", {2, 3}),
+                           ("Pay forty, no wait, fifty dollars.", {2, 3})]:
+            tokens = text.split()
+            dropped = guard.decide(tokens, [float(i in drop) for i in range(len(tokens))], 0.5)
+            self.assertEqual(lone_triggers(tokens, dropped), [], text)
+
+    def test_half_a_pair_changes_nothing(self):
+        text = "Pay forty, no wait, fifty dollars."
+        for drop in ({1}, {1, 2}, {1, 3}, {2}, {3}):
+            self.assertEqual(after(text, drop), text)
+
+    def test_nothing_goes_without_words_in_their_place(self):
+        text = "Meet at seven, no wait"
+        self.assertEqual(after(text, {2, 3, 4}), text)
+
+    def test_a_trigger_that_points_back_keeps_both_sides(self):
+        text = "Bring Ines, Ravi, or rather both of them."
+        self.assertEqual(after(text, {2, 3, 4}), text)
+
+    def test_quoted_words_stay(self):
+        for text, drop in [("Type the word sorry in the field", {3}), ("He says um a lot", {2}),
+                           ("Type the words scratch that in the field", {2, 3, 4}),
+                           ("The gap between like and as", {3})]:
+            self.assertEqual(after(text, drop), text)
+        self.assertEqual(after("She said, um, that it works", {2}), "She said that it works")
+
+    def test_no_model_can_break_the_rule(self):
+        r = random.Random(3)
+        parts = ("no wait|wait no|sorry|I mean|actually|scratch that|make that|or rather|um|uh|like|you know|"
+                 "seven|the red one|Ravi|not|only|don't|no|both|send it|send it|the|the").split("|")
+        for _ in range(20000):
+            tokens = " ".join(r.choices(parts, k=r.randint(2, 9))).split()
+            dropped = guard.decide(tokens, [float(r.random() < 0.8) for _ in tokens], 0.5)
+            self.assertEqual(lone_triggers(tokens, dropped), [], (tokens, dropped))
+            self.assertFalse(any(d and guard.is_protected(t) for t, d in zip(tokens, dropped)))
+
+    def test_words_said_again_may_go_beside_a_protected_word(self):
+        self.assertEqual(after("The the only key", {0}), "The only key")
+        self.assertEqual(after("I was I was never told", {0, 1}), "I was never told")
+        self.assertEqual(after("Do not open open it", {3}), "Do not open it")
 
 
 class Marks(unittest.TestCase):
