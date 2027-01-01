@@ -1,0 +1,621 @@
+diff --git a/gate0/stage_run.blood b/gate0/stage_run.blood
+index 617a7cb..ef0f475 100644
+--- a/gate0/stage_run.blood
++++ b/gate0/stage_run.blood
+@@ -93,17 +93,17 @@ pub fn run_stage_enc(model: str, wav: str, first: str, n: str, dir: str) needs {
+     // Conv stem and encoder output from the reference x1.
+     en.x1.buf.write(en.x1.off, read_file(g, "$dir/x1.bin")?)?
+     let e2 = g.begin()?
+-    en.enc_conv(e2, m)?
++    en.enc_conv(e2, m, wb.CTX)?
+     finish(e2)?
+     dump(en.conv.buf, en.conv.off, td, "$dir/conv.bin")?
+     let e_blocks = g.begin()?
+-    en.enc_blocks(e_blocks, m)?
++    en.enc_blocks(e_blocks, m, wb.CTX, false)?
+     finish(e_blocks)?
+     dump(en.y.buf, en.y.off, td, "$dir/enc.bin")?
+     // Cross K and V from the reference encoder output.
+     en.y.buf.write(en.y.off, read_file(g, "$dir/xenc.bin")?)?
+     let e3 = g.begin()?
+-    en.enc_cross(e3, m, slot)?
++    en.enc_cross(e3, m, slot, wb.CTX)?
+     finish(e3)?
+     let slot_bytes = en.slot_stride.to_u64() * 2
+     dump(en.kc, slot.to_u64() * slot_bytes, slot_bytes, "$dir/ckh.bin")?
+diff --git a/src/enc_attn.blood b/src/enc_attn.blood
+index 6309948..7304c93 100644
+--- a/src/enc_attn.blood
++++ b/src/enc_attn.blood
+@@ -5,10 +5,14 @@ namespace wb
+ priv const EA_QUERIES: u32 = 128
+ 
+ @derive(Copy)
+-pub struct EncAttnPipes { priv attn: Pipe }
++pub struct EncAttnPipes { priv attn: Pipe, priv tail: Pipe }
+ 
+ pub fn EncAttnPipes.open(g: Gpu, l: Lanes) -> EncAttnPipes needs { GpuSys } fails { GpuError } {
+-    EncAttnPipes { attn: g.pipeline("enc_attn", l.consts(false, false))? }
++    let c = l.consts(false, false)
++    EncAttnPipes {
++        attn: g.pipeline("enc_attn", [c[0], c[1], c[2], c[3], 0u32])?,
++        tail: g.pipeline("enc_attn", [c[0], c[1], c[2], c[3], 1u32])?,
++    }
+ }
+ 
+ /// out = softmax(q k / 8) v per 64-wide head, no mask. q, k, v, and out are f32
+@@ -24,6 +28,21 @@ pub fn EncAttnPipes.enc(p: EncAttnPipes, e: Enc, q: At, k: At, v: At, out: At, n
+     e.dispatch([(n_tok + EA_QUERIES - 1) / EA_QUERIES, n_heads, n_win], [256u32, 1u32, 1u32])?
+ }
+ 
++/// The same for one window of which only the first `n_tok` positions were encoded. The keys and values
++/// of positions `n_tok` to `n_all` come from `tail_k` and `tail_v`, half [head][n_all][64].
++pub fn EncAttnPipes.enc_tail(p: EncAttnPipes, e: Enc, q: At, k: At, v: At, tail_k: At, tail_v: At, out: At, n_tok: u32, n_all: u32, n_heads: u32) needs { GpuSys } fails { GpuError } {
++    if n_tok < 16 || n_tok > n_all { fail GpuError { message: "enc_attn needs 16 to $n_all tokens, got $n_tok" } }
++    e.pipe(p.tail)?
++    e.buf(0, q.buf, q.off)?
++    e.buf(1, k.buf, k.off)?
++    e.buf(2, v.buf, v.off)?
++    e.buf(3, out.buf, out.off)?
++    e.params(4, [n_tok, n_heads, 1u32, n_all])?
++    e.buf(5, tail_k.buf, tail_k.off)?
++    e.buf(6, tail_v.buf, tail_v.off)?
++    e.dispatch([(n_tok + EA_QUERIES - 1) / EA_QUERIES, n_heads, 1u32], [256u32, 1u32, 1u32])?
++}
++
+ @derive(Copy)
+ pub struct DecAttnPipes { priv attn: Pipe }
+ 
+diff --git a/src/enc_ops.blood b/src/enc_ops.blood
+index 61ad590..cb3f05f 100644
+--- a/src/enc_ops.blood
++++ b/src/enc_ops.blood
+@@ -5,7 +5,7 @@ namespace wb
+ priv const LN_EPS: f32 = 0.00001
+ 
+ @derive(Copy)
+-pub struct OpsPipes { priv add_ln: Pipe, priv add_ln_wide: Pipe, priv kv_store: Pipe, priv mel_window: Pipe, priv unfold2: Pipe, priv embed: Pipe, priv embed_q8: Pipe, priv pick: Pipe, priv advance: Pipe }
++pub struct OpsPipes { priv add_ln: Pipe, priv add_ln_wide: Pipe, priv kv_store: Pipe, priv kv_tail: Pipe, priv mel_window: Pipe, priv unfold2: Pipe, priv embed: Pipe, priv embed_q8: Pipe, priv pick: Pipe, priv advance: Pipe }
+ 
+ pub fn OpsPipes.open(g: Gpu, l: Lanes) -> OpsPipes needs { GpuSys } fails { GpuError } {
+     let c = l.consts(false, false)
+@@ -13,6 +13,7 @@ pub fn OpsPipes.open(g: Gpu, l: Lanes) -> OpsPipes needs { GpuSys } fails { GpuE
+         add_ln: g.pipeline("add_ln", c)?,
+         add_ln_wide: g.pipeline("add_ln_wide", c)?,
+         kv_store: g.pipeline("kv_store", c)?,
++        kv_tail: g.pipeline("kv_tail", c)?,
+         mel_window: g.pipeline("mel_window", c)?,
+         unfold2: g.pipeline("unfold2", c)?,
+         embed: g.pipeline("embed_tok", c)?,
+@@ -48,14 +49,29 @@ pub fn OpsPipes.enc_kv_store(p: OpsPipes, e: Enc, x: At, cache: At, slots: At, p
+     e.dispatch([n_heads, (n_rows + 3) / 4, 1u32], [64u32, 4u32, 1u32])?
+ }
+ 
+-/// x1 [3000, conv1_width(n_mels)] from log-mel frames `first` to `first + n` (n <= 3000), normalized with gmax.
+-pub fn OpsPipes.enc_mel_window(p: OpsPipes, e: Enc, logmel: At, x1: At, n_mels: u32, first: u32, n: u32, gmax: f32) needs { GpuSys } fails { GpuError } {
+-    if n > 3000 { fail GpuError { message: "mel_window: $n frames, at most 3000" } }
++/// Copies tokens `from` to `cap` of all `n_heads` heads (of every layer together) from `src` to `dst`.
++pub fn OpsPipes.enc_kv_tail(p: OpsPipes, e: Enc, src: At, dst: At, from: u32, cap: u32, n_heads: u32) needs { GpuSys } fails { GpuError } {
++    if from >= cap { fail GpuError { message: "kv_tail: nothing to copy from $from to $cap" } }
++    e.pipe(p.kv_tail)?
++    e.buf(0, src.buf, src.off)?
++    e.buf(1, dst.buf, dst.off)?
++    e.params(2, [from, cap, n_heads])?
++    e.dispatch([n_heads, (cap - from + 3) / 4, 1u32], [64u32, 4u32, 1u32])?
++}
++
++/// How log-mel values become the encoder's input: (max(value, floor) + shift + 4) / 4, and `fill` after
++/// the end of the sound.
++@derive(Copy)
++pub struct Loudness { pub floor: f32, pub shift: f32, pub fill: f32 }
++
++/// x1 [rows, conv1_width(n_mels)] from log-mel frames `first` to `first + n` (n <= 3000).
++pub fn OpsPipes.enc_mel_window(p: OpsPipes, e: Enc, logmel: At, x1: At, n_mels: u32, first: u32, n: u32, loud: Loudness, rows: u32) needs { GpuSys } fails { GpuError } {
++    if n > 3000 || rows > 3000 { fail GpuError { message: "mel_window: $n frames in $rows rows, at most 3000" } }
+     e.pipe(p.mel_window)?
+     e.buf(0, logmel.buf, logmel.off)?
+     e.buf(1, x1.buf, x1.off)?
+-    e.params(2, [first, n, n_mels, conv1_width(n_mels), (gmax - 8.0f32).to_bits()])?
+-    e.dispatch([conv1_width(n_mels) / 64, 750u32, 1u32], [64u32, 4u32, 1u32])?
++    e.params(2, [first, n, n_mels, conv1_width(n_mels), loud.floor.to_bits(), loud.shift.to_bits(), loud.fill.to_bits()])?
++    e.dispatch([conv1_width(n_mels) / 64, (rows + 3) / 4, 1u32], [64u32, 4u32, 1u32])?
+ }
+ 
+ /// x2 [n_out, 3 * n_ch] from h [n_in, n_ch] for a 3-tap convolution with step `step`.
+diff --git a/src/encoder.blood b/src/encoder.blood
+index c677d40..1d86418 100644
+--- a/src/encoder.blood
++++ b/src/encoder.blood
+@@ -1,9 +1,23 @@
+ /// The audio encoder (PLAN.md 5.7): one 30 s window per command buffer, from the log-mel frames
+ /// to the cross-attention K and V cache of one slot.
++///
++/// Whisper always looks at 30 seconds, and after a short dictation most of that is silence. Large
++/// models take long to encode it. So for them, 30 seconds of silence are encoded once, and the keys
++/// and values of every layer are kept (`learn_silence`). From then on only the real sound is encoded.
++/// Where it would look at the silence after it, it looks at the kept keys and values.
+ namespace wb
+ 
+ priv const WIN: u32 = 3000
+-priv const CTX: u32 = 1500
++pub const CTX: u32 = 1500
++/// Positions of silence, 20 ms each, that are still encoded after the real sound.
++priv const AFTER_SOUND: u32 = 8
++/// `enc_attn` needs at least this many.
++priv const LEAST_CTX: u32 = 16
++/// With kept silence, the loudest point of a recording is moved to this level (log10), so that the
++/// silence after it is the same for every recording. 1.5 is about the level of ordinary speech.
++priv const PEAK: f32 = 1.5
++/// But no recording is made more than 30 dB louder, or the noise of an empty one would look like speech.
++priv const MOST_GAIN: f32 = 3.0
+ /// Decoder layers whose cross K and V are made together. Two fit in the memory the blocks need anyway.
+ priv const CROSS_GROUP: u64 = 2
+ 
+@@ -35,6 +49,9 @@ pub struct Encoder {
+     /// Cross K and V before half, f32 [CROSS_GROUP][1500][d].
+     priv ck: At
+     priv cv: At
++    /// The kept silence: of every encoder layer K and V, half [head][1500][64] each, and then the K and
++    /// the V cache of one slot. None: every window is encoded in full, as the small models do.
++    pub silence: Option<At>
+     priv slots: Buf
+     priv zero: Buf
+     priv mm: EncMatmulPipes
+@@ -44,6 +61,24 @@ pub struct Encoder {
+ 
+ priv fn at0(b: Buf) -> At { At { buf: b, off: 0 } }
+ 
++/// Bytes of K, or V, of one layer over a whole window in half.
++priv fn layer_bytes(c: Config) -> u64 { CTX.to_u64() * c.d.to_u64() * 2 }
++
++/// Bytes of `Encoder.silence`.
++pub fn silence_bytes(c: Config) -> u64 { 2 * (c.n_audio_layer + c.n_text_layer).to_u64() * layer_bytes(c) }
++
++/// How many positions to encode for `n` frames of real sound when the silence is kept.
++pub fn real_positions(n: u32) -> u32 {
++    let ctx = (n + 1) / 2 + AFTER_SOUND
++    if ctx < LEAST_CTX { LEAST_CTX } else if ctx > CTX { CTX } else { ctx }
++}
++
++/// The loudness of a recording whose highest log-mel value is `gmax`, when the silence is kept.
++pub fn level_loudness(gmax: f32) -> Loudness {
++    let shift = if PEAK - gmax < MOST_GAIN { PEAK - gmax } else { MOST_GAIN }
++    Loudness { floor: PEAK - 8.0f32 - shift, shift: shift, fill: (PEAK - 8.0f32 + 4.0f32) / 4.0f32 }
++}
++
+ /// The intermediate results share one buffer, because most are never needed at the same time. It is
+ /// used in columns of one [1500, d] array each. Every row below starts after a barrier, so nothing
+ /// in it is overwritten while a kernel still reads it:
+@@ -93,6 +128,7 @@ pub fn Encoder.open(g: Gpu, m: Model, l: Lanes, n_slots: u32) -> Encoder needs {
+         g: At { buf: work, off: 2 * td },
+         ck: At { buf: work, off: 2 * td },
+         cv: At { buf: work, off: (2 + CROSS_GROUP) * td },
++        silence: match m.silence { .Some(off) => .Some(At { buf: m.weights, off: off }), .None => .None },
+         slots: slots,
+         zero: g.buffer(16)?,
+         mm: EncMatmulPipes.open(g, l)?,
+@@ -117,59 +153,80 @@ pub fn Encoder.fit(mut en: Encoder, g: Gpu, n_slots: u32) needs { GpuSys } fails
+     en.n_slots = n_slots
+ }
+ 
++/// How many positions `run` encodes for `n` frames of sound.
++pub fn Encoder.positions(en: Encoder, n: u32) -> u32 { if en.silence is .Some(_) { real_positions(n) } else { CTX } }
++
+ /// Group 1: x1 from mel frames `first` to `first + n`.
+ pub fn Encoder.enc_window(en: Encoder, e: Enc, mel: Mel, first: u32, n: u32) needs { GpuSys } fails { GpuError } {
+     if n == 0 || n > WIN || first.to_u64() + n.to_u64() > mel.n_frames.to_u64() {
+         fail GpuError { message: "window $first + $n is outside the ${mel.n_frames} mel frames" }
+     }
+-    en.ops.enc_mel_window(e, at0(mel.buf), en.x1, mel.n_mels, first, n, mel.gmax)?
++    let loud = if en.silence is .Some(_) { level_loudness(mel.gmax) } else { Loudness { floor: mel.gmax - 8.0f32, shift: 0.0, fill: 0.0 } }
++    en.ops.enc_mel_window(e, at0(mel.buf), en.x1, mel.n_mels, first, n, loud, 2 * en.positions(n))?
+     e.barrier()?
+ }
+ 
+-/// Groups 2 to 4: x1 to the output of the two convolutions in `conv`.
+-pub fn Encoder.enc_conv(en: Encoder, e: Enc, m: Model) needs { GpuSys } fails { GpuError } {
++/// Groups 2 to 4: x1 to the output of the two convolutions in `conv`. This and the next two functions
++/// work on the first `ctx` positions, of 20 ms each. 1500 is a whole window.
++pub fn Encoder.enc_conv(en: Encoder, e: Enc, m: Model, ctx: u32) needs { GpuSys } fails { GpuError } {
+     let w = m.weights
+     let d = en.cfg.d
+-    en.mm.enc(e, w, m.conv1, en.x1, en.h1, WIN, true)?
++    en.mm.enc(e, w, m.conv1, en.x1, en.h1, 2 * ctx, true)?
+     e.barrier()?
+-    en.ops.enc_unfold2(e, en.h1, en.x2, WIN, CTX, d, 2)?
++    en.ops.enc_unfold2(e, en.h1, en.x2, 2 * ctx, ctx, d, 2)?
+     e.barrier()?
+-    en.mm.enc(e, w, m.conv2, en.x2, en.conv, CTX, true)?
++    en.mm.enc(e, w, m.conv2, en.x2, en.conv, ctx, true)?
+     e.barrier()?
+ }
+ 
+-/// Groups 5 to 12: `conv` to the encoder output in `y`.
+-pub fn Encoder.enc_blocks(en: Encoder, e: Enc, m: Model) needs { GpuSys } fails { GpuError } {
++/// Groups 5 to 12: `conv` to the encoder output in `y`. With `learn`, the K and V of every layer are
++/// stored as the silence to keep.
++pub fn Encoder.enc_blocks(en: Encoder, e: Enc, m: Model, ctx: u32, learn: bool) needs { GpuSys } fails { GpuError } {
+     let w = m.weights
+     let d = en.cfg.d
+-    en.ops.enc_add_ln(e, en.conv, At { buf: w, off: m.enc_pos }, w, m.enc[0].self_attn.ln, en.h, en.y, CTX, d, CTX)?
++    en.ops.enc_add_ln(e, en.conv, At { buf: w, off: m.enc_pos }, w, m.enc[0].self_attn.ln, en.h, en.y, ctx, d, ctx)?
+     e.barrier()?
+     let n_layers = m.enc.len()
+     for i in 0u64..n_layers {
+         let b = m.enc[i]
+         let s = b.self_attn
+-        en.mm.enc(e, w, s.q, en.y, en.q, CTX, false)?
+-        en.mm.enc(e, w, s.k, en.y, en.k, CTX, false)?
+-        en.mm.enc(e, w, s.v, en.y, en.v, CTX, false)?
++        en.mm.enc(e, w, s.q, en.y, en.q, ctx, false)?
++        en.mm.enc(e, w, s.k, en.y, en.k, ctx, false)?
++        en.mm.enc(e, w, s.v, en.y, en.v, ctx, false)?
+         e.barrier()?
+-        en.att.enc(e, en.q, en.k, en.v, en.a, CTX, en.cfg.n_head, 1)?
++        if en.silence is .Some(kept) {
++            let kept_k = kept.plus(2 * i * layer_bytes(en.cfg))
++            let kept_v = kept_k.plus(layer_bytes(en.cfg))
++            if learn {
++                let sl = at0(en.slots)
++                en.ops.enc_kv_store(e, en.k, kept_k, sl, at0(en.zero), ctx, ctx, en.cfg.n_head, CTX, 0)?
++                en.ops.enc_kv_store(e, en.v, kept_v, sl, at0(en.zero), ctx, ctx, en.cfg.n_head, CTX, 0)?
++            }
++            if ctx < CTX {
++                en.att.enc_tail(e, en.q, en.k, en.v, kept_k, kept_v, en.a, ctx, CTX, en.cfg.n_head)?
++            } else {
++                en.att.enc(e, en.q, en.k, en.v, en.a, ctx, en.cfg.n_head, 1)?
++            }
++        } else {
++            en.att.enc(e, en.q, en.k, en.v, en.a, ctx, en.cfg.n_head, 1)?
++        }
+         e.barrier()?
+-        en.mm.enc(e, w, s.out, en.a, en.y, CTX, false)?
++        en.mm.enc(e, w, s.out, en.a, en.y, ctx, false)?
+         e.barrier()?
+-        en.ops.enc_add_ln(e, en.h, en.y, w, b.mlp_ln, en.h, en.y, CTX, d, CTX)?
++        en.ops.enc_add_ln(e, en.h, en.y, w, b.mlp_ln, en.h, en.y, ctx, d, ctx)?
+         e.barrier()?
+-        en.mm.enc(e, w, b.fc1, en.y, en.g, CTX, true)?
++        en.mm.enc(e, w, b.fc1, en.y, en.g, ctx, true)?
+         e.barrier()?
+-        en.mm.enc(e, w, b.fc2, en.g, en.y, CTX, false)?
++        en.mm.enc(e, w, b.fc2, en.g, en.y, ctx, false)?
+         e.barrier()?
+         let next = if i + 1 < n_layers { m.enc[i + 1].self_attn.ln } else { m.enc_ln }
+-        en.ops.enc_add_ln(e, en.h, en.y, w, next, en.h, en.y, CTX, d, CTX)?
++        en.ops.enc_add_ln(e, en.h, en.y, w, next, en.h, en.y, ctx, d, ctx)?
+         e.barrier()?
+     }
+ }
+ 
+ /// Groups 13 and 14: cross K and V of every decoder layer from `y`, stored in slot `slot`.
+-pub fn Encoder.enc_cross(en: Encoder, e: Enc, m: Model, slot: u32) needs { GpuSys } fails { GpuError } {
++pub fn Encoder.enc_cross(en: Encoder, e: Enc, m: Model, slot: u32, ctx: u32) needs { GpuSys } fails { GpuError } {
+     if slot >= en.n_slots { fail GpuError { message: "slot $slot of ${en.n_slots}" } }
+     let w = m.weights
+     let td = CTX.to_u64() * en.cfg.d.to_u64() * 4
+@@ -183,25 +240,55 @@ pub fn Encoder.enc_cross(en: Encoder, e: Enc, m: Model, slot: u32) needs { GpuSy
+         if first > 0 { e.barrier()? }
+         for l in first..end {
+             let .Some(c) = m.dec[l].cross else { fail GpuError { message: "decoder layer $l has no cross attention" } }
+-            en.mm.enc(e, w, c.k, en.y, en.ck.plus((l - first) * td), CTX, false)?
+-            en.mm.enc(e, w, c.v, en.y, en.cv.plus((l - first) * td), CTX, false)?
++            en.mm.enc(e, w, c.k, en.y, en.ck.plus((l - first) * td), ctx, false)?
++            en.mm.enc(e, w, c.v, en.y, en.cv.plus((l - first) * td), ctx, false)?
+         }
+         e.barrier()?
+         for l in first..end {
+-            en.ops.enc_kv_store(e, en.ck.plus((l - first) * td), At { buf: en.kc, off: l * layer }, sl, at0(en.zero), CTX, CTX, en.cfg.n_head, CTX, en.slot_stride)?
+-            en.ops.enc_kv_store(e, en.cv.plus((l - first) * td), At { buf: en.vc, off: l * layer }, sl, at0(en.zero), CTX, CTX, en.cfg.n_head, CTX, en.slot_stride)?
++            en.ops.enc_kv_store(e, en.ck.plus((l - first) * td), At { buf: en.kc, off: l * layer }, sl, at0(en.zero), ctx, ctx, en.cfg.n_head, CTX, en.slot_stride)?
++            en.ops.enc_kv_store(e, en.cv.plus((l - first) * td), At { buf: en.vc, off: l * layer }, sl, at0(en.zero), ctx, ctx, en.cfg.n_head, CTX, en.slot_stride)?
+         }
+         first = end
+     }
++    // The rest of the slot: what the decoder would hear in the silence after the sound. These are other
++    // positions than those stored above, so both can run at the same time.
++    if ctx < CTX && en.silence is .Some(kept) {
++        let heads = en.cfg.n_text_layer * en.cfg.n_head
++        let k = kept.plus(2 * en.cfg.n_audio_layer.to_u64() * layer_bytes(en.cfg))
++        let at = slot.to_u64() * en.slot_stride.to_u64() * 2
++        en.ops.enc_kv_tail(e, k, At { buf: en.kc, off: at }, ctx, CTX, heads)?
++        en.ops.enc_kv_tail(e, k.plus(en.slot_stride.to_u64() * 2), At { buf: en.vc, off: at }, ctx, CTX, heads)?
++    }
++}
++
++/// Encodes 30 seconds of silence and keeps what later windows need of it. Call it once after `open`.
++/// Does nothing if the model keeps no silence, or if the prepared file already holds it. Uses slot 0.
++pub fn Encoder.learn_silence(en: Encoder, g: Gpu, m: Model) needs { GpuSys } fails { GpuError } {
++    let .Some(kept) = en.silence else { return }
++    if m.mapped { return }
++    let e = g.begin()?
++    // No frames at all, so every row is silence and the first buffer is never read.
++    en.ops.enc_mel_window(e, at0(m.weights), en.x1, en.cfg.n_mels, 0, 0, level_loudness(PEAK), WIN)?
++    e.barrier()?
++    en.enc_conv(e, m, CTX)?
++    en.enc_blocks(e, m, CTX, true)?
++    en.enc_cross(e, m, 0, CTX)?
++    e.submit()?
++    let _span = e.wait()?
++    let slot = en.slot_stride.to_u64() * 2
++    let cross = kept.off + 2 * en.cfg.n_audio_layer.to_u64() * layer_bytes(en.cfg)
++    en.kc.copy_to(0, kept.buf, cross, slot)?
++    en.vc.copy_to(0, kept.buf, cross + slot, slot)?
+ }
+ 
+ /// One whole window: mel frames `first` to `first + n` into slot `slot`.
+ pub fn Encoder.run(en: Encoder, g: Gpu, m: Model, mel: Mel, first: u32, n: u32, slot: u32) -> GpuSpan needs { GpuSys } fails { GpuError } {
+     let e = g.begin()?
+     en.enc_window(e, mel, first, n)?
+-    en.enc_conv(e, m)?
+-    en.enc_blocks(e, m)?
+-    en.enc_cross(e, m, slot)?
++    let ctx = en.positions(n)
++    en.enc_conv(e, m, ctx)?
++    en.enc_blocks(e, m, ctx, false)?
++    en.enc_cross(e, m, slot, ctx)?
+     e.submit()?
+     e.wait()?
+ }
+diff --git a/src/encoder_tests.blood b/src/encoder_tests.blood
+new file mode 100644
+index 0000000..ce9bec2
+--- /dev/null
++++ b/src/encoder_tests.blood
+@@ -0,0 +1,23 @@
++namespace wb
++
++test "only the sound and a little silence are encoded" {
++    assert real_positions(1) == 16
++    assert real_positions(150) == 83
++    assert real_positions(501) == 259
++    assert real_positions(2984) == 1500
++    assert real_positions(3000) == 1500
++}
++
++test "silence looks the same after every recording, loud or quiet" {
++    for gmax in [2.0f32, 1.5f32, -0.5f32, -10.0f32] {
++        let l = level_loudness(gmax)
++        // The floor lands on `fill`, which is what the kept silence was made of.
++        assert (l.floor + l.shift + 4.0f32) / 4.0f32 == l.fill
++    }
++}
++
++test "a recording of nothing is not turned into a loud one" {
++    let l = level_loudness(-10.0)
++    assert l.shift == 3.0f32
++    assert -10.0f32 + l.shift <= l.floor + l.shift
++}
+diff --git a/src/kernels/attn_enc.metal b/src/kernels/attn_enc.metal
+index 5a0b400..f48f36d 100644
+--- a/src/kernels/attn_enc.metal
++++ b/src/kernels/attn_enc.metal
+@@ -3,17 +3,25 @@
+ // q, k, v, and out are f32 [n_win][n_tok][64 * n_heads]. Grid: ceil(n_tok / 128), n_heads, n_win.
+ // Needs n_tok >= 16. Lanes l, l ^ FC_XA, l ^ FC_XB, l ^ FC_XA ^ FC_XB share a row of a tile.
+ 
++//
++// With FC_TAIL, only the first n_tok positions were encoded. The keys and values of the others, up to
++// n_all, come from a window of silence that was encoded earlier: sk and sv, half [head][n_all][64].
++// Every query then sees all n_all positions, as it would if the whole window had been encoded.
++
++constant uint FC_TAIL [[function_constant(4)]];
+ constant uint QT = 2;
+ constant uint KB = 32;
+ kernel void enc_attn(device const float *q [[buffer(0)]], device const float *k [[buffer(1)]],
+                      device const float *v [[buffer(2)]], device float *o [[buffer(3)]],
+-                     constant EncAttnParams &p [[buffer(4)]], uint3 tg [[threadgroup_position_in_grid]],
++                     constant EncAttnParams &p [[buffer(4)]],
++                     device const half *sk [[buffer(5), function_constant(FC_TAIL)]],
++                     device const half *sv [[buffer(6), function_constant(FC_TAIL)]], uint3 tg [[threadgroup_position_in_grid]],
+                      uint tid [[thread_index_in_threadgroup]], uint sg [[simdgroup_index_in_threadgroup]],
+                      uint l [[thread_index_in_simdgroup]]) {
+   threadgroup float ks[KB * 68], vs[KB * 68];
+-  const uint T = p.n_tok, D = p.n_heads * 64;
+-  const ulong base = ulong(tg.z) * T * D + tg.y * 64;
+-  const uint q0 = min(tg.x * QT * 64 + sg * QT * 8, T - QT * 8);
++  const uint N = p.n_tok, T = FC_TAIL ? p.n_all : N, D = p.n_heads * 64;
++  const ulong base = ulong(tg.z) * N * D + tg.y * 64;
++  const uint q0 = min(tg.x * QT * 64 + sg * QT * 8, N - QT * 8);
+   // Which column of an 8x8 tile this lane holds: read it from a ramp tile.
+   if (tid < 64) ks[tid] = float(tid);
+   threadgroup_barrier(mem_flags::mem_threadgroup);
+@@ -35,9 +43,17 @@ kernel void enc_attn(device const float *q [[buffer(0)]], device const float *k
+     UR for (uint i = 0; i < 2; i++) {
+       const uint e = tid + i * 256, r = e / 16, c = (e % 16) * 4;
+       const bool ok = t + r < T;
+-      const ulong s = base + ulong(min(t + r, T - 1)) * D + c;
+-      const float4 a = float4(*(device const packed_float4 *)(k + s)) * 0.125f,
+-                   b = float4(*(device const packed_float4 *)(v + s));
++      const uint row = min(t + r, T - 1);
++      float4 a, b;
++      if (FC_TAIL && row >= N) {
++        const ulong s = (ulong(tg.y) * T + row) * 64 + c;
++        a = float4(half4(*(device const packed_half4 *)(sk + s))) * 0.125f;
++        b = float4(half4(*(device const packed_half4 *)(sv + s)));
++      } else {
++        const ulong s = base + ulong(row) * D + c;
++        a = float4(*(device const packed_float4 *)(k + s)) * 0.125f;
++        b = float4(*(device const packed_float4 *)(v + s));
++      }
+       *(threadgroup packed_float4 *)(ks + r * 68 + c) = ok ? a : 0;
+       *(threadgroup packed_float4 *)(vs + r * 68 + c) = ok ? b : 0;
+     }
+diff --git a/src/kernels/audio.metal b/src/kernels/audio.metal
+index 9da355d..7e42bde 100644
+--- a/src/kernels/audio.metal
++++ b/src/kernels/audio.metal
+@@ -66,8 +66,8 @@ kernel void mel_log(device const float *spec [[buffer(0)]], device const float *
+ }
+ 
+ // x1 [3000, stride] for conv1: column 3c + j holds the normalized mel (max(v, floor_log) + 4) / 4
+-// of channel c at window frame t + j - 1. Frames outside 0 to n_frames - 1 and columns past
+-// 3 * n_mels hold 0. logmel is [file frame, n_mels]. Threads (64, 4), groups
++// of channel c at window frame t + j - 1, after adding `shift` to v. Frames from n_frames on hold
++// `fill`. The frame before the first one and columns past 3 * n_mels hold 0. logmel is [file frame, n_mels]. Threads (64, 4), groups
+ // (ceil(stride / 64), 750).
+ kernel void mel_window(device const float *logmel [[buffer(0)]], device float *x1 [[buffer(1)]],
+                        constant WindowParams &p [[buffer(2)]], uint2 gid [[thread_position_in_grid]]) {
+@@ -77,9 +77,11 @@ kernel void mel_window(device const float *logmel [[buffer(0)]], device float *x
+   if (col < 3 * p.n_mels) {
+     const uint c = col / 3, j = col % 3;
+     const int s = int(t) + int(j) - 1;
+-    if (s >= 0 && s < int(p.n_frames)) {
++    if (s >= int(p.n_frames)) {
++      v = p.fill;
++    } else if (s >= 0) {
+       const float m = logmel[(ulong(p.first_frame) + ulong(s)) * p.n_mels + c];
+-      v = (max(m, p.floor_log) + 4.0f) / 4.0f;
++      v = (max(m, p.floor_log) + p.shift + 4.0f) / 4.0f;
+     }
+   }
+   x1[ulong(t) * p.stride + col] = v;
+diff --git a/src/kernels/common.metal b/src/kernels/common.metal
+index 7ecd05d..a9357c6 100644
+--- a/src/kernels/common.metal
++++ b/src/kernels/common.metal
+@@ -6,7 +6,7 @@ constant uint FC_GELU [[function_constant(1)]];   // 1: apply gelu after bias
+ constant uint FC_XA   [[function_constant(2)]];   // lane XOR masks from lane_map, 1 on M4
+ constant uint FC_XB   [[function_constant(3)]];   //                               8 on M4
+ struct MmParams      { uint n_in, n_out, n_rows, row_bytes; };
+-struct EncAttnParams { uint n_tok, n_heads, n_win, pad; };
++struct EncAttnParams { uint n_tok, n_heads, n_win, n_all; };
+ struct LnParams      { uint n_rows, n_embd, b_rows; float eps; };
+ struct KvParams      { uint n_rows, rows_per_slot, n_heads, cap, slot_stride; };
+ struct DecAttnParams { uint n_heads, cap, slot_stride, n_rows; };
+@@ -16,7 +16,8 @@ struct PickOut       { uint token; float logprob, no_speech, pad; };
+ struct RuleState     { uint last, ts_lo; };
+ struct AdvanceParams { uint step, eot, ts_begin, n_vocab; };
+ struct MelParams     { uint first_frame, n_frames, n_samples, stride; };
+-struct WindowParams  { uint first_frame, n_frames, n_mels, stride; float floor_log; };
++struct WindowParams  { uint first_frame, n_frames, n_mels, stride; float floor_log, shift, fill; };
++struct TailParams    { uint from, cap, n_heads; };
+ struct UnfoldParams  { uint n_rows_in, n_rows_out, n_ch, step; };
+ 
+ // Never -INFINITY: fast math may fold it away.
+diff --git a/src/kernels/ops.metal b/src/kernels/ops.metal
+index 08b459e..1536f3e 100644
+--- a/src/kernels/ops.metal
++++ b/src/kernels/ops.metal
+@@ -77,6 +77,17 @@ kernel void kv_store(device const float *x [[buffer(0)]], device half *cache [[b
+   cache[dst] = half(x[ulong(r) * width + c]);
+ }
+ 
++// Copies tokens `from` to cap - 1 of every head from one cache to another of the same layout,
++// [head][cap][64], where n_heads counts the heads of all layers. Threads (64, 4), groups
++// (n_heads, ceil((cap - from) / 4)).
++kernel void kv_tail(device const half *src [[buffer(0)]], device half *dst [[buffer(1)]],
++                    constant TailParams &p [[buffer(2)]], uint2 gid [[thread_position_in_grid]]) {
++  const uint t = p.from + gid.y;
++  if (gid.x >= p.n_heads * 64 || t >= p.cap) return;
++  const ulong at = (ulong(gid.x / 64) * p.cap + t) * 64 + gid.x % 64;
++  dst[at] = src[at];
++}
++
+ // a[r] = embedding[token[r]] (half to float), b[r] = positions[pos[r]]. add_ln then adds them.
+ // Threads (64, 4), groups (ceil(n_embd / 64), ceil(n_rows / 4)).
+ kernel void embed_tok(device const uint *token [[buffer(0)]], device const uint *pos [[buffer(1)]],
+diff --git a/src/main.blood b/src/main.blood
+index 88e2aff..0f4f15c 100644
+--- a/src/main.blood
++++ b/src/main.blood
+@@ -1,12 +1,12 @@
+ /// Command line entry.
+ ///   whisper_blood selfcheck
+ ///   whisper_blood info MODEL
+-///   whisper_blood transcribe MODEL AUDIO.wav [--srt | --json] [--lanes N] [--stats]
++///   whisper_blood transcribe MODEL AUDIO.wav [--srt | --json] [--lanes N] [--stats] [--full-window]
+ ///   whisper_blood prepare MODEL PREPARED   (saves the weights as the GPU reads them, for session)
+ ///   whisper_blood session MODEL [PREPARED] (requests on standard input, see session.blood)
+ namespace wb
+ 
+-priv const USAGE: str = "usage: whisper_blood selfcheck | info MODEL | transcribe MODEL AUDIO.wav [--srt | --json] [--lanes N] [--stats] | prepare MODEL PREPARED | session MODEL [PREPARED]"
++priv const USAGE: str = "usage: whisper_blood selfcheck | info MODEL | transcribe MODEL AUDIO.wav [--srt | --json] [--lanes N] [--stats] [--full-window] | prepare MODEL PREPARED | session MODEL [PREPARED]"
+ 
+ priv fn out_bytes(bytes: [u8]) needs { std.sys.Stdio } fails { GpuError } {
+     try { std.sys.Stdio.write_out(bytes)? } catch {
+@@ -21,6 +21,8 @@ priv fn transcribe(args: [str]) needs { GpuSys, std.sys.Stdio } fails { GpuError
+     let format: str = "text"
+     let max_lanes: u32 = 8
+     let stats = false
++    // Encode all 30 seconds even if the model keeps its silence, to compare the two ways.
++    let full = false
+     let i: u64 = 3
+     while i < args.len() {
+         let a = args[i]
+@@ -29,6 +31,8 @@ priv fn transcribe(args: [str]) needs { GpuSys, std.sys.Stdio } fails { GpuError
+             format = if a == "--srt" { "srt" } else { "json" }
+         } else if a == "--stats" {
+             stats = true
++        } else if a == "--full-window" {
++            full = true
+         } else if a == "--lanes" {
+             if i + 1 >= args.len() { fail GpuError { message: "--lanes needs a number from 1 to 8" } }
+             i += 1
+@@ -54,6 +58,8 @@ priv fn transcribe(args: [str]) needs { GpuSys, std.sys.Stdio } fails { GpuError
+     let t2 = std.perf.now_ns()
+     let cuts = plan_cuts(mel.energy, max_lanes)
+     let en = Encoder.open(g, m, l, (cuts.len() - 1).to_u32())?
++    if full { en.silence = .None }
++    en.learn_silence(g, m)?
+     let dc = Decoder.open(g, m, l, en)?
+     let tr = run_lanes(g, m, mel, en, mut dc, cuts)?
+     let t3 = std.perf.now_ns()
+diff --git a/src/model.blood b/src/model.blood
+index 691b37e..55ab3ab 100644
+--- a/src/model.blood
++++ b/src/model.blood
+@@ -58,6 +58,9 @@ pub struct Model {
+     /// The weights are a prepared file that the GPU reads in place, not a copy in memory.
+     pub mapped: bool
+     pub weights_len: u64
++    /// Where the encoded silence is in `weights`, for models that use it. See `Encoder.learn_silence`.
++    /// In a mapped file it is ready. Otherwise the room is there, but still empty.
++    pub silence: Option<u64>
+     pub vocab: Vocab
+     pub enc: Vec<Block>
+     pub dec: Vec<Block>
+@@ -297,6 +300,7 @@ priv fn map_prepared(g: Gpu, path: str, want: [u8], total: u64) -> Option<Buf> n
+ /// already right, byte for byte, is kept. Returns whether it was written.
+ pub fn Model.prepare(g: Gpu, path: str, prepared: str) -> bool needs { GpuSys } fails { GpuError } {
+     let m = Model.open(g, path)?
++    if m.silence is .Some(_) { Encoder.open(g, m, Lanes.probe(g)?, 1)?.learn_silence(g, m)? }
+     let len: u64 = 0
+     let old: Option<Buf> = try { .Some(g.map_file(prepared, mut len)?) } catch { GpuError { .. } => .None }
+     if old is .Some(file) {
+@@ -378,6 +382,15 @@ pub fn Model.open_with(g: Gpu, path: str, prepared: str) -> Model needs { GpuSys
+     let dft_row = DFT_COLS.to_u64() * 4
+     index.push(Entry { name: "dft", ty: 0, off: dft_off, row_len: DFT_COLS.to_u64(), n_rows: DFT_ROWS.to_u64(), row_bytes: dft_row })
+     let total = align256(dft_off + DFT_ROWS.to_u64() * dft_row)
++    let silence: Option<u64> = .None
++    if cfg.pieces.n_vocab == LARGE_V3.n_vocab {
++        let len = silence_bytes(cfg)
++        silence = .Some(total)
++        // The name becomes part of the seal. Change its number whenever the encoder computes silence
++        // in another way, so that files with the old values are made again.
++        index.push(Entry { name: "encoded_silence_1", ty: 1, off: total, row_len: len / 2, n_rows: 1, row_bytes: len })
++        total = align256(total + len)
++    }
+ 
+     let mark = seal(index, stamp, total)
+     let ready: Option<Buf> = if prepared == "" { .None } else { map_prepared(g, prepared, mark, total) }
+@@ -419,6 +432,7 @@ pub fn Model.open_with(g: Gpu, path: str, prepared: str) -> Model needs { GpuSys
+         weights: weights,
+         mapped: ready is .Some(_),
+         weights_len: total,
++        silence: silence,
+         vocab: vocab,
+         enc: enc,
+         dec: dec,
+diff --git a/src/session.blood b/src/session.blood
+index 5eb2504..6183026 100644
+--- a/src/session.blood
++++ b/src/session.blood
+@@ -112,6 +112,7 @@ priv fn Session.open(path: str, prepared: str) -> Session needs { GpuSys } fails
+     let m = open_model(g, path, prepared)?
+     let mel = MelPipes.open(g, l)?
+     let en = Encoder.open(g, m, l, 1)?
++    en.learn_silence(g, m)?
+     let dc = Decoder.open(g, m, l, en)?
+     // New Metal buffers start zeroed, so this is silence.
+     let pcm = g.buffer(WARM_SAMPLES.to_u64() * 2)?
