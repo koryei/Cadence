@@ -82,3 +82,19 @@ python bench/tagger/evaluate.py OUT --adversarial --show THRESHOLD
 
 The threshold is picked by a rule written down in `evaluate.py` before any model was scored: a wrongly
 dropped word costs three times what a rightly dropped one wins.
+
+## How well it works
+
+Threshold 0.85, guard on. Public and invented text only.
+
+| Test | Precision | Recall | Texts harmed |
+|---|---:|---:|---:|
+| AMI meetings, speakers not trained on | 95.6% | 70.2% | 149 of 619 |
+| `adversarial.txt` | 98.4% | 92.4% | 1 of 112 |
+| `adversarial_long.txt` | 86.2% | 90.8% | 4 of 53 |
+
+**It is not ready for the app.** It can still take a list for a restarted sentence: "ask Ines, ask Ravi, ask
+anyone" lost "Ines". The guard cannot see that mistake.
+
+It is 54 MB. On an Intel i5-14500 under Linux it takes about 53 ms for a typical dictation on one thread,
+and 23 ms on four. It has not been timed on a Mac.
