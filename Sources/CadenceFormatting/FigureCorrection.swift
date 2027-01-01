@@ -53,10 +53,6 @@ enum FigureCorrection {
         guard let cue = cue(at: start, in: fragments) else { return false }
         let cueEnd = start + cue.words.count
         guard let (leadIn, new) = replacement(after: cueEnd, in: fragments) else { return false }
-        // "I said 15, I mean 15!" insists on the same figure.
-        guard value(endingAt: start, in: fragments).map({
-            fragments[$0.range].map(\.key) != fragments[new.range].map(\.key)
-        }) ?? true else { return false }
         let newIsSetOff = new.range.upperBound == fragments.count
             || !fragments[new.range.upperBound - 1].mark.isEmpty
 
@@ -66,6 +62,8 @@ enum FigureCorrection {
 
         // The old figure stands right before the cue, or has its unit in between.
         if let old = value(endingAt: start, in: fragments), old.kind == new.kind {
+            // "I said 15, I mean 15!" insists on the same figure.
+            guard !isRepeat(new, of: old, in: fragments) else { return false }
             // "There are ten. Wait, no two are alike" has a number word there.
             let isClear = newIsSetOff || (cue.isCertain && new.isWrittenInDigits)
             guard isClear,
@@ -77,6 +75,8 @@ enum FigureCorrection {
         }
         guard let old = value(endingAt: start - 1, in: fragments), old.kind == new.kind,
             fragments[old.range.upperBound - 1].mark.isEmpty,
+            // "He ran 5 miles. I mean 5, wow." insists too, with the unit in between.
+            !isRepeat(new, of: old, in: fragments),
             let from = leadInStart(leadIn, before: old, in: fragments)
         else { return false }
         if newIsSetOff {
@@ -89,6 +89,20 @@ enum FigureCorrection {
         guard fragments[start - 1].key == fragments[new.range.upperBound].key else { return false }
         withdraw(from..<cueEnd, in: &fragments)
         return true
+    }
+
+    /// Whether two values say the same thing, written as "5" or as "five".
+    private static func isRepeat(_ new: Value, of old: Value, in fragments: [Fragment]) -> Bool {
+        meaning(of: new, in: fragments) == meaning(of: old, in: fragments)
+    }
+
+    private static func meaning(of value: Value, in fragments: [Fragment]) -> [String] {
+        if value.kind == .number, !value.isWrittenInDigits,
+            let spoken = SpokenNumbers.read(from: value.range.lowerBound, in: fragments)
+        {
+            return [String(spoken.value)]
+        }
+        return fragments[value.range].map { $0.key.filter { $0 != "," } }
     }
 
     private static func cue(at start: Int, in fragments: [Fragment]) -> Cue? {

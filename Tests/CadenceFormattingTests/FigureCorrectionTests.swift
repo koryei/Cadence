@@ -35,6 +35,9 @@ private let leftAlone = [
     Example.unchanged("Yes to 10, no to 5."),
     Example.unchanged("I have 10, no 5, no 6."),
     Example.unchanged("I said 15, I mean 15!"),
+    Example.unchanged("He ran 5 miles. I mean 5, wow."),
+    Example.unchanged("He ran 5 miles. I mean five, wow."),
+    Example.unchanged("She scored 20 points, sorry, 20."),
     // The cue begins an ordinary sentence.
     Example.unchanged("We close at 15. Sorry, 16 people are still waiting."),
     Example.unchanged("There are 12, no two are alike."),
