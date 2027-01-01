@@ -7,6 +7,8 @@ enum Addresses {
     static func apply(to fragments: inout [Fragment]) {
         var index = 0
         while index < fragments.count {
+            joinDomain(at: index, in: &fragments)
+            joinMailboxName(at: index, in: &fragments)
             joinPath(after: index, in: &fragments)
             joinEmail(at: index, in: &fragments)
             index += 1
@@ -69,6 +71,69 @@ enum Addresses {
             labels[labels.count - 2].count > 1
         else { return false }
         return labels.allSatisfy { !$0.isEmpty && $0.isPlainWord }
+    }
+
+    // MARK: - Spoken dots
+
+    /// Endings that are said as words and are hard to take for anything else.
+    private static let spokenEndings: Set<String> = [
+        "com", "dev", "edu", "gov", "io", "net", "org",
+    ]
+
+    /// Words that show an address is coming, as in "visit example dot com".
+    private static let addressCues: Set<String> = [
+        "at", "domain", "email", "link", "site", "url", "visit", "website",
+    ]
+
+    /// Words that are never the name in front of "dot com": "the dot com boom".
+    private static let notHostNames: Set<String> = [
+        "a", "about", "an", "another", "at", "big", "domain", "email", "every", "from", "is",
+        "link", "new", "no", "of", "old", "on", "site", "the", "this", "that", "url", "visit",
+        "was", "website", "went",
+    ]
+
+    /// "visit example dot com" becomes "visit example.com".
+    private static func joinDomain(at index: Int, in fragments: inout [Fragment]) {
+        guard index + 2 < fragments.count, isSpokenDot(at: index + 1, in: fragments),
+            spokenEndings.contains(fragments[index + 2].key), fragments[index].isPlainWord,
+            !notHostNames.contains(fragments[index].key), hasAddressCue(before: index, in: fragments)
+        else { return }
+        joinDot(at: index, in: &fragments)
+    }
+
+    /// "jo dot park at example.com" becomes "jo.park at example.com" when the
+    /// words before say an email address is coming.
+    private static func joinMailboxName(at index: Int, in fragments: inout [Fragment]) {
+        guard index + 4 < fragments.count, isSpokenDot(at: index + 1, in: fragments),
+            fragments[index + 3].key == "at", isWebHost(fragments[index + 4].stem),
+            fragments[index].isPlainWord, fragments[index + 2].isPlainWord,
+            fragments[index + 2].mark.isEmpty,
+            isAskedToWrite(before: index, in: fragments)
+                || isNamedEmail(before: index, in: fragments)
+        else { return }
+        joinDot(at: index, in: &fragments)
+    }
+
+    private static func isSpokenDot(at index: Int, in fragments: [Fragment]) -> Bool {
+        fragments[index].key == "dot" && fragments[index].mark.isEmpty
+            && fragments[index - 1].mark.isEmpty && fragments[index + 1].openingMark.isEmpty
+    }
+
+    private static func joinDot(at index: Int, in fragments: inout [Fragment]) {
+        let joined = fragments[index].text + "." + fragments[index + 2].text
+        fragments[index].text = joined
+        fragments.removeSubrange((index + 1)...(index + 2))
+    }
+
+    /// A cue right before the name, as in "visit example dot com", or one word
+    /// further back, as in "the website is example dot com" and "go to".
+    private static func hasAddressCue(before index: Int, in fragments: [Fragment]) -> Bool {
+        guard index >= 1, fragments[index - 1].mark.isEmpty else { return false }
+        let last = fragments[index - 1].key
+        if addressCues.contains(last) { return true }
+        guard index >= 2, ["is", "to"].contains(last) else { return false }
+        let earlier = fragments[index - 2].key
+        return addressCues.contains(earlier) || (last == "to" && earlier == "go")
     }
 
     // MARK: - Email addresses

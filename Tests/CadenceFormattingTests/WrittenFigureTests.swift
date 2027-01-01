@@ -22,6 +22,7 @@ private let notTimes = [
 
 private let money = [
     Example("The repair was 80 dollars.", "The repair was $80."),
+    Example("It was 7 dollars and 25 cents.", "It was $7.25."),
     Example("They raised 12,500 euros", "They raised €12,500"),
     Example("Rent went up 4 percent this year.", "Rent went up 4% this year."),
     Example("About 2.5 per cent of them agreed.", "About 2.5% of them agreed."),
@@ -33,7 +34,6 @@ private let money = [
 private let notMoney = [
     Example.unchanged("That is a lot in 1995 dollars."),
     Example.unchanged("It costs 5 to 10 dollars."),
-    Example.unchanged("It was 7 dollars and 25 cents."),
     Example.unchanged("It was 7 euros 25."),
     Example.unchanged("I shop at the 10 Dollar Store."),
     Example.unchanged("Give me 100, percent is not what I meant."),

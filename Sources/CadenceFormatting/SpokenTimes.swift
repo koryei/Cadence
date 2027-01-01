@@ -11,6 +11,7 @@ enum SpokenTimes {
     static func apply(to fragments: inout [Fragment]) {
         var index = 0
         while index < fragments.count {
+            joinWrittenMinutes(at: index, in: &fragments)
             tidyWrittenTime(at: index, in: &fragments)
             guard let time = readTime(at: index, in: fragments) else {
                 index += 1
@@ -47,6 +48,19 @@ enum SpokenTimes {
             fragments[index + 1].key.uppercased() + fragments[index + 1].mark
     }
 
+    /// "3 30 PM" is "3:30 PM" with its colon missing.
+    private static func joinWrittenMinutes(at index: Int, in fragments: inout [Fragment]) {
+        guard index + 2 < fragments.count, fragments[index].mark.isEmpty,
+            fragments[index + 1].mark.isEmpty, meridiem(fragments[index + 2]) != nil,
+            let hour = clockTime(fragments[index].stem), !hour.contains(":"),
+            fragments[index + 1].stem.utf8.count == 2,
+            let time = clockTime("\(hour):\(fragments[index + 1].stem)"[...]),
+            !isQuestion(at: index + 2, in: fragments)
+        else { return }
+        fragments[index].text = fragments[index].openingMark + time
+        fragments.remove(at: index + 1)
+    }
+
     /// "9", "6.30" or "6:30" as a time on a twelve hour clock, or nil.
     private static func clockTime(_ text: Substring) -> String? {
         let parts = text.split(
@@ -78,7 +92,15 @@ enum SpokenTimes {
 
         var cursor = start + 1
         var minutes: Int?
-        if let read = SpokenNumbers.read(from: cursor, in: fragments), (10...59).contains(read.value)
+        if cursor + 1 < fragments.count, fragments[cursor].key == "oh",
+            let read = SpokenNumbers.read(from: cursor + 1, in: fragments), read.length == 1,
+            (1...9).contains(read.value)
+        {
+            // "three oh five PM"
+            minutes = read.value
+            cursor += 2
+        } else if let read = SpokenNumbers.read(from: cursor, in: fragments),
+            (10...59).contains(read.value)
         {
             minutes = read.value
             cursor += read.length

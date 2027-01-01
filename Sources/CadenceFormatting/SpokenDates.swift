@@ -19,7 +19,7 @@ enum SpokenDates {
             if fragments[dayStart].key == "the", dayStart + 1 < fragments.count {
                 dayStart += 1
             }
-            guard let day = readOrdinal(from: dayStart, in: fragments) else {
+            guard let day = readOrdinal(from: dayStart, in: fragments), day.value <= 31 else {
                 index += 1
                 continue
             }
@@ -46,7 +46,7 @@ enum SpokenDates {
         "september", "october", "november", "december",
     ]
 
-    private static func isMonth(_ fragment: Fragment) -> Bool {
+    static func isMonth(_ fragment: Fragment) -> Bool {
         // Every month is written with a capital, so a lowercase word cannot be
         // one and need not be looked up.
         guard let first = fragment.stem.utf8.first, first >= 65, first <= 90 else { return false }
@@ -60,17 +60,21 @@ enum SpokenDates {
         "seventh": 7, "eighth": 8, "ninth": 9, "tenth": 10, "eleventh": 11,
         "twelfth": 12, "thirteenth": 13, "fourteenth": 14, "fifteenth": 15,
         "sixteenth": 16, "seventeenth": 17, "eighteenth": 18, "nineteenth": 19,
-        "twentieth": 20, "thirtieth": 30,
+        "twentieth": 20, "thirtieth": 30, "fortieth": 40, "fiftieth": 50, "sixtieth": 60,
+        "seventieth": 70, "eightieth": 80, "ninetieth": 90,
     ]
 
-    /// The tens that can be followed by an ordinary ordinal to make 21 to 31.
-    private static let ordinalTens: [String: Int] = ["twenty": 20, "thirty": 30]
+    /// The tens that can be followed by an ordinary ordinal, as in "twenty first".
+    private static let ordinalTens: [String: Int] = [
+        "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70,
+        "eighty": 80, "ninety": 90,
+    ]
 
     static func isOrdinalWord(_ key: String) -> Bool {
         ordinals[key] != nil || ordinalTens[key] != nil
     }
 
-    private static func readOrdinal(
+    static func readOrdinal(
         from start: Int, in fragments: [Fragment]
     ) -> (value: Int, length: Int)? {
         guard start < fragments.count else { return nil }
@@ -79,8 +83,6 @@ enum SpokenDates {
         guard let tens = ordinalTens[key], start + 1 < fragments.count,
             let unit = ordinals[fragments[start + 1].key], (1...9).contains(unit)
         else { return nil }
-        let value = tens + unit
-        guard value <= 31 else { return nil }
-        return (value, 2)
+        return (tens + unit, 2)
     }
 }

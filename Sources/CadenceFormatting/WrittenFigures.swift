@@ -8,6 +8,8 @@ enum WrittenFigures {
         var index = 0
         while index < fragments.count {
             joinDigits(at: index, in: &fragments)
+            joinDecimal(at: index, in: &fragments)
+            writeSum(at: index, in: &fragments)
             writeUnit(after: index, in: &fragments)
             groupMoney(at: index, in: &fragments)
             index += 1
@@ -82,6 +84,58 @@ enum WrittenFigures {
 
     private static func startsWithDigit(_ text: Substring) -> Bool {
         text.utf8.first.map { (48...57).contains($0) } ?? false
+    }
+
+    // MARK: - Decimals and sums
+
+    /// "2 point 5" becomes "2.5".
+    private static func joinDecimal(at index: Int, in fragments: inout [Fragment]) {
+        guard index + 2 < fragments.count, fragments[index + 1].key == "point",
+            fragments[index].mark.isEmpty, fragments[index + 1].mark.isEmpty,
+            isDigits(fragments[index].stem), isDigits(fragments[index + 2].stem),
+            // "point 2 point 5" numbers the points, and "1 point 2 of them" may too.
+            index == 0 || fragments[index - 1].key != "point",
+            fragments[index].stem != "1"
+        else { return }
+        let text = fragments[index].openingMark + String(fragments[index].stem) + "."
+            + String(fragments[index + 2].stem) + fragments[index + 2].mark
+        fragments[index].text = text
+        fragments.removeSubrange((index + 1)...(index + 2))
+    }
+
+    /// "5 million dollars" becomes "$5 million", and "20 dollars and 50 cents"
+    /// becomes "$20.50".
+    private static func writeSum(at index: Int, in fragments: inout [Fragment]) {
+        let figure = fragments[index]
+        guard index + 2 < fragments.count, figure.mark.isEmpty, isAmount(figure.stem),
+            fragments[index + 1].mark.isEmpty, !isEndOfARange(index, in: fragments)
+        else { return }
+        let next = fragments[index + 1].key
+        if ["million", "billion", "trillion"].contains(next),
+            let symbol = SpokenNumbers.currencySymbols[fragments[index + 2].key],
+            fragments[index + 2].stem.first?.isUppercase == false
+        {
+            let mark = fragments[index + 2].mark
+            fragments[index].text = figure.openingMark + symbol + figure.stem
+            fragments[index + 1].text += mark
+            fragments.remove(at: index + 2)
+        } else if let symbol = SpokenNumbers.currencySymbols[next], symbol != "¥",
+            isDigits(figure.stem), index + 4 < fragments.count,
+            fragments[index + 2].key == "and", fragments[index + 2].mark.isEmpty,
+            fragments[index + 3].mark.isEmpty, isDigits(fragments[index + 3].stem),
+            let cents = Int(fragments[index + 3].stem), (1...99).contains(cents),
+            ["cent", "cents"].contains(fragments[index + 4].key)
+        {
+            let padded = cents < 10 ? "0\(cents)" : String(cents)
+            let text = figure.openingMark + symbol + grouped(figure.stem) + "." + padded
+                + fragments[index + 4].mark
+            fragments[index].text = text
+            fragments.removeSubrange((index + 1)...(index + 4))
+        }
+    }
+
+    private static func isDigits(_ text: Substring) -> Bool {
+        !text.isEmpty && text.utf8.allSatisfy { (48...57).contains($0) }
     }
 
     // MARK: - Percentages and money

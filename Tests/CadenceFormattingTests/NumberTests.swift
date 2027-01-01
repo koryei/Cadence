@@ -10,6 +10,7 @@ private let numerals = [
     Example("three thousand five hundred", "3,500"),
     Example("one hundred and five", "105"),
     Example("one million", "1 million"),
+    Example("The price is twenty five point five", "The price is 25.5"),
     Example("We counted sixty three people.", "We counted 63 people."),
     Example("It launched in two thousand twenty six.", "It launched in 2026."),
     Example("We raised ten million dollars.", "We raised $10 million."),
@@ -48,9 +49,8 @@ private let notQuantities = [
     Example.unchanged("Twenty twenty was strange."),
     Example.unchanged("Fifty fifty is not a plan."),
     Example.unchanged("We are open twenty four seven."),
-    // Decimals are left whole.
-    Example.unchanged("Two point five million people live there."),
-    Example.unchanged("The price is twenty five point five"),
+    // A decimal with no digits after "point" is not one.
+    Example.unchanged("That is the point five of us made."),
     // Names and brands.
     Example.unchanged("She works at Five Guys."),
     Example.unchanged("The One Show starts at eight."),

@@ -14,7 +14,8 @@
 /// - A number is only written when the words around it were all read. If a
 ///   number word is left over on either side, "nineteen eighty four" or
 ///   "twenty four seven", the whole phrase stays as it was said.
-/// - A number next to "point" is part of a decimal, which is left alone.
+/// - A number next to "point" is part of a decimal, which is left to
+///   `SpokenDecimals`, which runs first.
 /// - A number in front of an ordinal is part of "twenty first", a date, which
 ///   also uses words rather than figures here.
 /// - A number followed by "oh" and another number is a time or a code read out
@@ -66,7 +67,8 @@ enum SpokenNumbers {
                 index += amount.pieces.count
                 continue
             }
-            guard run.value >= smallestNumeral, key != "a", key != "an",
+            guard run.value >= smallestNumeral || isMeasurement(run.value, at: end, in: fragments),
+                key != "a", key != "an",
                 !opensALongerSentence(from: index, to: end, in: fragments)
             else {
                 index = end
@@ -217,6 +219,20 @@ enum SpokenNumbers {
     static func isUnitWord(_ fragment: Fragment) -> Bool {
         ["percent", "am", "pm", "a.m", "p.m"].contains(fragment.key)
             || currencySymbols[fragment.key] != nil
+    }
+
+    /// Units whose numbers are written as figures even below ten, as in "5 km".
+    private static let measureUnits: Set<String> = [
+        "centimeters", "centimetres", "gigabytes", "gigahertz", "kilograms", "kilometers",
+        "kilometres", "megabytes", "milliliters", "millilitres", "millimeters", "millimetres",
+        "milliseconds", "terabytes",
+    ]
+
+    private static func isMeasurement(
+        _ value: Int, at end: Int, in fragments: [Fragment]
+    ) -> Bool {
+        value >= 2 && end < fragments.count && fragments[end - 1].mark.isEmpty
+            && measureUnits.contains(fragments[end].key)
     }
 
     /// "twenty five and a half": the half stays in words, so the rest does too.

@@ -26,6 +26,7 @@ private let weights = [
 
 private let percentages = [
     Example("fifteen percent", "15%"),
+    Example("Two point five percent is enough.", "2.5% is enough."),
     Example("five percent", "5%"),
     Example("fifteen per cent", "15%"),
     Example("It went up a hundred percent.", "It went up 100%."),
@@ -38,7 +39,6 @@ private let percentages = [
 private let notPercentages = [
     Example.unchanged("Half a percent of people agreed."),
     Example.unchanged("A certain percent will always complain."),
-    Example.unchanged("Two point five percent is enough."),
 ]
 
 @Test("Writes money as figures", arguments: money)
