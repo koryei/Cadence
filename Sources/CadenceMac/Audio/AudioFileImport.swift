@@ -40,6 +40,7 @@ public enum AudioFileImport {
         else { throw Failure.unreadable }
         // Without this, only the first channel of a stereo file would be heard.
         converter.downmix = input.channelCount > 1
+        converter.useBestResampling()
 
         let wav = try RecordingFile(creating: destination)
         let reader = Reader(file, into: read)

@@ -27,6 +27,7 @@ public final class SpeechConverter {
                 channels: 1, interleaved: true),
             let converter = AVAudioConverter(from: input, to: output)
         else { throw Failure.unsupportedFormat }
+        converter.useBestResampling()
         self.input = input
         self.output = output
         self.converter = converter
@@ -85,5 +86,14 @@ public final class SpeechConverter {
             defer { buffer = nil }
             return buffer
         }
+    }
+}
+
+extension AVAudioConverter {
+    /// The finest sample-rate conversion macOS offers, so that the hiss of sounds such as
+    /// "s", "f" and "th" survives the step from the microphone's rate down to 16 kHz.
+    func useBestResampling() {
+        sampleRateConverterAlgorithm = AVSampleRateConverterAlgorithm_Mastering
+        sampleRateConverterQuality = AVAudioQuality.max.rawValue
     }
 }
