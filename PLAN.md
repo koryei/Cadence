@@ -112,6 +112,12 @@ check, so quiet and whispered words still arrive. Two known limits: a whispered 
 alone is only in History, and a cough or hum can pass for a voice. In Live Stream Mode, typing goes on
 after such a phrase and the recording is kept.
 
+The pitch has to hold over 150 ms of sound, where 110 ms used to be enough. That halves how
+often a short noise passes (29% to 16% of 360 one-second clips from ESC-50), but it also leaves
+out more of the very short words. Of 277 stock phrases cut out of read sentences, 32% are missed
+instead of 18%, and 55% instead of 30% when the voice is only 8 dB above the room. That only
+matters when such a phrase is all that was said, and the recording is then in History.
+
 ## Decisions
 
 | Decision | Reason |

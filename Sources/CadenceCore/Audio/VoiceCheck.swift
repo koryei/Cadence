@@ -2,9 +2,9 @@ import Foundation
 
 /// Listens for a human voice in a recording.
 ///
-/// A voice has a pitch: the same small wave comes back 75 to 360 times a second, for at
-/// least a tenth of a second, and its pitch glides instead of jumping. Room noise, clicks
-/// and most other sounds do not do that. Because it looks for the pattern and not for
+/// A voice has a pitch: the same small wave comes back 75 to 360 times a second, for
+/// longer than a click or a knock rings, and its pitch glides instead of jumping. Room
+/// noise and most other sounds do not do that. Because it looks for the pattern and not for
 /// loudness, it also hears a voice that is barely louder than the room.
 ///
 /// A whisper has no pitch, so "no voice" never proves that nobody spoke. Use it only
@@ -19,10 +19,15 @@ enum VoiceCheck {
     /// The time between two waves of the highest and of the lowest voice.
     private static let shortest = rate / 360
     private static let longest = rate / 75
-    /// How alike two neighbouring waves must be. 1 is identical.
-    private static let likeness: Float = 0.6
-    /// So many looks in a row must agree: 50 ms, and 20 ms more for each further one.
-    private static let looksNeeded = 4
+    /// How alike two neighbouring waves must be. 1 is identical. A word fades in and out,
+    /// so its edges may be less alike, as long as its middle is clear.
+    private static let likeness: Float = 0.5
+    private static let clearLikeness: Float = 0.8
+    /// So many looks in a row must agree: 50 ms, and 20 ms more for each further one. That
+    /// makes 150 ms. Looks at the edges may hold only a part of the voice, so a very clear
+    /// one can be half as long. Asking for more would leave out more coughs, but also half
+    /// of all short words such as "oh". PLAN.md has the figures.
+    private static let looksNeeded = 6
 
     /// Reads a finished WAV file of ours a piece at a time, since it may last for hours.
     static func hearsVoice(in recording: URL) throws -> Bool {
@@ -48,6 +53,8 @@ enum VoiceCheck {
         private var sound: [Float] = []
         private var looks = 0
         private var lastLag = 0
+        /// The clearest of those looks.
+        private var clearest: Float = 0
 
         /// - Returns: true once a voice was heard.
         mutating func hearsVoice(in samples: [Int16]) -> Bool {
@@ -58,7 +65,7 @@ enum VoiceCheck {
             var start = 0
             while start + window + longest <= sound.count {
                 follow(pitch(at: start))
-                if looks >= looksNeeded { return true }
+                if looks >= looksNeeded, clearest >= clearLikeness { return true }
                 start += step
             }
             sound.removeFirst(start)
@@ -66,15 +73,16 @@ enum VoiceCheck {
         }
 
         /// Counts looks in a row whose pitch is nearly the same.
-        private mutating func follow(_ lag: Int?) {
-            guard let lag else { return looks = 0 }
-            let isSameVoice = looks > 0 && abs(lag - lastLag) <= max(2, lastLag / 8)
+        private mutating func follow(_ pitch: (lag: Int, likeness: Float)?) {
+            guard let pitch else { return looks = 0 }
+            let isSameVoice = looks > 0 && abs(pitch.lag - lastLag) <= max(2, lastLag / 8)
             looks = isSameVoice ? looks + 1 : 1
-            lastLag = lag
+            clearest = isSameVoice ? max(clearest, pitch.likeness) : pitch.likeness
+            lastLag = pitch.lag
         }
 
         /// The time after which the sound repeats itself best, or nil if it does not.
-        private func pitch(at start: Int) -> Int? {
+        private func pitch(at start: Int) -> (lag: Int, likeness: Float)? {
             let part = sound[start..<start + window + longest]
             let mean = part.reduce(0, +) / Float(part.count)
             let centred = part.map { $0 - mean }
@@ -89,7 +97,7 @@ enum VoiceCheck {
             {
                 best = (lags.lowerBound + index, alike[index])
             }
-            return best?.lag
+            return best
         }
 
         private static func likeness(_ sound: [Float], shiftedBy lag: Int) -> Float {

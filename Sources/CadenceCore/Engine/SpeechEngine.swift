@@ -74,9 +74,10 @@ public struct Transcript: Sendable, Equatable {
     }
 
     /// The first four are what turbo wrote for 75 of 78 recordings of noise, often several
-    /// times over. The others are well known from Whisper models.
+    /// times over. It wrote "Oh god" for a silent press on a real Mac. The others are well
+    /// known from Whisper models.
     private static let stockPhrases: Set = [
-        "thank you", "you", "oh", "ah", "thank you for watching", "thanks for watching",
+        "thank you", "you", "oh", "ah", "oh god", "thank you for watching", "thanks for watching",
     ]
 }
 

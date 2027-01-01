@@ -416,7 +416,7 @@ struct DictationSessionTests {
     }
 
     /// `large-v3-turbo` writes this for silence and is sure that somebody spoke.
-    @Test(arguments: ["Thank you.", "Thank you. Thank you.", "."])
+    @Test(arguments: ["Thank you.", "Thank you. Thank you.", "Oh god.", "."])
     func aStockPhraseWithoutAVoiceIsNotInserted(phrase: String) async throws {
         let rig = try Rig()
         await rig.press()

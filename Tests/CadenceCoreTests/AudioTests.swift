@@ -107,6 +107,13 @@ struct VoiceCheckTests {
         #expect(VoiceCheck.hearsVoice(in: room(0.5) + voice(0.5, level: level) + room(0.5)))
     }
 
+    /// A knock or a cough can ring with a pitch, but not for as long as a word.
+    @Test(arguments: [(0.05, false), (0.25, true)])
+    func aPitchCountsOnlyIfItLasts(seconds: Double, isVoice: Bool) {
+        let sound = room(0.5) + voice(seconds, level: -25) + room(0.5)
+        #expect(VoiceCheck.hearsVoice(in: sound) == isVoice)
+    }
+
     @Test(arguments: [-60.0, -45, -25])
     func steadyNoiseIsNotAVoice(level: Double) {
         #expect(!VoiceCheck.hearsVoice(in: noise(20, level: level)))
