@@ -47,6 +47,8 @@ only part of that carries over to other people's dictation.
 
 ## What it took
 
+Six runs faced the strict gate, from pilot1 on. One passed.
+
 | Run | What was different | Outcome |
 |---|---|---|
 | explore3 | first run with all sources | Passed the gate of that time, then rejected: it deleted whole sentences. The gate was made stricter |
@@ -57,7 +59,7 @@ only part of that carries over to other people's dictation.
 | **gentle-d** | silence taught from where the engine starts | **Passed at all six checkpoints. Step 900 was used** |
 | gentle-e | trains the part that hears, too | Stopped: invented words in 8 audiobook clips, cured in 5 |
 
-All of it, with four exploratory runs before, cost $1.67 on Modal's own meter.
+All of it, with three short trial runs before, cost $1.67 on Modal's own meter.
 
 ## Limits
 
