@@ -40,7 +40,7 @@ Cadence asks for two permissions, offers a third and downloads one file:
 | Microphone | To hear you while you hold the dictation key |
 | Accessibility | To notice the dictation key and put text at your cursor |
 | Contacts, optional | To spell the names of people you know. Names are read on your Mac and never saved or sent |
-| Speech model, 148 MB | To turn speech into text on your Mac. After this, Cadence uses the internet only to look for new versions |
+| Speech model, 874 MB (148 MB in version 1.0.5 and older) | To turn speech into text on your Mac. After this, Cadence uses the internet only to look for new versions |
 
 Then hold **Right Option**, speak, and let go. Tap the key twice to talk without
 holding it, and press Esc to cancel.
@@ -65,10 +65,14 @@ Dictations are kept in History on your Mac for 30 days, readable only by your us
 account. Recordings that could not be turned into text stay until you delete them.
 Everything is in `~/Library/Application Support/Cadence`.
 
-The speech model is in the `Models` folder there, twice: as it was downloaded, and as a
-second copy of about 148 MB, `ggml-base.en.prepared`, which lets Cadence use much less
-memory. Cadence makes that copy itself and renews it after an update. If you delete it, or
-the disk is nearly full, dictation works as before, only with more memory.
+The speech model is in the `Models` folder there, twice: as it was downloaded (874 MB), and
+as a second copy of about 1.15 GB, `ggml-large-v3-turbo-q8_0.prepared`, which lets Cadence
+start faster and use much less memory. Cadence makes that copy itself and renews it after an
+update. Before downloading, it checks that about 3 GB are free, so that 1 GB is left over.
+
+If you come from version 1.0.5 or older, you already have a smaller model, `ggml-base.en`.
+Cadence keeps using it while it downloads the new one in the background. The Cadence menu
+shows how far it is. If **Update automatically** is off, the menu offers the download instead.
 
 If you switch on **Clear text by voice**, what you clear by saying "start over" or "scratch
 that" stays in History as well, with its recording.
@@ -78,6 +82,24 @@ spelling. To do that it looks again at the text it just inserted, for 4 to 6 sec
 and keeps only the corrected word. It never reads password fields. What it learned is
 listed under Dictionary in Settings, where you can change or remove it. It stays on your
 Mac.
+
+## Try a test build
+
+Every change to the app builds a **Cadence Test** app that is not a release. It is not signed
+with our certificate, never updates itself, and can be installed next to Cadence. It shares
+Cadence's settings, History and models.
+
+1. Open the "Test app" check of the pull request on GitHub, signed in, and download
+   **Cadence-Test** at the bottom of its Summary page. Unpack it until you see the app, and
+   move that to Applications.
+2. Quit Cadence, because only one of the two can run at a time.
+3. Open Cadence Test and allow it to open, as in step 2 above. Allow the microphone and
+   Accessibility when it asks: macOS treats it as a different app.
+4. Keep dictating. Until the menu no longer shows a download, and for about a minute after that, you
+   are still using the old model.
+
+Every test build is a stranger to macOS, so a newer one has to be allowed again: remove the
+old Cadence Test from the Accessibility list first. To go back, quit it and open Cadence.
 
 ## If something goes wrong
 

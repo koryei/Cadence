@@ -63,7 +63,7 @@ else
     echo "Idle use not measured: this Mac does not let scripts close windows"
 fi
 
-osascript -e 'tell application id "io.github.koryei.cadence" to quit'
+osascript -e "tell application id \"$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")\" to quit"
 for _ in $(seq 20); do
     kill -0 "$pid" 2>/dev/null || { echo "Cadence started and quit properly"; exit 0; }
     sleep 0.5

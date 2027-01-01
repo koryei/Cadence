@@ -12,6 +12,7 @@ Usage: scripts/build_app.sh (--engine PATH | --without-engine) [options]
   --sign IDENTITY    certificate to sign with (default: "-", for this Mac only)
   --keychain FILE    where to find that certificate (default: your keychains)
   --version VERSION  version number (default: 0.0.0)
+  --test-app         call it "Cadence Test", so that it can be installed next to Cadence
   --output FOLDER    where to put Cadence.app (default: build)
 TEXT
 }
@@ -19,9 +20,13 @@ TEXT
 fail() { echo "error: $*" >&2; exit 1; }
 
 engine="" without_engine=false identity="-" keychain="" version="0.0.0" output="build"
+name="Cadence" identifier="io.github.koryei.cadence"
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --without-engine) without_engine=true; shift; continue ;;
+        # macOS keeps permissions by identifier, so trying a test app leaves those of the
+        # real one alone. Both use the same folder, and only one can run at a time.
+        --test-app) name="Cadence Test" identifier+=".test"; shift; continue ;;
         -h | --help) usage; exit ;;
         --engine | --sign | --keychain | --version | --output)
             [[ $# -ge 2 && -n "$2" ]] || fail "$1 needs a value" ;;
@@ -73,6 +78,8 @@ strip -x "$app/Contents/MacOS/Cadence"
 cp packaging/Info.plist "$app/Contents/Info.plist"
 plutil -replace CFBundleShortVersionString -string "$version" "$app/Contents/Info.plist"
 plutil -replace CFBundleVersion -string "$version" "$app/Contents/Info.plist"
+plutil -replace CFBundleName -string "$name" "$app/Contents/Info.plist"
+plutil -replace CFBundleIdentifier -string "$identifier" "$app/Contents/Info.plist"
 cp -R packaging/fonts "$app/Contents/Resources/Fonts"
 cp -R packaging/licences "$app/Contents/Resources/Licences"
 cp packaging/known-words.txt "$app/Contents/Resources/known-words.txt"
@@ -96,10 +103,10 @@ codesign "${signing[@]}" --entitlements packaging/Cadence.entitlements "$app"
 codesign --verify --strict --deep "$app"
 
 # Only ever replaces an app that this script built.
-target="$output/Cadence.app"
+target="$output/$name.app"
 if [[ -e "$target" ]]; then
     found="$(plutil -extract CFBundleIdentifier raw "$target/Contents/Info.plist" 2>/dev/null || true)"
-    [[ "$found" == io.github.koryei.cadence ]] || fail "$target exists and is not Cadence"
+    [[ "$found" == "$identifier" ]] || fail "$target exists and is not Cadence"
     rm -rf "$target"
 fi
 mv "$app" "$target"
