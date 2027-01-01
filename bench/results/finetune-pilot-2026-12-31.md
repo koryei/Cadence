@@ -3,7 +3,7 @@
 **Short answer: it works a little.** A `small.en` trained to leave out hesitations and write
 figures makes 7.23% word errors on Voice Arena after Cadence's text rules, against 7.74% for
 the untouched model. That gain could still be chance (95% interval: 1.18 points better to
-0.11 worse). Wispr Flow is at 3.75%. **This does not beat it.**
+0.11 worse). **It does not meet the accuracy target.**
 
 Counted over all clips, it adds no more words and drops no more than `small.en`. Single clips can
 still get worse, and one meaning was turned round (see Limits). The app does not use this model.
@@ -15,15 +15,15 @@ Both are 8-bit files, run through the accuracy lab's CPU copy of the engine's ru
 Linux computer. Not the app, and not a Mac. Dev and held are 76 and 75 clips. Neither was used
 for training or for choosing the checkpoint.
 
-| | small.en | tuned | Wispr Flow |
-|---|---:|---:|---:|
-| WER, raw | 8.27% | **7.40%** | 3.75% |
-| WER, after the text rules | 7.74% | **7.23%** | |
-| of which dev / held | 8.20 / 7.29% | 7.81 / 6.66% | |
-| Zero-edit, after the text rules | 15 | **18** | 30 |
-| of which dev / held | 5 / 10 | 9 / 9 | |
-| Words nobody said, after the text rules | 160 | 157 | |
-| Words dropped that should have stayed | 206 (3.09%) | 200 (3.00%) | |
+| | small.en | tuned |
+|---|---:|---:|
+| WER, raw | 8.27% | **7.40%** |
+| WER, after the text rules | 7.74% | **7.23%** |
+| of which dev / held | 8.20 / 7.29% | 7.81 / 6.66% |
+| Zero-edit, after the text rules | 15 | **18** |
+| of which dev / held | 5 / 10 | 9 / 9 |
+| Words nobody said, after the text rules | 160 | 157 |
+| Words dropped that should have stayed | 206 (3.09%) | 200 (3.00%) |
 
 - **Raw**, the gain is 0.87 points (95% interval 0.28 to 1.51). After the text rules it is
   0.51, because the rules already repair part of the same things.
