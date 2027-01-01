@@ -35,6 +35,11 @@ public struct SilenceTracker: Sendable {
     /// How much of the sound so far was loud enough to be speech.
     public private(set) var speechSampleCount = 0
 
+    /// How much real sound the microphone has delivered. While a microphone is still
+    /// starting, it delivers nothing or perfect digital silence. A working one never does
+    /// for long: even an empty room has some noise.
+    public private(set) var liveSampleCount = 0
+
     /// One level for each complete slice: 200 bytes for a second of audio.
     private var levels: [Float] = []
     /// Slices whose levels were dropped by `forget`.
@@ -103,6 +108,7 @@ public struct SilenceTracker: Sendable {
         // Perfect digital silence is a microphone that is still starting or is
         // muted. It says nothing about how loud the room is.
         guard level > -.infinity else { return }
+        liveSampleCount += Self.sliceLength
         quietest = min(quietest, level)
         background = min(level, background + Self.backgroundRise)
             .clamped(to: Self.backgroundRange)

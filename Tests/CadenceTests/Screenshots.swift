@@ -22,10 +22,15 @@ struct Screenshots {
         let messages: [(String, DictationState)] = [
             ("inserted", .inserted), ("no-field", .savedToHistoryOnly(.insertionFailed(.noTextField))),
             ("not-transcribed", .failed(.notTranscribed)),
-            ("cancelled", .savedToHistoryOnly(.cancelled)),
+            ("cancelled", .savedToHistoryOnly(.cancelled)), ("not-ready", .failed(.microphoneNotReady)),
         ]
         for scheme in Appearance.allCases {
             let model = PillModel()
+            model.phase = .preparing
+            try draw(PillView(model: model), "pill-0-preparing", scheme)
+            model.isSlowToStart = true
+            try draw(PillView(model: model), "pill-0-preparing-slowly", scheme)
+            model.phase = .listening
             for step in 0..<PillModel.barCount {
                 model.add(level: abs(sin(Float(step) * 0.9)) * (0.3 + 0.6 * abs(sin(Float(step) * 0.23))))
             }

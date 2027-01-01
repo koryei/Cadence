@@ -85,6 +85,10 @@ public actor DictationSession {
     /// invent words for such short clips.
     private static let shortestDictation = AudioFormat.sampleRate * 3 / 10
 
+    /// With less real sound than this, the microphone was not ready in time. No word is
+    /// this short, and the engine would only make one up.
+    private static let leastLiveSound = AudioFormat.sampleRate * 15 / 100
+
     /// For one listener. A slow listener skips old states but gets the latest.
     public nonisolated let states: AsyncStream<DictationState>
     private let publisher: AsyncStream<DictationState>.Continuation
@@ -280,6 +284,8 @@ public actor DictationSession {
             publisher.yield(.failed(.storageUnavailable))
             return
         }
+        // Before the microphone, which can take a moment to start.
+        publisher.yield(.preparing)
         let audio: AsyncThrowingStream<[Int16], any Error>
         do {
             audio = try use.microphone.start()
@@ -291,7 +297,6 @@ public actor DictationSession {
 
         let dictation = Dictation(id: id, date: use.clock.date, pressed: pressed, file: file)
         phase = .recording(dictation)
-        publisher.yield(.listening(level: 0))
         if let job = fileJob {
             job.isInterrupted = true
             abandon(job.engine)
@@ -311,7 +316,10 @@ public actor DictationSession {
                 dictation.silence.append(samples)
                 dictation.live?.hear(samples, &dictation.silence)
                 guard isRecording(dictation) else { continue }
-                publisher.yield(.listening(level: dictation.silence.inputLevel))
+                // Once there was sound, the person knows that they can speak.
+                publisher.yield(
+                    dictation.silence.liveSampleCount > 0
+                        ? .listening(level: dictation.silence.inputLevel) : .preparing)
                 if let live = dictation.live {
                     if live.isOver(dictation.silence) { endRecording(dictation) }
                 } else {
@@ -360,7 +368,7 @@ public actor DictationSession {
     // MARK: - Drafts
 
     private func draftIfUseful(_ dictation: Dictation) {
-        guard !dictation.draftsDisabled, let engine = dictation.engine.current,
+        guard !dictation.draftsDisabled, wasReady(dictation), let engine = dictation.engine.current,
             use.draftPolicy.shouldDraft(
                 dictation.silence, draftedSamples: dictation.draft?.sampleCount ?? 0,
                 draftInFlight: dictation.draftInFlight)
@@ -409,7 +417,26 @@ public actor DictationSession {
         await use.history.removeExpiredDaily()
     }
 
+    private func wasReady(_ dictation: Dictation) -> Bool {
+        dictation.silence.liveSampleCount >= Self.leastLiveSound
+    }
+
+    /// Ends a dictation whose microphone was not ready in time. The engine is not asked.
+    private func finishNotReady(_ dictation: Dictation) async -> DictationState {
+        let reason: FailureReason =
+            dictation.problem == nil ? .microphoneNotReady : .microphoneUnavailable
+        if dictation.silence.isOnlySilence(since: 0) {
+            try? FileManager.default.removeItem(at: dictation.file.url)
+            return .failed(reason)
+        }
+        // Too little for a word, but it is a sound the person made, so it stays.
+        try? dictation.file.finish()
+        let kept = await keepRecording(dictation, .tooShort)
+        return kept == .savedToHistoryOnly(.tooShort) ? .failed(reason) : kept
+    }
+
     private func finish(_ dictation: Dictation) async -> DictationState {
+        guard wasReady(dictation) else { return await finishNotReady(dictation) }
         let isOnlySilence = dictation.silence.isOnlySilence(since: 0)
         let isShort = dictation.file.sampleCount < Self.shortestDictation
         if isOnlySilence, isShort || dictation.silence.isInaudible {
@@ -627,9 +654,10 @@ public actor DictationSession {
         // Makes the recording a complete file. If that fails, a retry repairs it.
         try? dictation.file.finish()
         let isSilent = dictation.silence.isOnlySilence(since: 0)
-        live.finish(dictation.silence)
+        live.finish(dictation.silence, wasReady: wasReady(dictation))
         await live.typing?.value
         stopEngine(dictation.engine)
+        guard wasReady(dictation) else { return await finishNotReady(dictation) }
 
         if isSilent {
             try? FileManager.default.removeItem(at: dictation.file.url)

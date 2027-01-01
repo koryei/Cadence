@@ -85,9 +85,9 @@ final class LiveStream {
     }
 
     /// No more sound will come. Whatever is left becomes the last phrase, unless it
-    /// is certainly silent.
-    func finish(_ silence: SilenceTracker) {
-        if !silence.isOnlySilence(since: start) {
+    /// is certainly silent or the microphone was never ready.
+    func finish(_ silence: SilenceTracker, wasReady: Bool) {
+        if wasReady, !silence.isOnlySilence(since: start) {
             do { try cut(silence) } catch { lostEnd = "\(error)" }
         }
         queue.finish()

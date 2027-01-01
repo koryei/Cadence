@@ -74,6 +74,8 @@ final class FakeMicrophone: AudioSource {
         return audio
     }
 
+    var isOn: Bool { stream.withLock { $0 != nil } }
+
     func hear(_ samples: [Int16]) {
         // Real microphones deliver small pieces.
         for start in Swift.stride(from: 0, to: samples.count, by: 1_600) {
@@ -147,6 +149,7 @@ final class FakeEngine: SpeechEngine {
     private let pending = Mutex<[AsyncStream<Result<Transcript, EngineError>>.Continuation]>([])
     private let stopped = Mutex(false)
     var isStopped: Bool { stopped.withLock { $0 } }
+    var wasAsked: Bool { pending.withLock { !$0.isEmpty } }
 
     init(requests: AsyncStream<Request>.Continuation) { self.requests = requests }
 
@@ -192,6 +195,8 @@ func noise(_ seconds: Double, level: Double) -> [Int16] {
     }
 }
 func speech(_ seconds: Double) -> [Int16] { noise(seconds, level: -25) }
+/// What a microphone delivers while it is still starting.
+func nothing(_ seconds: Double) -> [Int16] { [Int16](repeating: 0, count: Int(seconds * 16_000)) }
 func room(_ seconds: Double) -> [Int16] { noise(seconds, level: -60) }
 /// Barely louder than the room, like a trailing "...please".
 func quietWord(_ seconds: Double = 0.3) -> [Int16] { noise(seconds, level: -52) }

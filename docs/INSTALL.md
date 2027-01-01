@@ -106,6 +106,9 @@ old Cadence Test from the Accessibility list first. To go back, quit it and open
 - **The key does nothing.** In System Settings > Privacy & Security >
   Accessibility, switch Cadence off and on again.
 - **The text did not appear.** It is in History, in the Cadence menu.
+- **It says "Microphone wasn't ready".** AirPods and other wireless headphones need a moment to
+  switch on their microphone. Hold the key and start talking when "Getting ready" turns into
+  moving bars. If it never does, the microphone may be muted.
 - **It does not update.** Settings > General says why. Usually Cadence is not in the
   Applications folder, or your account may not change apps there.
 - **Remove Cadence.** Quit it, delete it from Applications, and delete the folder

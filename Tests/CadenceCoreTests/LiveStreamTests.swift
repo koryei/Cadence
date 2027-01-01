@@ -52,6 +52,26 @@ struct LiveStreamTests {
         #expect(rig.started.value.withLock { $0.count == 1 && $0[0].isStopped })
     }
 
+    /// The double tap can be over before wireless headphones have switched on.
+    @Test func aMicrophoneThatStartsLateLosesNothingItHeard() async throws {
+        let rig = try Rig()
+        await rig.goLive()
+        rig.microphone.hear(nothing(0.5) + phrase)
+        await rig.nextRequest().reply("one")
+        #expect(await finished(rig) == .inserted)
+        #expect(rig.inserted == ["one"])
+    }
+
+    @Test func aMicrophoneThatWasNeverReadyIsReportedWithoutAskingTheEngine() async throws {
+        let rig = try Rig()
+        await rig.goLive()
+        rig.microphone.hear(nothing(0.5) + speech(0.1))
+        #expect(await finished(rig) == .failed(.microphoneNotReady))
+        #expect(!rig.wasEngineAsked)
+        #expect(rig.inserted.isEmpty)
+        #expect(rig.folder.files("wav").count == 1)
+    }
+
     @Test func aStretchOfSilenceEndsTheSession() async throws {
         let rig = try Rig()
         await rig.goLive()

@@ -62,7 +62,10 @@ public final class DictationRunner: Sendable {
                 }))
         Task { [states = session.states] in
             for await state in states {
-                if case .listening = state { microphone.noteListening() }
+                switch state {
+                case .preparing, .listening: microphone.noteListening()
+                default: break
+                }
                 if state.isFinal { recorder.sessionFinished() }
             }
         }

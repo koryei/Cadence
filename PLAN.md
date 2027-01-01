@@ -118,6 +118,13 @@ out more of the very short words. Of 277 stock phrases cut out of read sentences
 instead of 18%, and 55% instead of 30% when the voice is only 8 dB above the room. That only
 matters when such a phrase is all that was said, and the recording is then in History.
 
+**When the microphone starts late.** macOS needs up to half a second to switch AirPods from
+playing to recording, and delivers nothing or perfect digital silence until then. The pill says
+"Getting ready" and turns to the moving bars with the first real sound. If less than 150 ms of
+real sound arrived before the key was let go, the engine is not asked, nothing is typed, and the
+pill says that the microphone wasn't ready. The microphone is never kept open between dictations
+to avoid this wait.
+
 ## Decisions
 
 | Decision | Reason |

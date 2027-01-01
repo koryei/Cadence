@@ -88,14 +88,18 @@ final class DictationController {
 
     private func show(_ state: DictationState) {
         switch state {
-        case .listening(let level):
+        case .preparing, .listening:
             guard cancellation == nil else { return }
             // Levels arrive about 30 times a second, often enough to catch a key
             // press, so this needs no timer.
             if gesture.isHolding, monitor.isEscapeDown {
                 return handle(.escape, at: Self.now)
             }
-            pill.showListening(level: level, isHandsFree: isHandsFree)
+            if case .listening(let level) = state {
+                pill.showListening(level: level, isHandsFree: isHandsFree)
+            } else {
+                pill.showPreparing()
+            }
         case .processing:
             // The microphone may have failed while the key was still down.
             gesture.reset()
