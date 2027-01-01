@@ -98,6 +98,12 @@ whisper_blood session MODEL
 
 When its input closes, including when the app crashes, the engine exits.
 
+The app also names a prepared copy of the model, which the engine reads in place to use
+less memory (`whisper_blood session MODEL PREPARED`). A missing or unsuitable copy means
+that the model is loaded as usual. `PreparedWeights.swift` makes the copy in the
+background, and [engine/README.md](engine/README.md) says where it is and when it is
+renewed.
+
 ## Decisions
 
 | Decision | Reason |

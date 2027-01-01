@@ -65,6 +65,11 @@ Dictations are kept in History on your Mac for 30 days, readable only by your us
 account. Recordings that could not be turned into text stay until you delete them.
 Everything is in `~/Library/Application Support/Cadence`.
 
+The speech model is in the `Models` folder there, twice: as it was downloaded, and as a
+second copy of about 148 MB, `ggml-base.en.prepared`, which lets Cadence use much less
+memory. Cadence makes that copy itself and renews it after an update. If you delete it, or
+the disk is nearly full, dictation works as before, only with more memory.
+
 If you switch on **Clear text by voice**, what you clear by saying "start over" or "scratch
 that" stays in History as well, with its recording.
 

@@ -12,6 +12,7 @@ final class Services {
     private let settings: SettingsStore
     private let vocabulary: VocabularyStore
     private let model: ModelStore
+    private let weights: PreparedWeights
     private let microphone = Microphone()
     private let inserter: CursorInserter
     private let session: DictationSession
@@ -35,6 +36,8 @@ final class Services {
         self.model = model
         let engine = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/whisper_blood")
         let clock = SystemClock()
+        let weights = PreparedWeights(executable: engine, model: model.url, clock: clock)
+        self.weights = weights
 
         inserter = CursorInserter(
             corrections: CorrectionWatcher(
@@ -46,9 +49,7 @@ final class Services {
 
         var parts = DictationSession.Dependencies(
             microphone: microphone, inserter: inserter, history: history, clock: clock,
-            startEngine: {
-                try EngineProcess(executable: engine, model: model.url, clock: clock)
-            },
+            startEngine: { try weights.startEngine() },
             cleanUp: { vocabulary.clean($0) })
         parts.startOver = { [settings] in
             settings.current.clearsByVoice ? StartOver.split($0) : nil
@@ -119,6 +120,7 @@ final class Services {
         refresh()
         if opensSetup, SetupStep.next(for: facts) != nil { setupWindow.show() }
         updater.start()
+        if model.isInstalled { weights.prepareSoon() }
     }
 
     func showMostUsefulWindow() {
@@ -128,7 +130,8 @@ final class Services {
     /// Recordings are on disk from the start, so if something here is stuck,
     /// giving up after a while loses nothing: they are recovered at next launch.
     func finishBeforeQuitting() async {
-        let work = Task { [session, inserter, updater] in
+        let work = Task { [session, inserter, updater, weights] in
+            weights.stop()
             await session.quit()
             await inserter.returnClipboard()
             await updater.stop()
@@ -230,8 +233,9 @@ final class Services {
             requestContacts: { [unowned self] in await requestContacts() },
             skipContacts: { [settings] in try? settings.update { $0.hasSkippedContacts = true } },
             openSettings: { Permissions.openSettings($0) },
-            download: { [model] progress in
+            download: { [model, weights] progress in
                 try await ModelDownload(store: model).run(progress: progress)
+                weights.prepareSoon()
             },
             factsChanged: { [unowned self] in refresh() },
             finish: { [unowned self] in
