@@ -112,42 +112,52 @@ export const lettersOnInk = letters
   .replace("c = mix(c, ember,", "c = mix(c, cream,")
   .replace("c = mix(c, blue, smoothstep(.56, .70, w));", "c = mix(c, blue, smoothstep(.64, .76, w));");
 
-// A button is a small chamber of smoke: a thin ring of it curling round the edge at rest,
-// and closing in to the middle when pointed at. `light` picks colours that keep the label
-// readable on a cream or an ink button.
+// A button is a small chamber of smoke. It pours in from every side and curls towards the
+// middle without stopping; pointing at the button makes it pour harder and fill it. `light`
+// picks colours that keep the label readable on a cream or an ink button.
 const button = common + `
 uniform float light;
+
+// One layer of smoke whose curls travel inwards: the picture is slowly drawn smaller, which
+// carries every curl from the edge towards the middle.
+vec2 layer(vec2 middle, float age) {
+  vec2 p = middle * (1. + age * 1.5) * 1.8;
+  vec2 q = vec2(fbm(p + vec2(0., time * .18)), fbm(p + vec2(5.2, 1.3 - time * .15)));
+  vec2 r = vec2(fbm(p + 2.6 * q + vec2(1.7, time * .22)), fbm(p + 2.6 * q + vec2(8.3, -time * .2)));
+  return vec2(fbm(p + 2.4 * r), r.y);
+}
+
 void main() {
-  vec2 uv = gl_FragCoord.xy / size;
   vec2 at = gl_FragCoord.xy / size.y;
   float wide = size.x / size.y;
+  // Measured from the middle, with the width squeezed so all four sides are alike.
+  vec2 middle = (at - vec2(wide, 1.) * .5) * vec2(.55, 1.);
 
-  // The smoke turns slowly round the button, so the ring never looks still.
-  float turn = time * .35;
-  vec2 p = at * 2.1;
-  vec2 q = vec2(fbm(p + vec2(cos(turn), sin(turn)) * .9), fbm(p + vec2(5.2, 1.3) - vec2(sin(turn), cos(turn)) * .9));
-  vec2 r = vec2(fbm(p + 2.4 * q + vec2(1.7, -time * .4)), fbm(p + 2.4 * q + vec2(8.3, time * .3)));
-  float billow = fbm(p + 2.2 * r);
+  // Two layers half a beat apart hand over to each other, so the flow has no seam.
+  float age = fract(time * (.22 + rise * .12));
+  float other = fract(age + .5);
+  vec2 smoke = mix(layer(middle, other), layer(middle, age), 1. - abs(2. * age - 1.));
+  float billow = smoke.x;
 
-  // How close this point is to the nearest edge, as a share of half the height.
-  float edge = min(min(at.y, 1. - at.y), min(at.x, wide - at.x)) * 2.;
-  float front = mix(.14, 1.5, rise);
-  float d = front - edge + (billow - .5) * 1.25 + (r.x - .5) * .45;
+  // 0 at the edge of the button, 1 in its middle.
+  vec2 n = abs(gl_FragCoord.xy / size - .5) * 2.;
+  float inward = 1. - max(n.x * n.x * n.x * n.x, n.y * n.y);
+  float front = mix(.52, 1.7, rise);
+  float d = front - inward * .9 + (billow - .5) * 2.6;
 
-  // From the leading edge down. On ink the colours run deep, so cream words hold.
-  vec3 deep = mix(blue, red, smoothstep(.14, .40, d));
-  deep = mix(deep, ember, smoothstep(.42, .80, d));
-  deep = mix(deep, orange, smoothstep(.60, .80, r.y) * .85);
-  deep = mix(deep, blue, smoothstep(.58, .76, q.x) * .8);
-  // On cream they stay warm and light, so ink words hold.
-  vec3 pale = mix(blue * .5 + cream * .5, orange, smoothstep(.06, .24, d));
-  pale = mix(pale, red * .38 + orange * .62, smoothstep(.55, .95, d));
-  pale = mix(pale, cream, smoothstep(.52, .70, r.y));
-  pale = mix(pale, orange * .5 + cream * .5, smoothstep(.40, .62, billow) * .35);
-  pale = mix(pale, blue * .5 + cream * .5, smoothstep(.60, .76, q.x) * .85);
+  // From the leading edge back to the source. On ink the colours run deep, for cream words.
+  vec3 deep = mix(blue, red, smoothstep(.25, .65, d));
+  deep = mix(deep, ember, smoothstep(.70, 1.20, d));
+  deep = mix(deep, orange, smoothstep(.56, .74, smoke.y) * .85);
+  deep = mix(deep, blue, smoothstep(.52, .70, billow) * .7);
+  // On cream they stay warm and light, for ink words.
+  vec3 pale = mix(blue * .5 + cream * .5, orange, smoothstep(.15, .50, d));
+  pale = mix(pale, red * .38 + orange * .62, smoothstep(.85, 1.35, d));
+  pale = mix(pale, cream, smoothstep(.54, .72, smoke.y));
+  pale = mix(pale, blue * .5 + cream * .5, smoothstep(.54, .68, billow) * .8);
 
-  vec3 c = mix(deep, pale, light) + (billow - .5) * .2;
-  float alpha = smoothstep(-.06, .26, d);
+  vec3 c = mix(deep, pale, light) + (billow - .5) * .25;
+  float alpha = smoothstep(-.1, .55, d);
   gl_FragColor = vec4(c * alpha, alpha);
 }`;
 
@@ -164,17 +174,13 @@ export function smokeButtons() {
       canvas.remove();
       continue;
     }
-    let level = 0, target = 0, last = 0, drawn = 0;
+    let level = 0, target = 0, last = 0;
     const frame = (now) => {
       // Ease towards the target. Rising is a little slower than draining.
       const passed = Math.min(100, now - (last || now));
       last = now;
       level = calmMotion.matches ? target : level + (target - level) * (1 - Math.exp(-passed / (target ? 300 : 220)));
-      // At rest half the frames are plenty.
-      if (Math.abs(target - level) > 0.01 || target || now - drawn > 32) {
-        draw(calmMotion.matches ? 9 : now / 1000, level);
-        drawn = now;
-      }
+      draw(calmMotion.matches ? 9 : now / 1000, level);
       if (!calmMotion.matches) requestAnimationFrame(frame);
     };
     const set = (value) => () => {
