@@ -135,6 +135,44 @@ limits are far above deliberate repetition. Cadence's text rules then keep one c
 the unit tests for this without a Mac, run `blood test --engine vm -k loop` in the patched
 source.
 
+**`patches/0011-large-v3-turbo.patch`** lets the engine load `large-v3-turbo`, the model of the
+Default mode planned for 2.0. Before, it took only the small English models. The app does not
+use this yet.
+
+- **What is different about the model:** it hears 128 pitch bands instead of 80, its rows are
+  1,280 values wide, and it knows 100 languages. So its word list has other numbers, and the
+  decoder must first be told "English, write down what is said". `Pieces` in
+  `token_rules.blood` holds both sets of numbers. They come from OpenAI's published
+  configuration of the model.
+- **8-bit weights** (`Q8_0` files) work too, and halve the size of the model: 874 MB instead of
+  1,625 MB. They stay 8-bit in memory. The GPU turns them into numbers as it reads them, in
+  blocks of 32 that share one scale. This also works for the English models.
+- **The English models keep their own kernels**, so nothing changes for them. Their prepared
+  files stay valid too.
+
+**`patches/0012-encode-real-sound.patch`** makes `large-v3-turbo` encode only the real sound.
+
+Whisper always looks at 30 seconds. After a 5-second dictation, 25 of them are silence, and a
+model this large spends most of its time on them. Just cutting the silence off breaks the
+model. So the engine encodes 30 seconds of silence once and keeps what every layer made of it
+(its "keys and values"). From then on it encodes the real sound and 0.16 seconds after it, and
+wherever the sound looks at the silence behind it, it finds the kept values.
+
+- **Where the silence is kept:** in the file from `prepare`, 276 MB behind the weights, and read in
+  place like them. With 8-bit weights the file is about 1.15 GB. Without that file the session
+  makes the silence when it starts, which takes time and 276 MB of its own memory.
+- **Silence must always look the same**, or one kept copy would not fit every recording. Whisper
+  measures loudness from the loudest point of a recording, so its silence differs each time. With
+  this patch the loudest point is always moved to the same level, but never by more than 30 dB,
+  so that the noise of an empty recording does not become a loud one.
+- **Only for `large-v3-turbo`.** The English models encode the full window as before.
+- **To compare the two ways**, `transcribe --full-window` encodes all 30 seconds.
+- **Not measured on a Mac yet:** how fast it is and how much memory it takes. By arithmetic the
+  engine's own large buffers come to about 85 MB for one window: 46 MB of work memory, 31 MB for
+  what the decoder listens to, and 8 MB of smaller ones.
+
+[The blueprint](../docs/DEFAULT_MODE_BLUEPRINT.md#7-how-step-4-would-work) says what comes next.
+
 ## Build it
 
 You need git, a Mac with Apple silicon, Apple's Xcode or its command line tools, and
@@ -181,6 +219,18 @@ rules were tried against it. Five made it stop and name the window and step. The
 cannot be reached, because the engine stops at the end token. It says nothing about
 speed, or about how Metal compiles and schedules a kernel.
 
+A third test checks `large-v3-turbo`. It needs a Mac, the 8-bit model and the public speech that
+the script below downloads:
+
+```sh
+python3 engine/test_turbo.py build/engine/whisper_blood ggml-large-v3-turbo-q8_0.bin jfk.wav
+```
+
+It compares the engine with the answers of our separate CPU version in
+[`bench/accuracy-lab`](../bench/accuracy-lab/README.md), which are stored in
+`expected_turbo.json`: every token must be the same, and the engine must be about as sure of them.
+It does this for full windows and for the real sound only, and it reads the prepared file in place.
+
 ## Check it without your own Mac
 
 Every pull request that changes this folder is built and tested on one of GitHub's Macs, by
@@ -191,7 +241,8 @@ Mac with Apple silicon. It downloads about 210 MB into the folder you name:
 scripts/check_engine.sh /tmp/cadence-engine
 ```
 
-It builds the engine, checks that it hears the right words in one recording, and runs the
+Add `turbo` at the end to check `large-v3-turbo` instead, which downloads another 870 MB.
+Without it, the script builds the engine, checks that it hears the right words in one recording, and runs the
 session test above. It uses `tiny.en`, the smallest English model, and not the `base.en` that
 Cadence uses. It does not measure speed or accuracy, or run the engine's own unit tests.
 
