@@ -1,0 +1,175 @@
+/* The comparison page. Colours and type come from ../brand/tokens.css. The title, the chart
+   and the Download button share the first screen; only the sources are below it. */
+
+*, *::before, *::after { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--background);
+  color: var(--text);
+  font: 400 1rem/1.4 var(--font-sans);
+  text-align: center;
+  -webkit-font-smoothing: antialiased;
+}
+::selection { background: var(--orange); color: var(--ink); }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+a { color: inherit; text-underline-offset: 0.18em; overflow-wrap: anywhere; }
+h1, p { margin: 0; }
+
+/* The landing page's liquid, behind the whole page. It melts into ink around the words. */
+#liquid { position: fixed; inset: 0; z-index: -1; width: 100%; height: 100lvh; }
+
+/* Everything on the first screen sizes itself by the window's height, so it always fits. */
+.first {
+  --row: clamp(28px, 5.8svh, 60px);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-evenly;
+  align-items: center;
+  min-height: 100svh;
+  padding: 2svh 16px;
+}
+header a { display: inline-block; }
+header img { display: block; width: auto; height: clamp(22px, 3.6svh, 30px); }
+h1 {
+  width: fit-content;
+  margin: 0 auto;
+  font-size: clamp(1.75rem, min(6vw, 7svh), 4.5rem);
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: -0.035em;
+}
+.lead { width: fit-content; margin: 1svh auto 0; color: var(--text-quiet); font-size: clamp(0.875rem, 2.2svh, 1.125rem); text-wrap: balance; }
+main { width: 100%; max-width: 1000px; }
+
+table { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: clamp(0.8125rem, 2.1svh, 1rem); line-height: 1.25; }
+caption { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+th, td { height: var(--row); padding: 0 10px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+tbody th { font-weight: 600; text-align: left; }
+thead th { padding-block: 1.4svh; font-size: 1.0625em; font-weight: 600; vertical-align: top; }
+thead img { display: block; width: clamp(26px, 5svh, 40px); height: clamp(26px, 5svh, 40px); margin: 0 auto 0.6svh; border-radius: 22%; }
+.narrow, .app { display: none; }
+.soon { opacity: 0.6; }
+
+/* Cadence's column: a cream card of its own, with the smoke on it and the words above. */
+.compare { position: relative; isolation: isolate; }
+.column { position: absolute; z-index: -1; top: 0; bottom: 0; left: 20%; width: 20%; overflow: hidden; border-radius: 20px; background: var(--cream); }
+.column canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.cadence, tbody td:nth-of-type(1) { color: var(--ink); font-weight: 600; border-color: rgb(7 8 15 / 0.16); }
+
+/* Both names share one spot, so one can leave as the other arrives. */
+.name { display: grid; justify-items: center; align-items: center; height: 1.5em; }
+.name > span { grid-area: 1 / 1; transition: opacity 240ms var(--ease-settle), translate 240ms var(--ease-settle), filter 240ms var(--ease-settle); }
+/* The one arriving waits for the other to leave, and travels a little further. */
+.compare .ultra-only { opacity: 0; translate: -18px 0; filter: blur(6px); }
+.compare.is-ultra .normal-only { opacity: 0; translate: 12px 0; filter: blur(4px); }
+.compare.is-ultra .ultra-only { opacity: 1; translate: 0 0; filter: none; transition-duration: 600ms; transition-delay: 120ms; }
+.compare:not(.is-ultra) .normal-only { transition-duration: 500ms; transition-delay: 150ms; }
+
+/* The ULTRA letters are a window: the smoke shows only inside their shape. */
+.word { display: block; width: 7.4em; height: 1em; background: var(--ink); mask: url("../brand/logo/ultra-wordmark-ink.svg") center / contain no-repeat; }
+.word canvas { display: block; width: 100%; height: 100%; }
+
+/* The switch: two words and a pill that slides to the chosen one. */
+.switch { position: relative; display: inline-grid; grid-template-columns: 1fr 1fr; margin-top: 0.8svh; padding: 3px; border: 1px solid currentColor; border-radius: 999px; }
+.switch::before {
+  content: "";
+  position: absolute;
+  inset: 3px auto 3px 3px;
+  width: calc(50% - 3px);
+  border-radius: 999px;
+  background: var(--ink);
+  transition: translate 420ms cubic-bezier(0.2, 0, 0, 1);
+}
+.is-ultra .switch::before { translate: 100% 0; }
+.switch label { position: relative; cursor: pointer; transition: scale 150ms ease-out; }
+.switch label:active { scale: 0.96; }
+.switch input { position: absolute; opacity: 0; }
+.switch span { display: block; padding: clamp(3px, 0.8svh, 6px) 12px; border-radius: 999px; font-size: 0.75rem; font-weight: 600; transition: color 250ms ease-out; }
+.switch input:checked + span { color: var(--cream); }
+.switch input:focus-visible + span { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+/* The same button as on the home page. */
+.button {
+  --from: 50%;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: clamp(42px, 6.6svh, 52px);
+  padding: 0 24px 0 20px;
+  border-radius: 16px;
+  background: var(--cream);
+  color: var(--ink);
+  font-size: 1.0625rem;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: scale 500ms var(--ease-weight);
+}
+.button svg { width: 22px; height: 22px; transition: scale 1100ms var(--ease-weight); }
+.button:active { scale: 0.965; transition-duration: 200ms; }
+.fill { position: absolute; inset: 0; z-index: -1; }
+.fill i {
+  position: absolute;
+  left: var(--from);
+  top: 100%;
+  width: 240%;
+  aspect-ratio: 1;
+  border-radius: 46% 54% 52% 48% / 52% 47% 53% 48%;
+  translate: -50% -50%;
+  scale: 0;
+  transition: scale 1100ms var(--ease-weight), rotate 1600ms var(--ease-weight);
+}
+.fill i:nth-child(1) { background: var(--blue); transition-delay: 270ms; }
+.fill i:nth-child(2) { border-radius: 50%; background: var(--cream); transition-delay: 180ms; }
+.fill i:nth-child(3) { background: var(--red); transition-delay: 90ms; }
+.fill i:nth-child(4) { background: var(--orange); }
+@media (hover: hover) {
+  .button:hover svg { scale: 1.12; }
+  .button:hover .fill i { scale: 1; rotate: 50deg; transition-duration: 1700ms, 2600ms; }
+  .button:hover .fill i:nth-child(1) { transition-delay: 0ms; }
+  .button:hover .fill i:nth-child(2) { transition-delay: 170ms; }
+  .button:hover .fill i:nth-child(3) { transition-delay: 330ms; }
+  .button:hover .fill i:nth-child(4) { transition-delay: 520ms; }
+}
+.button:active .fill i { scale: 1; transition-duration: 900ms; }
+
+/* Room around the button, so it reads as its own step and not as the foot of the chart. */
+.download { margin-top: clamp(16px, 3.6svh, 40px); }
+
+footer { max-width: 760px; margin: 0 auto; padding: 64px 20px 32px; color: var(--text-quiet); font-size: 0.8125rem; }
+footer h2 { margin: 0 0 8px; font-size: 0.9375rem; font-weight: 600; }
+footer ul { margin: 0 0 16px; padding: 0; list-style: none; }
+footer li { margin-bottom: 4px; }
+
+/* Phones: still one chart. Each question runs across, with the four answers under it. */
+@media (max-width: 700px) {
+  .first { --row: clamp(22px, 4.1svh, 36px); padding-inline: 8px; }
+  table, thead, tbody { display: block; }
+  tr { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  thead td { display: none; }
+  thead th { display: block; height: auto; padding-inline: 2px; font-size: 0.75rem; border: 0; }
+  tbody th { grid-column: 1 / -1; display: block; height: auto; padding: 0.9svh 4px 0; border: 0; color: var(--text-quiet); font-size: 0.6875rem; text-align: center; }
+  tbody td { display: flex; align-items: center; justify-content: center; padding: 0 2px; font-size: 0.75rem; }
+  /* The question's line runs across the cream card too, so its words are ink there. */
+  tbody th { position: relative; z-index: 0; }
+  .column { left: 0; width: 25%; border-radius: 14px; }
+  .wide { display: none; }
+  .narrow { display: inline; }
+  .word { width: 5.6em; height: 0.76em; }
+  .switch { grid-template-columns: 1fr; margin-top: 4px; padding: 2px; border-radius: 14px; }
+  .switch::before { inset: 2px 2px auto; width: auto; height: calc(50% - 2px); }
+  .is-ultra .switch::before { translate: 0 100%; }
+  .switch span { padding: 3px 10px; font-size: 0.6875rem; }
+}
+
+/* Less motion: the two states simply cross-fade, and the button fills at once. */
+@media (prefers-reduced-motion: reduce) {
+  .compare .ultra-only, .compare.is-ultra .normal-only, .compare.is-ultra .ultra-only { translate: none; filter: none; transition-delay: 0ms; }
+  .switch::before, .switch label, .button, .button svg { transition: none; }
+  .button:active, .button:hover svg { scale: none; }
+  .fill i:nth-child(-n + 3) { display: none; }
+  .fill i { transition: none !important; }
+}
