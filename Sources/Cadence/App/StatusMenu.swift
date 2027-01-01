@@ -1,4 +1,5 @@
 import AppKit
+import CadenceMac
 
 /// The menu bar icon and its menu.
 @MainActor
@@ -18,6 +19,8 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         /// The name of the dropped file being transcribed, if there is one.
         var transcribing: @MainActor () -> String?
         var cancelTranscription: @MainActor () -> Void
+        var modelUpgrade: @MainActor () -> ModelUpgrade.Status
+        var downloadModel: @MainActor () -> Void
     }
 
     private let actions: Actions
@@ -51,18 +54,15 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         menu.removeAllItems()
         switch actions.status() {
         case .ready(let key):
-            let ready = NSMenuItem(title: "Hold \(key) to dictate", action: nil, keyEquivalent: "")
-            ready.isEnabled = false
-            menu.addItem(ready)
+            menu.addItem(note("Hold \(key) to dictate"))
         case .needsSetup:
             menu.addItem(entry("Finish Setup…", #selector(openSetup)))
         }
         if let name = actions.transcribing() {
-            let working = NSMenuItem(title: "Transcribing \(name)", action: nil, keyEquivalent: "")
-            working.isEnabled = false
-            menu.addItem(working)
+            menu.addItem(note("Transcribing \(name)"))
             menu.addItem(entry("Cancel Transcription", #selector(cancelTranscription)))
         }
+        addModelUpgrade(to: menu)
         menu.addItem(.separator())
 
         lastTextItem.title = "Copy Last Dictation"
@@ -79,6 +79,36 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         menu.addItem(quit)
 
         Task { show(lastText: await actions.lastText()) }
+    }
+
+    private func addModelUpgrade(to menu: NSMenu) {
+        switch actions.modelUpgrade() {
+        case .notNeeded:
+            break
+        case .downloading(let progress):
+            let percent = progress.formatted(.percent.precision(.fractionLength(0)))
+            menu.addItem(note("Downloading a more accurate speech model: \(percent)"))
+        case .offered:
+            menu.addItem(downloadEntry(nil))
+        case .waitingForConnection:
+            menu.addItem(downloadEntry("Waiting for a Wi-Fi or wired connection"))
+        case .failed(let reason):
+            menu.addItem(downloadEntry(reason))
+        }
+    }
+
+    private func downloadEntry(_ detail: String?) -> NSMenuItem {
+        let size = SpeechModel.standard.size.formatted(.byteCount(style: .file))
+        let item = entry("Download More Accurate Speech Model (\(size))", #selector(downloadModel))
+        item.subtitle = detail
+        return item
+    }
+
+    /// A line that only says something.
+    private func note(_ title: String) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        item.isEnabled = false
+        return item
     }
 
     private func show(lastText: String?) {
@@ -99,6 +129,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         Clipboard.copy(lastText)
     }
     @objc private func cancelTranscription() { actions.cancelTranscription() }
+    @objc private func downloadModel() { actions.downloadModel() }
     @objc private func openSetup() { actions.openSetup() }
     @objc private func openHistory() { actions.openHistory() }
     @objc private func openSettings() { actions.openSettings() }

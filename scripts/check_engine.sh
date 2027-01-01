@@ -35,7 +35,7 @@ if [[ "$check" == turbo ]]; then
     fetch https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-turbo-q8_0.bin \
         "$model" 317eb69c11673c9de1e1f0d459b253999804ec71ac4c23c17ecf5fbe24e259a1
 else
-    # The smallest model the engine accepts. Cadence itself uses base.en, which is twice the size.
+    # The smallest model the engine accepts. Cadence itself uses turbo, above.
     model="$downloads/ggml-tiny.en.bin"
     fetch https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-tiny.en.bin \
         "$model" 921e4cf8686fdd993dcd081a5da5b6c365bfde1162e72b08d75ac75289920b1f

@@ -59,6 +59,7 @@ struct Screenshots {
         facts.hasAnsweredContacts = true
         try drawSetup("setup-4-model", facts)
         try drawSetup("setup-4-model-downloading", facts) { $0.download = .running(0.42) }
+        try drawSetup("setup-4-model-preparing", facts) { $0.download = .running(1) }
         try drawSetup("setup-4-model-failed", facts) {
             $0.download = .failed("The connection was interrupted. Cadence will continue where it stopped.")
         }

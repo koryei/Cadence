@@ -71,7 +71,7 @@ struct SetupView: View {
         case .model:
             SetupPage(
                 symbol: "arrow.down.circle", title: "Download the speech model",
-                text: "Cadence needs one 148 MB file to understand speech. After this, it uses the internet only to look for new versions, which you can switch off."
+                text: "Cadence needs one \(SpeechModel.standard.size.formatted(.byteCount(style: .file))) file to understand speech. After this, it uses the internet only to look for new versions, which you can switch off."
             ) {
                 DownloadControls(
                     state: model.download, start: model.startDownload, cancel: model.cancelDownload)
@@ -139,6 +139,8 @@ private struct DownloadControls: View {
         switch state {
         case .notStarted:
             Button("Download", action: start).primary()
+        case .running(let progress) where progress >= 1:
+            ProgressView { Text("Getting the model ready") }
         case .running(let progress):
             ProgressView(value: progress) {
                 Text("Downloading").frame(maxWidth: .infinity, alignment: .leading)

@@ -12,7 +12,9 @@ final class Services {
     private let settings: SettingsStore
     private let vocabulary: VocabularyStore
     private let model: ModelStore
+    private let formerModel: URL
     private let weights: PreparedWeights
+    private let upgrade: ModelUpgrade
     private let microphone = Microphone()
     private let inserter: CursorInserter
     private let session: DictationSession
@@ -36,8 +38,11 @@ final class Services {
         self.model = model
         let engine = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/whisper_blood")
         let clock = SystemClock()
-        let weights = PreparedWeights(executable: engine, model: model.url, clock: clock)
+        formerModel = folder.formerModel
+        let weights = PreparedWeights(
+            executable: engine, model: model.url, fallback: formerModel, clock: clock)
         self.weights = weights
+        upgrade = ModelUpgrade(store: model) { weights.prepareSoon() }
 
         inserter = CursorInserter(
             corrections: CorrectionWatcher(
@@ -113,14 +118,20 @@ final class Services {
                 openSettings: { [weak self] in self?.settingsWindow.show() },
                 transcribeFiles: { [files] in files.transcribe($0) },
                 transcribing: { [files] in files.current },
-                cancelTranscription: { [files] in files.cancel() }))
+                cancelTranscription: { [files] in files.cancel() },
+                modelUpgrade: { [upgrade] in upgrade.status },
+                downloadModel: { [upgrade] in upgrade.downloadNow() }))
         observers.append(Permissions.onAccessibilityChange { [weak self] in self?.refresh() })
         observers.append(PeopleNames.onChange { [weak self] in self?.loadNames(after: .seconds(5)) })
         loadNames()
         refresh()
         if opensSetup, SetupStep.next(for: facts) != nil { setupWindow.show() }
         updater.start()
-        if model.isInstalled { weights.prepareSoon() }
+        if model.isInstalled {
+            weights.prepareSoon()
+        } else if hasFormerModel {
+            upgrade.begin(isAutomatic: settings.current.updatesAutomatically)
+        }
     }
 
     func showMostUsefulWindow() {
@@ -130,6 +141,7 @@ final class Services {
     /// Recordings are on disk from the start, so if something here is stuck,
     /// giving up after a while loses nothing: they are recovered at next launch.
     func finishBeforeQuitting() async {
+        upgrade.stop()
         let work = Task { [session, inserter, updater, weights] in
             weights.stop()
             await session.quit()
@@ -151,9 +163,11 @@ final class Services {
             hasMicrophone: Permissions.microphone == .granted,
             hasAccessibility: Permissions.hasAccessibility,
             hasAnsweredContacts: settings.hasSkippedContacts || PeopleNames.access != .notAsked,
-            hasModel: model.isInstalled,
+            hasModel: model.isInstalled || hasFormerModel,
             hasFinished: settings.hasFinishedSetup)
     }
+
+    private var hasFormerModel: Bool { FileManager.default.fileExists(atPath: formerModel.path) }
 
     private var status: StatusMenu.Status {
         facts.isReady ? .ready(key: monitor.choice.title) : .needsSetup
@@ -235,7 +249,9 @@ final class Services {
             openSettings: { Permissions.openSettings($0) },
             download: { [model, weights] progress in
                 try await ModelDownload(store: model).run(progress: progress)
-                weights.prepareSoon()
+                progress(1)
+                // Without this, the first dictation would load the model the slow way.
+                await weights.prepare()
             },
             factsChanged: { [unowned self] in refresh() },
             finish: { [unowned self] in
