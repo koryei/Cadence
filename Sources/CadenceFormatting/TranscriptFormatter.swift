@@ -79,6 +79,7 @@ public enum TranscriptFormatter {
         VoiceCommands.apply(to: &fragments)
         Repetition.collapse(in: &fragments)
         SelfCorrection.apply(to: &fragments)
+        FigureCorrection.apply(to: &fragments)
         SpokenLists.apply(to: &fragments)
         SpokenDates.apply(to: &fragments)
         SpokenTimes.apply(to: &fragments)
