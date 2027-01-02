@@ -12,9 +12,10 @@ import Foundation
 /// Levels are in decibels relative to the loudest possible sound: 0 is the
 /// maximum, normal speech is around -25 and a quiet room is around -60.
 ///
-/// The first question is asked of a second, "sharpened" loudness, in which low sounds count
-/// for less. The hum of a room is mostly low and a whisper is mostly hiss, so this tells
-/// them apart where plain loudness cannot. `bench/accuracy-lab/README.md` has the figures.
+/// The first question is asked twice: of plain loudness, and of a "sharpened" one in which
+/// low sounds count for less. The hum of a room is mostly low and a whisper is mostly hiss,
+/// so the second hears whispers that the first takes for a pause. Either may say "speech".
+/// `bench/accuracy-lab/README.md` has the figures.
 public struct SilenceTracker: Sendable {
     private static let sliceLength = AudioFormat.sampleRate / 50
 
@@ -29,7 +30,8 @@ public struct SilenceTracker: Sendable {
     /// The background estimate drops at once but rises slowly (2 dB a second),
     /// so a long sentence is not mistaken for a noisy room.
     private static let backgroundRise: Float = 0.04
-    private static let backgroundRange: ClosedRange<Float> = -85 ... -40
+    private static let backgroundRange: ClosedRange<Float> = -70 ... -40
+    private static let sharpBackgroundRange: ClosedRange<Float> = -85 ... -40
 
     /// "Certain" silence stays this close to the quietest moment heard.
     private static let certainMargin: Float = 5
@@ -60,6 +62,7 @@ public struct SilenceTracker: Sendable {
     /// Slices whose levels were dropped by `forget`.
     private var forgottenSlices = 0
     private var current = Slice()
+    private var sharpBackground = sharpBackgroundRange.upperBound
     /// The last sharpened levels, as powers.
     private var latestPowers: [Double] = []
     private var background = backgroundRange.upperBound
@@ -154,26 +157,29 @@ public struct SilenceTracker: Sendable {
         liveSampleCount += Self.sliceLength
         quietest = min(quietest, level)
         totalPower += Self.power(level)
-        if isSpeech(sharpLevel) {
+        background = min(level, background + Self.backgroundRise)
+            .clamped(to: Self.backgroundRange)
+        let isQuietSpeech = isQuietSpeech(sharpLevel)
+        if level > background + Self.speechMargin || isQuietSpeech {
             lastSpeechEnd = (forgottenSlices + levels.count) * Self.sliceLength
             speechSampleCount += Self.sliceLength
         }
     }
 
-    private mutating func isSpeech(_ sharpLevel: Float) -> Bool {
-        latestPowers = latestPowers.suffix(Self.smoothedSlices - 1) + [Self.power(sharpLevel)]
-        let mean = latestPowers.reduce(0, +) / Double(latestPowers.count)
-        let smoothed = Float(10 * log10(mean))
-        background = min(smoothed, background + Self.backgroundRise)
-            .clamped(to: Self.backgroundRange)
+    private mutating func isQuietSpeech(_ level: Float) -> Bool {
+        latestPowers = latestPowers.suffix(Self.smoothedSlices - 1) + [Self.power(level)]
+        let smoothed = Float(10 * log10(latestPowers.reduce(0, +) / Double(latestPowers.count)))
+        sharpBackground = min(smoothed, sharpBackground + Self.backgroundRise)
+            .clamped(to: Self.sharpBackgroundRange)
         // The slice itself must be heard too. Otherwise a loud word would seem to last longer
         // than it does, and every pause would be noticed later.
-        guard sharpLevel > background + Self.speechGoesOnMargin else { return false }
+        guard level > sharpBackground + Self.speechGoesOnMargin else { return false }
         let now = (forgottenSlices + levels.count) * Self.sliceLength
         let isGoingOn = lastSpeechEnd.map {
             now - $0 <= Self.speechGoesOnSlices * Self.sliceLength
         } ?? false
-        return smoothed > background + (isGoingOn ? Self.speechGoesOnMargin : Self.speechMargin)
+        let margin = isGoingOn ? Self.speechGoesOnMargin : Self.speechMargin
+        return smoothed > sharpBackground + margin
     }
 
     /// Running totals for one slice.

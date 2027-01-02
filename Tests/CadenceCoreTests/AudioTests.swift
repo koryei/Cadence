@@ -126,6 +126,13 @@ struct SilenceTrackerTests {
         #expect(tracker(room(0.5), speech(1), room(0.5)).lastSpeechEnd == 24_000)
     }
 
+    /// People speak the instant they press the key, before the room was ever heard. A deep
+    /// voice has little of the hiss that whispers are recognised by.
+    @Test func aDeepVoiceIsHeardFromTheFirstMoment() {
+        let deep = (0..<16_000).map { Int16(4_000 * sin(2 * .pi * 120 * Double($0) / 16_000)) }
+        #expect(tracker(deep).speechSampleCount == 16_000)
+    }
+
     @Test func roomNoiseAloneIsNotAPauseAfterSpeech() {
         #expect(!tracker(room(3)).hasPause(ofSamples: 4_800))
     }
