@@ -7,11 +7,14 @@ extension TranscriptFormatter {
     /// Whether the text may be the end of a clause. Not after "the", a number or a comma,
     /// where the next words clearly belong to the same thought.
     public static func mayEndClause(_ text: String) -> Bool {
-        guard let last = Fragment.split(text).last(where: \.hasLetterOrNumber),
-            let mark = text.last(where: { !$0.isWhitespace }), ".?!".contains(mark),
-            !text.hasSuffix("..")
+        let words = Fragment.split(text).filter(\.hasLetterOrNumber)
+        guard let last = words.last, let mark = text.last(where: { !$0.isWhitespace }),
+            ".?!".contains(mark), !text.hasSuffix("..")
         else { return false }
-        return !isNumber(last) && !opensAList.contains(last.key)
+        // "First. [pause] Milk." counts, and "that was the first." does not.
+        let isAlone = words.dropLast().last?.endsSentence ?? true
+        return !isNumber(last) && last.key != "number"
+            && !(isAlone && opensAList.contains(last.key))
             && !FormatterVocabulary.unfinishedEndings.contains(last.key)
     }
 
@@ -36,8 +39,7 @@ extension TranscriptFormatter {
         word.isNumberWord || word.stem.contains(where: \.isNumber)
     }
 
-    /// "Number [pause] one" and "first [pause] milk".
-    private static let opensAList: Set = ["number", "first", "second", "third", "finally"]
+    private static let opensAList: Set = ["first", "second", "third", "finally"]
 
     private static let continuesANumber: Set = [
         "point", "percent", "dollars", "dollar", "euros", "pounds", "cents", "hundred",

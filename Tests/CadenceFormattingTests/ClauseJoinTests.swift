@@ -12,6 +12,7 @@ struct ClauseJoinTests {
     @Test func wholeSentencesAreJoinedUnchanged() {
         #expect(finished("We leave at noon.", "Bring a coat.") == "We leave at noon. Bring a coat.")
         #expect(finished("Is it open?", "I hope it is.") == "Is it open? I hope it is.")
+        #expect(finished("She came first.", "He was late.") == "She came first. He was late.")
     }
 
     /// Joined, each of these would say something else than the same words in one piece.
@@ -23,6 +24,7 @@ struct ClauseJoinTests {
         ("Call the office.", "Scratch that, call home."),
         ("Meet me on Tuesday.", "Actually, make that Thursday."),
         ("I need two things. Number.", "One, milk."),
+        ("I need three things. First.", "Milk."),
         ("I put it on the.", "Table in the hall."),
         ("I put it on the", "Table in the hall."),
         ("We went to the shop.", "and bought milk."),

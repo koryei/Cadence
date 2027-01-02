@@ -57,8 +57,8 @@ versions of it. It reports time for each length of clip, time for each stage,
 memory over time, and accuracy.
 
 ```sh
-bench/perf.sh quick      # 2 minutes, or 3.5 with two sides: does an idea do anything?
-bench/perf.sh full       # 36 minutes, or 71 with two sides: the result to believe
+bench/perf.sh quick      # 2.5 minutes, or 4.5 with two sides: does an idea do anything?
+bench/perf.sh full       # 44 minutes, or 87 with two sides: the result to believe
 ```
 
 Add `--plan` to see what would run and how long it takes, without running it. The
@@ -99,6 +99,27 @@ instead of 16. Its loader refuses them and its GPU code only reads 16-bit weight
 these files means anything:** the lost precision stays lost, but they are as large as the
 original, so their speed and memory are those of `small.en`. That is enough to decide
 whether quantized weights are worth teaching to the engine.
+
+### Measure the work at pauses
+
+Turbo's engine transcribes finished clauses while the key is held. This compares that with
+transcribing every dictation in one piece, for speed and for accuracy:
+
+```sh
+bench/perf.sh full --model models/ggml-large-v3-turbo-q8_0.bin --clauses A=off --clauses B=on \
+  --parts speed,accuracy --sets clean,paused
+```
+
+The model's file name must contain `large-v3-turbo`, because the app joins clauses for that model only. Make its
+prepared file first, as the app does, or the engine loads slowly and uses more memory:
+`build/engine/whisper_blood prepare MODEL.bin MODEL.prepared`, with the same name before the ending.
+
+The table **What was left to transcribe at the release** sorts the clips by what decides the wait: nothing,
+only the last clause, or the whole recording. The last row is speech without a usable pause.
+The `paused` clips are two sentences of one speaker with 0.6 seconds of quiet between them.
+
+To compare with a version from before this switch, build `AppWorker` in that version's own
+`bench` folder and give its path to `--worker A=`.
 
 ### Try difficult conditions
 
@@ -154,6 +175,8 @@ checksums are stored here; `scripts/setup_perf.sh` rebuilds the sound and checks
 - [`clips/speed.json`](clips/speed.json): 24 bursts of four words and about 1.5
   seconds, and 12 clips each of 5, 15 and 20 seconds. Within a group, every clip has
   a different speaker. Bursts are cut only inside real pauses.
+- [`clips/paused.json`](clips/paused.json): 216 pairs made from the accuracy clips, with a pause
+  between the two. Speed runs use 12 of the `tune` pairs.
 - [`clips/accuracy.json`](clips/accuracy.json): 504 clips with 9,896 words from 72
   speakers. Half are `tune`, for trying things out. The other half are `held-out`,
   and **only those count as a result**. No speaker is in both. The full run uses
