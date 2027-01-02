@@ -28,7 +28,7 @@ public struct PhrasePolicy: Sendable, Equatable {
     ///
     /// - Parameter speechSamples: how much of the phrase was loud enough for speech.
     func endsPhrase(_ silence: SilenceTracker, speechSamples: Int) -> Bool {
-        speechSamples >= shortestWord && silence.hasPause(ofSamples: pauseLength)
+        speechSamples >= shortestWord && silence.hasPauseWithoutSoftSounds(ofSamples: pauseLength)
     }
 
     /// - Parameter start: where the session began.
