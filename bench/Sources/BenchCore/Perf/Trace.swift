@@ -12,17 +12,32 @@ public enum Clock {
 public struct AppTimings: Codable, Equatable, Sendable {
     public var finishRecording, transcribe, save, releaseToInserted: Double?
     public var usedDraft: Bool
+    /// How many clauses the text was joined from. Missing if it was heard in one piece.
+    public var clauses: Int?
+    /// Seconds of sound that still had to be transcribed after the key was let go.
+    public var soundLeft: Double?
 
     public init(
         finishRecording: Double? = nil, transcribe: Double? = nil, save: Double? = nil,
-        releaseToInserted: Double? = nil, usedDraft: Bool = false
+        releaseToInserted: Double? = nil, usedDraft: Bool = false, clauses: Int? = nil,
+        soundLeft: Double? = nil
     ) {
         self.finishRecording = finishRecording
         self.transcribe = transcribe
         self.save = save
         self.releaseToInserted = releaseToInserted
         self.usedDraft = usedDraft
+        self.clauses = clauses
+        self.soundLeft = soundLeft
     }
+
+    /// What was left to transcribe at the release, which decides how long it takes.
+    public enum Rest: String, CaseIterable, Sendable {
+        case nothing = "nothing left"
+        case lastClause = "the last clause"
+        case everything = "the whole recording"
+    }
+    public var rest: Rest { usedDraft ? .nothing : clauses == nil ? .everything : .lastClause }
 }
 
 /// Everything noted about one key press, whether or not it led to any text.

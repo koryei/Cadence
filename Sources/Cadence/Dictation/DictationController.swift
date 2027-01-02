@@ -15,7 +15,12 @@ final class DictationController {
     private let monitor: HotkeyMonitor
     private let pill: Pill
     private var gesture = HotkeyGesture()
-    /// True from the first press until the session reports a result.
+    /// The number of the newest dictation. Only that one is on the pill.
+    private var newest: Int?
+    /// An earlier dictation went wrong while the next one was already on the pill. The
+    /// person is told when that one is over.
+    private var earlierProblem: PillMessage?
+    /// True from the first press until the session reports a result for the newest one.
     private var isBusy = false {
         didSet { monitor.watchesTyping = isBusy }
     }
@@ -36,8 +41,8 @@ final class DictationController {
 
     func start() {
         monitor.onEvent = { [weak self] event, time in self?.handle(event, at: time) }
-        Task { [weak self, states = session.states] in
-            for await state in states { self?.show(state) }
+        Task { [weak self, updates = session.updates] in
+            for await update in updates { self?.take(update) }
         }
         observeInterruptions()
     }
@@ -65,8 +70,8 @@ final class DictationController {
     }
 
     private func begin() {
-        // The previous dictation is still being written; the pill shows that.
-        guard !isBusy, isReady() else {
+        // The previous dictation may still be being written. The session keeps them apart.
+        guard isReady() else {
             gesture.reset()
             followGesture()
             return
@@ -75,7 +80,7 @@ final class DictationController {
         isHandsFree = false
         cancellation = nil
         startApp = NSWorkspace.shared.frontmostApplication?.processIdentifier
-        session.press()
+        newest = session.press()
     }
 
     private func cancel(_ reason: HotkeyGesture.Cancellation) {
@@ -86,16 +91,28 @@ final class DictationController {
 
     // MARK: - From session to pill
 
+    private func take(_ update: DictationUpdate) {
+        if update.dictation == newest {
+            show(update.state)
+        } else if update.state.isMissingText {
+            earlierProblem = PillMessage(update.state, cancellation: nil)
+        }
+    }
+
     private func show(_ state: DictationState) {
         switch state {
-        case .listening(let level):
+        case .preparing, .listening:
             guard cancellation == nil else { return }
             // Levels arrive about 30 times a second, often enough to catch a key
             // press, so this needs no timer.
             if gesture.isHolding, monitor.isEscapeDown {
                 return handle(.escape, at: Self.now)
             }
-            pill.showListening(level: level, isHandsFree: isHandsFree)
+            if case .listening(let level) = state {
+                pill.showListening(level: level, isHandsFree: isHandsFree)
+            } else {
+                pill.showPreparing()
+            }
         case .processing:
             // The microphone may have failed while the key was still down.
             gesture.reset()
@@ -106,11 +123,14 @@ final class DictationController {
             followGesture()
             isBusy = false
             didFinish()
-            if let message = PillMessage(state, cancellation: cancellation) {
-                pill.show(message)
+            let message = PillMessage(state, cancellation: cancellation)
+            // A problem of this one matters more than an earlier one's.
+            if let shown = state.isMissingText ? message : earlierProblem ?? message {
+                pill.show(shown)
             } else {
                 pill.hide()
             }
+            earlierProblem = nil
         }
     }
 

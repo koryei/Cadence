@@ -74,6 +74,8 @@ final class FakeMicrophone: AudioSource {
         return audio
     }
 
+    var isOn: Bool { stream.withLock { $0 != nil } }
+
     func hear(_ samples: [Int16]) {
         // Real microphones deliver small pieces.
         for start in Swift.stride(from: 0, to: samples.count, by: 1_600) {
@@ -143,10 +145,12 @@ final class FakeEngine: SpeechEngine {
         func fail(_ error: EngineError) { answer.yield(.failure(error)) }
     }
 
+    let hearsClauses = true
     private let requests: AsyncStream<Request>.Continuation
     private let pending = Mutex<[AsyncStream<Result<Transcript, EngineError>>.Continuation]>([])
     private let stopped = Mutex(false)
     var isStopped: Bool { stopped.withLock { $0 } }
+    var wasAsked: Bool { pending.withLock { !$0.isEmpty } }
 
     init(requests: AsyncStream<Request>.Continuation) { self.requests = requests }
 
@@ -192,9 +196,23 @@ func noise(_ seconds: Double, level: Double) -> [Int16] {
     }
 }
 func speech(_ seconds: Double) -> [Int16] { noise(seconds, level: -25) }
+/// What a microphone delivers while it is still starting.
+func nothing(_ seconds: Double) -> [Int16] { [Int16](repeating: 0, count: Int(seconds * 16_000)) }
 func room(_ seconds: Double) -> [Int16] { noise(seconds, level: -60) }
 /// Barely louder than the room, like a trailing "...please".
 func quietWord(_ seconds: Double = 0.3) -> [Int16] { noise(seconds, level: -52) }
+
+/// A voice in a quiet room: a buzz with overtones whose pitch glides, as in speech.
+func voice(_ seconds: Double, level: Double) -> [Int16] {
+    var phase = 0.0
+    let loudness = pow(10, level / 20) * 32_768
+    return zip(room(seconds), 0...).map { noise, index in
+        let time = Double(index) / 16_000
+        phase += 2 * .pi * (130 + 30 * sin(2 * .pi * 1.5 * time)) / 16_000
+        let buzz = (1...6).reduce(0) { $0 + sin(Double($1) * phase) } / 3.0.squareRoot()
+        return Int16(max(-32_767, min(32_767, Double(noise) + buzz * loudness)))
+    }
+}
 
 // MARK: - Files
 

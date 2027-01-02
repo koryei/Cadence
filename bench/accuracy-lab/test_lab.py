@@ -105,6 +105,19 @@ class Windows(unittest.TestCase):
         self.assertEqual(ref.Options(margin=5).context(3000), 1500)
 
 
+class RealSound(unittest.TestCase):
+    """Only the sound is encoded. The engine has the same numbers (encoder.blood, encoder_tests.blood)."""
+
+    def test_how_much_is_encoded(self):
+        real = ref.Options(real=True)
+        self.assertEqual([real.context(n) for n in (1, 150, 501, 2984, 3000)], [16, 83, 259, 1500, 1500])
+
+    def test_silence_is_the_same_after_every_recording(self):
+        for peak in (2.0, 1.5, -0.5, -10.0):
+            shift = min(ref.PEAK - peak, ref.MOST_GAIN)
+            self.assertEqual((max(-100 + shift, ref.PEAK - 8) + 4) / 4, ref.SILENCE)
+
+
 class LargeV3(unittest.TestCase):
     """The multilingual layout must follow the same rules, only with its own numbers."""
 

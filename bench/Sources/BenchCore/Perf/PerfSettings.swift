@@ -5,12 +5,15 @@ import Foundation
 public struct Side: Sendable {
     public let label: String
     public let engine, worker, model: URL
+    /// Whether clauses are transcribed at pauses and joined, as in the app.
+    public let joinsClauses: Bool
 
-    public init(label: String, engine: URL, worker: URL, model: URL) {
+    public init(label: String, engine: URL, worker: URL, model: URL, joinsClauses: Bool = false) {
         self.label = label
         self.engine = engine
         self.worker = worker
         self.model = model
+        self.joinsClauses = joinsClauses
     }
 }
 
@@ -39,14 +42,16 @@ public struct PerfSettings: Sendable {
           --engine A=PATH --engine B=PATH    two engines
           --model A=PATH --model B=PATH      two speech models
           --worker A=PATH --worker B=PATH    two builds of Cadence's code (scripts/build_worker.sh)
+          --clauses A=off --clauses B=on     everything in one piece, or clause by clause as in the app
 
         Options:
           --parts LIST        any of resampling,cold,speed,bursts,accuracy (default: all but cold; full: all)
           --rounds N          times each speed clip is played (default 1; full: 2)
-          --lengths LIST      any of 1.5,5,15,20,classic; classic is the original 24 clips (default 1.5,5,15,20)
+          --lengths LIST      any of 1.5,5,15,20,paused,classic; paused is two sentences with a pause
+                              between them, classic the original 24 clips (default all but classic)
           --gaps LIST         milliseconds between bursts (default 100; full: 0,100,300)
           --cold N            first runs per side (default 2; full: 4)
-          --sets LIST         any of clean,noise10,noise5,quiet12,quiet20 (default clean; full: all)
+          --sets LIST         any of clean,paused,noise10,noise5,quiet12,quiet20 (default clean; full: all)
           --split NAME        tune or held-out (default tune; full: held-out)
           --insert ROUTE      own, accessibility, paste or none (default own)
           --settle SECONDS    quiet time before each timed dictation (default 1)
@@ -63,7 +68,7 @@ public struct PerfSettings: Sendable {
     public private(set) var sides: [Side] = []
     public private(set) var parts: Set<Part> = [.resampling, .speed, .bursts, .accuracy]
     public private(set) var rounds = 1
-    public private(set) var lengths = ["1.5", "5", "15", "20"]
+    public private(set) var lengths = ["1.5", "5", "15", "20", "paused"]
     public private(set) var gapsMs = [100.0]
     public private(set) var coldRuns = 2
     public private(set) var sets = [AccuracySet.clean]
@@ -92,6 +97,7 @@ public struct PerfSettings: Sendable {
         }
         // Files by side. The empty name stands for every side.
         var engines: [String: URL] = [:], models: [String: URL] = [:], workers = ["": defaultWorker]
+        var clauses: [String: Bool] = [:]
 
         var remaining = arguments.dropFirst()
         while let option = remaining.popFirst() {
@@ -101,11 +107,17 @@ public struct PerfSettings: Sendable {
             case "--engine": try Self.add(value, to: &engines)
             case "--model": try Self.add(value, to: &models)
             case "--worker": try Self.add(value, to: &workers)
+            case "--clauses":
+                let parts = value.split(separator: "=").map(String.init)
+                guard let choice = parts.last, ["on", "off"].contains(choice), parts.count <= 2 else {
+                    throw BenchError("--clauses needs on or off")
+                }
+                clauses[parts.count == 2 ? parts[0] : ""] = choice == "on"
             case "--parts": parts = Set(try Self.list(value, for: option) { Part(rawValue: $0) })
             case "--rounds": rounds = try Self.count(value, for: option)
             case "--lengths":
                 lengths = try Self.list(value, for: option) {
-                    ["1.5", "5", "15", "20", "classic"].contains($0) ? $0 : nil
+                    ["1.5", "5", "15", "20", "paused", "classic"].contains($0) ? $0 : nil
                 }
             case "--gaps":
                 gapsMs = try Self.list(value, for: option) { Double($0).flatMap { (0...60_000).contains($0) ? $0 : nil } }
@@ -125,7 +137,7 @@ public struct PerfSettings: Sendable {
             }
         }
 
-        let labels = Set([engines, models, workers].flatMap(\.keys)).subtracting([""]).sorted()
+        let labels = Set([engines, models, workers].flatMap(\.keys) + clauses.keys).subtracting([""]).sorted()
         guard labels.count != 1, labels.count <= 2 else { throw BenchError("a comparison needs exactly two names") }
         sides = try (labels.isEmpty ? [""] : labels).map { label in
             func file(_ files: [String: URL], _ option: String) throws -> URL {
@@ -139,7 +151,8 @@ public struct PerfSettings: Sendable {
             }
             return Side(
                 label: label.isEmpty ? "Cadence" : label, engine: try file(engines, "--engine"),
-                worker: try file(workers, "--worker"), model: try file(models, "--model"))
+                worker: try file(workers, "--worker"), model: try file(models, "--model"),
+                joinsClauses: clauses[label] ?? clauses[""] ?? false)
         }
     }
 

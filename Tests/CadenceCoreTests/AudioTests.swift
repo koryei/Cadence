@@ -100,6 +100,45 @@ struct SilenceTrackerTests {
     }
 }
 
+struct VoiceCheckTests {
+    /// 8 dB above the room is about as quiet as a voice can be and still be understood.
+    @Test(arguments: [-20.0, -40, -52])
+    func hearsLoudAndQuietVoices(level: Double) {
+        #expect(VoiceCheck.hearsVoice(in: room(0.5) + voice(0.5, level: level) + room(0.5)))
+    }
+
+    /// A knock or a cough can ring with a pitch, but not for as long as a word.
+    @Test(arguments: [(0.05, false), (0.25, true)])
+    func aPitchCountsOnlyIfItLasts(seconds: Double, isVoice: Bool) {
+        let sound = room(0.5) + voice(seconds, level: -25) + room(0.5)
+        #expect(VoiceCheck.hearsVoice(in: sound) == isVoice)
+    }
+
+    @Test(arguments: [-60.0, -45, -25])
+    func steadyNoiseIsNotAVoice(level: Double) {
+        #expect(!VoiceCheck.hearsVoice(in: noise(20, level: level)))
+    }
+
+    @Test func clicksAndRumbleAreNotAVoice() {
+        let clicks = (0..<20).flatMap { _ in speech(0.02) + room(0.13) }
+        #expect(!VoiceCheck.hearsVoice(in: clicks))
+        // A lorry outside: 20 waves a second, far below any voice.
+        let rumble = (0..<32_000).map { Int16(3_000 * sin(2 * .pi * 20 * Double($0) / 16_000)) }
+        #expect(!VoiceCheck.hearsVoice(in: rumble))
+        #expect(!VoiceCheck.hearsVoice(in: [Int16](repeating: 0, count: 32_000)))
+    }
+
+    /// The file is read in pieces, and the voice may be anywhere in it.
+    @Test func findsAVoiceLateInAFile() throws {
+        let folder = try TemporaryFolder()
+        let file = try RecordingFile(creating: folder.url.appendingPathComponent("a.wav"))
+        try file.append(room(20))
+        #expect(try !VoiceCheck.hearsVoice(in: file.url))
+        try file.append(voice(0.3, level: -40))
+        #expect(try VoiceCheck.hearsVoice(in: file.url))
+    }
+}
+
 struct DraftPolicyTests {
     private let policy = DraftPolicy()
     private var paused: SilenceTracker {
@@ -121,5 +160,43 @@ struct DraftPolicyTests {
         #expect(canUse(Transcript(text: "Hello.")))
         #expect(!canUse(Transcript(text: "Hello.", hitLimit: true)))
         #expect(!canUse(Transcript(text: " ")))
+    }
+}
+
+struct RealPauseTests {
+    private func tracker(_ sound: [Int16]) -> SilenceTracker {
+        var tracker = SilenceTracker()
+        tracker.append(sound)
+        return tracker
+    }
+
+    @Test func onlyARealPauseMayBeCut() {
+        #expect(tracker(speech(1) + room(0.3)).endsInRealPause)
+        // Headphones may send nothing at all between two words.
+        #expect(tracker(speech(1) + nothing(0.3)).endsInRealPause)
+        #expect(!tracker(speech(1) + room(0.1)).endsInRealPause)
+        #expect(!tracker(speech(1) + noise(0.3, level: -41)).endsInRealPause)
+        #expect(!tracker(nothing(1)).endsInRealPause)
+    }
+
+    /// What is left out before a clause must end before the quietest word begins.
+    @Test func certainSilenceEndsBeforeAQuietWord() {
+        let sound = tracker(speech(1) + room(1) + quietWord() + room(1))
+        #expect(sound.certainSilence(from: 16_000) == 16_000)
+        #expect(sound.certainSilence(from: 20_000) == 12_000)
+        #expect(sound.certainSilence(from: 33_000) == 0)
+    }
+
+    @Test func aClipHoldsExactlyTheSoundAskedFor() throws {
+        let folder = try TemporaryFolder()
+        let file = try RecordingFile(creating: folder.url.appendingPathComponent("a.wav"))
+        let sound = speech(1)
+        try file.append(sound)
+        let copy = folder.url.appendingPathComponent("b.draft")
+        try file.writeClip(4_000..<9_000, to: copy)
+        #expect(try statedSampleCount(copy) == 5_000)
+        let bytes = try Data(contentsOf: copy).dropFirst(44)
+        #expect(bytes == sound[4_000..<9_000].withUnsafeBytes { Data($0) })
+        #expect(throws: (any Error).self) { try file.writeClip(4_000..<20_000, to: copy) }
     }
 }

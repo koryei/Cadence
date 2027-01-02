@@ -52,6 +52,26 @@ struct LiveStreamTests {
         #expect(rig.started.value.withLock { $0.count == 1 && $0[0].isStopped })
     }
 
+    /// The double tap can be over before wireless headphones have switched on.
+    @Test func aMicrophoneThatStartsLateLosesNothingItHeard() async throws {
+        let rig = try Rig()
+        await rig.goLive()
+        rig.microphone.hear(nothing(0.5) + phrase)
+        await rig.nextRequest().reply("one")
+        #expect(await finished(rig) == .inserted)
+        #expect(rig.inserted == ["one"])
+    }
+
+    @Test func aMicrophoneThatWasNeverReadyIsReportedWithoutAskingTheEngine() async throws {
+        let rig = try Rig()
+        await rig.goLive()
+        rig.microphone.hear(nothing(0.5) + speech(0.1))
+        #expect(await finished(rig) == .failed(.microphoneNotReady))
+        #expect(!rig.wasEngineAsked)
+        #expect(rig.inserted.isEmpty)
+        #expect(rig.folder.files("wav").count == 1)
+    }
+
     @Test func aStretchOfSilenceEndsTheSession() async throws {
         let rig = try Rig()
         await rig.goLive()
@@ -245,6 +265,21 @@ struct LiveStreamTests {
         #expect(rig.folder.files("wav").count == (isPlausible ? 1 : 0))
     }
 
+    /// Typing stops after missing words, but not after a phrase nobody said.
+    @Test func aStockPhraseInAPauseIsLeftOutAndTypingGoesOn() async throws {
+        let rig = try Rig()
+        await rig.goLive()
+        for answer in ["one", "Thank you.", "two"] {
+            rig.microphone.hear(phrase)
+            await rig.nextRequest().reply(answer)
+        }
+        #expect(await finished(rig) == .inserted)
+        #expect(rig.inserted == ["one", " two"])
+        // It may have been whispered after all.
+        #expect(try await onlyEntry(rig.history).mayBeIncomplete)
+        #expect(rig.folder.files("wav").count == 1)
+    }
+
     // MARK: - Where and whether to type
 
     @Test func withoutAKnownAppNothingIsTyped() async throws {
@@ -285,6 +320,28 @@ struct LiveStreamTests {
         silence.append(room(0.1) + speech(spoken) + room(pause))
         #expect(
             PhrasePolicy().endsPhrase(silence, speechSamples: silence.speechSampleCount) == ends)
+    }
+
+    /// A phrase is typed for good, so the soft middle of a quiet sentence must not end it.
+    @Test func softSoundsDoNotEndAQuietPhrase() {
+        var silence = SilenceTracker()
+        func hasEnded() -> Bool {
+            PhrasePolicy().endsPhrase(silence, speechSamples: silence.speechSampleCount)
+        }
+        silence.append(room(1) + noise(0.5, level: -48))
+        for _ in 0..<4 { silence.append(noise(0.2, level: -53)) }
+        #expect(!hasEnded())
+        silence.append(room(0.8))
+        #expect(hasEnded())
+    }
+
+    /// Faint music or a distant voice would be typed otherwise.
+    @Test func softSoundsAloneAreNotAPhrase() {
+        var silence = SilenceTracker()
+        for _ in 0..<5 { silence.append(room(1) + noise(0.3, level: -53)) }
+        silence.append(room(1))
+        #expect(silence.speechSampleCount == 0)
+        #expect(!PhrasePolicy().endsPhrase(silence, speechSamples: 16_000))
     }
 
     @Test func forgettingOldSoundKeepsTheStrictAnswerStrict() {

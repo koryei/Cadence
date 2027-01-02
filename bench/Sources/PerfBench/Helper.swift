@@ -64,6 +64,8 @@ final class Worker {
 
     init(_ side: Side, route: PerfSettings.Route, target: Int32?) throws {
         var arguments = ["--engine", side.engine.path, "--model", side.model.path, "--insert", route.rawValue]
+        // Only when needed, because workers of older versions do not know it.
+        if side.joinsClauses { arguments += ["--clauses", "on"] }
         if let target { arguments += ["--target", "\(target)"] }
         helper = try Helper(side.worker, arguments)
         _ = try reply(within: 30)

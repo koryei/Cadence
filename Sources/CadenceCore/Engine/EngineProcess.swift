@@ -31,6 +31,10 @@ public final class EngineProcess: SpeechEngine, @unchecked Sendable {
     /// engine that never ends its line would fill the memory.
     private static let longestLine = 4 << 20
 
+    /// Only for `large-v3-turbo`. The owner allowed joining clauses for that model alone, and
+    /// it is the only one whose time depends on how much sound there is.
+    public let hearsClauses: Bool
+
     private let state = Mutex(State())
     private let clock: any DictationClock
     private let whenEnded: (@Sendable (EngineError, EngineWeights?) -> Void)?
@@ -54,6 +58,7 @@ public final class EngineProcess: SpeechEngine, @unchecked Sendable {
         executable: URL, model: URL, prepared: URL?, clock: any DictationClock,
         whenEnded: (@Sendable (EngineError, EngineWeights?) -> Void)?
     ) throws {
+        hearsClauses = model.lastPathComponent.contains("large-v3-turbo")
         self.clock = clock
         self.whenEnded = whenEnded
         process.executableURL = executable

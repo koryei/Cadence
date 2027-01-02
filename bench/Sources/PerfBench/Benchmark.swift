@@ -12,17 +12,22 @@ final class Benchmark {
     }
 
     private let settings: PerfSettings
+    private let sides: [Side]
     private let plan: PerfPlan
     private let target: InsertTarget?
     private var runners: [Runner] = []
     private(set) var results: Results
 
-    init(settings: PerfSettings, plan: PerfPlan, target: InsertTarget?, results: Results) throws {
+    /// - Parameter sides: those of the settings, with their models prepared.
+    init(
+        settings: PerfSettings, sides: [Side], plan: PerfPlan, target: InsertTarget?, results: Results
+    ) throws {
         self.settings = settings
+        self.sides = sides
         self.plan = plan
         self.target = target
         self.results = results
-        for side in settings.sides {
+        for side in sides {
             runners.append(Runner(side: side, worker: try Worker(side, route: settings.route, target: target?.pid)))
         }
     }
@@ -47,6 +52,7 @@ final class Benchmark {
             results.stoppedEarly = "\(error)"
         }
         runners.forEach { $0.worker.stop() }
+        results.readInPlace = Dictionary(uniqueKeysWithValues: sides.map { ($0.label, PreparedModels.hasFile($0.model)) })
         results.summariseAccuracy(sets: settings.sets, sides: settings.sides)
         results.busySeconds = watch.totalMs() / 1000
     }
@@ -97,8 +103,8 @@ final class Benchmark {
         let engine = folder.appendingPathComponent("\(UUID().uuidString)-\(side.engine.lastPathComponent)")
         let model = folder.appendingPathComponent("model.bin")
         try FileManager.default.copyItem(at: side.engine, to: engine)
-        try FileManager.default.copyItem(at: side.model, to: model)
-        return Side(label: side.label, engine: engine, worker: side.worker, model: model)
+        try FileManager.default.copyItem(at: side.model.resolvingSymlinksInPath(), to: model)
+        return Side(label: side.label, engine: engine, worker: side.worker, model: model, joinsClauses: side.joinsClauses)
     }
 
     private func measureBursts() throws {
@@ -120,7 +126,7 @@ final class Benchmark {
 
     private func measureAccuracy() throws {
         for set in settings.sets {
-            for (index, clip) in plan.accuracy.enumerated() {
+            for (index, clip) in plan.accuracyClips(in: set).enumerated() {
                 let file = WorkerCommand.ClipFile(id: clip.id, path: plan.accuracyFile(clip, in: set).path)
                 for runner in Turns.order(runners, item: index, round: 0) {
                     // One engine for each clip, as in the app.
@@ -130,7 +136,8 @@ final class Benchmark {
                     results.accuracy.append(
                         AccuracyRun(
                             side: runner.side.label, clip: clip.id, set: set, text: text, usedDraft: trace.app.usedDraft,
-                            score: ClipScore(reference: clip.transcript, hypothesis: text), problem: trace.problem))
+                            clauses: trace.app.clauses, score: ClipScore(reference: clip.transcript, hypothesis: text),
+                            problem: trace.problem))
                 }
             }
             say("\(set.rawValue) done")

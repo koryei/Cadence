@@ -2,8 +2,8 @@ import Foundation
 
 /// How Cadence asks for a file without saying anything about the person or the app.
 ///
-/// Cadence uses the network for two things only: `ModelDownload` during setup, and
-/// `UpdateDownload`, which can be switched off. Both go through here.
+/// Cadence uses the network for two things only: `ModelDownload`, once, and
+/// `UpdateDownload`. Neither runs by itself if the person switched updates off. Both go through here.
 enum PrivateRequest {
     static func make(_ url: URL) -> URLRequest {
         var request = URLRequest(url: url, timeoutInterval: 30)

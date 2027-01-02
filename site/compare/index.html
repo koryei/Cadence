@@ -67,16 +67,16 @@
 <td role="cell"><span>Yes</span></td><td role="cell"><span>No</span></td><td role="cell"><span>No</span></td><td role="cell"><span>Yes</span></td>
 </tr>
 <tr role="row">
-<th role="rowheader" scope="row">Speed</th>
-<td role="cell"><span class="soon">Soon</span></td><td role="cell"><span class="soon">Soon</span></td><td role="cell"><span class="soon">Soon</span></td><td role="cell"><span class="soon">Soon</span></td>
+<th role="rowheader" scope="row">Speed<small class="key">median / p95</small></th>
+<td role="cell"><span class="mac"><small data-value="cadence.macs.0.chip">M5</small> <span class="value"><span class="normal-only"><span data-value="cadence.macs.0.default.p50_ms">—</span> / <span data-value="cadence.macs.0.default.p95_ms">—</span>&nbsp;ms</span><span class="ultra-only"><span data-value="cadence.macs.0.ultra.p50_ms">—</span> / <span data-value="cadence.macs.0.ultra.p95_ms">—</span>&nbsp;ms</span></span></span><span class="mac"><small data-value="cadence.macs.1.chip">M4 Pro</small> <span class="value"><span class="normal-only"><span data-value="cadence.macs.1.default.p50_ms">—</span> / <span data-value="cadence.macs.1.default.p95_ms">—</span>&nbsp;ms</span><span class="ultra-only"><span data-value="cadence.macs.1.ultra.p50_ms">—</span> / <span data-value="cadence.macs.1.ultra.p95_ms">—</span>&nbsp;ms</span></span></span></td><td role="cell"><span><span data-value="rivals.wispr.p50_ms">—</span> / <span data-value="rivals.wispr.p95_ms">—</span>&nbsp;ms</span><small class="elsewhere">other test*</small></td><td role="cell"><span><span data-value="rivals.superwhisper.p50_ms">—</span> / <span data-value="rivals.superwhisper.p95_ms">—</span>&nbsp;ms</span><small class="elsewhere">other test*</small></td><td role="cell"><span class="none">—</span></td>
 </tr>
 <tr role="row">
-<th role="rowheader" scope="row">Accuracy</th>
-<td role="cell"><span class="soon">Soon</span></td><td role="cell"><span class="soon">Soon</span></td><td role="cell"><span class="soon">Soon</span></td><td role="cell"><span class="soon">Soon</span></td>
+<th role="rowheader" scope="row">Accuracy<small class="key">word errors</small></th>
+<td role="cell"><span class="mac"><small data-value="cadence.macs.0.chip">M5</small> <span class="value"><span class="normal-only"><span data-value="cadence.macs.0.default.wer_percent">—</span>%</span><span class="ultra-only"><span data-value="cadence.macs.0.ultra.wer_percent">—</span>%</span></span></span><span class="mac"><small data-value="cadence.macs.1.chip">M4 Pro</small> <span class="value"><span class="normal-only"><span data-value="cadence.macs.1.default.wer_percent">—</span>%</span><span class="ultra-only"><span data-value="cadence.macs.1.ultra.wer_percent">—</span>%</span></span></span></td><td role="cell"><span class="none">—</span></td><td role="cell"><span class="none">—</span></td><td role="cell"><span class="none">—</span></td>
 </tr>
 <tr role="row">
-<th role="rowheader" scope="row">Resource efficiency</th>
-<td role="cell"><span class="soon">Soon</span></td><td role="cell"><span class="soon">Soon</span></td><td role="cell"><span class="soon">Soon</span></td><td role="cell"><span class="soon">Soon</span></td>
+<th role="rowheader" scope="row"><span class="wide">Resource efficiency</span><span class="narrow">Memory</span><small class="key">peak / idle</small></th>
+<td role="cell"><span class="mac"><small data-value="cadence.macs.0.chip">M5</small> <span class="value"><span class="normal-only"><span data-value="cadence.macs.0.default.peak_private_mb">—</span> / <span data-value="cadence.macs.0.default.idle_mb">—</span>&nbsp;MB</span><span class="ultra-only"><span data-value="cadence.macs.0.ultra.peak_private_mb">—</span> / <span data-value="cadence.macs.0.ultra.idle_mb">—</span>&nbsp;MB</span></span></span><span class="mac"><small data-value="cadence.macs.1.chip">M4 Pro</small> <span class="value"><span class="normal-only"><span data-value="cadence.macs.1.default.peak_private_mb">—</span> / <span data-value="cadence.macs.1.default.idle_mb">—</span>&nbsp;MB</span><span class="ultra-only"><span data-value="cadence.macs.1.ultra.peak_private_mb">—</span> / <span data-value="cadence.macs.1.ultra.idle_mb">—</span>&nbsp;MB</span></span></span></td><td role="cell"><span class="none">—</span></td><td role="cell"><span class="none">—</span></td><td role="cell"><span class="none">—</span></td>
 </tr>
 </tbody>
 </table>
@@ -93,13 +93,17 @@
 
 <footer>
 <h2>Sources</h2>
+<p><b>Cadence <span data-value="cadence.version">2.0</span></b> was measured by us on two Macs. Each Mac has its own figures; they are not blended or averaged. Default uses <span data-value="cadence.models.default">—</span> and Ultra Fast (the Ultra switch) uses <span data-value="cadence.models.ultra">—</span>. All clips are read aloud. Speed is from key release to text; p95 means 95 in 100 took no longer. Memory is Cadence's private memory at its peak while dictating, then while idle.</p>
+<p><b data-value="cadence.macs.0.chip">M5</b>: <span data-value="cadence.macs.0.ram">—</span> of memory, macOS <span data-value="cadence.macs.0.macos">—</span>, commit <span data-value="cadence.macs.0.commit">—</span>, <span data-value="cadence.macs.0.passes">—</span> passes, <span data-value="cadence.macs.0.measured">—</span>. Speed on <span data-value="cadence.macs.0.speed_clips">—</span>, <span data-value="cadence.macs.0.timing">—</span>. Word errors on <span data-value="cadence.macs.0.accuracy_clips">—</span>. <span data-value="cadence.macs.0.note"></span></p>
+<p><b data-value="cadence.macs.1.chip">M4 Pro</b>: <span data-value="cadence.macs.1.ram">—</span> of memory, macOS <span data-value="cadence.macs.1.macos">—</span>, commit <span data-value="cadence.macs.1.commit">—</span>, <span data-value="cadence.macs.1.passes">—</span> passes, <span data-value="cadence.macs.1.measured">—</span>. Speed on <span data-value="cadence.macs.1.speed_clips">—</span>, <span data-value="cadence.macs.1.timing">—</span>. Word errors on <span data-value="cadence.macs.1.accuracy_clips">—</span>. <span data-value="cadence.macs.1.note"></span></p>
+<p><b>* Other test:</b> the Wispr Flow and Superwhisper speeds are not ours. They come from <a href="https://github.com/tornikegomareli/talkify-latency-bench/blob/main/RESULTS.md">Talkify's latency benchmark</a>, published by the maker of a competing app, measured 13 to 15 August 2026 on a MacBook Pro M4 Max with macOS 26: one short phrase, 20 trials, Wispr Flow 1.6.492 (cloud) and superwhisper 2.16.1 (Standard, on the Mac), from the end of recording until the text showed in an editor. Different clips, Mac and method, so do not compare them directly with Cadence's. A dash means we give no figure.</p>
 <ul>
 <li><b>Cadence:</b> <a href="https://github.com/koryei/Cadence/blob/main/LICENSE">licence</a>, <a href="https://github.com/koryei/Cadence#readme">readme</a>, <a href="https://github.com/koryei/Cadence/blob/main/GOALS.md">goals</a></li>
 <li><b>Wispr Flow:</b> <a href="https://wisprflow.ai/pricing">pricing</a>, <a href="https://wisprflow.ai/data-controls">data controls</a>, <a href="https://wisprflow.ai/terms-of-service">terms</a>, <a href="https://wisprflow.ai/">website</a>, <a href="https://docs.wisprflow.ai/articles/1036674442-supported-devices-and-system-requirements">requirements</a></li>
 <li><b>Superwhisper:</b> <a href="https://superwhisper.com/docs/billing/plans">plans</a>, <a href="https://superwhisper.com/privacy">privacy policy</a>, <a href="https://superwhisper.com/docs/get-started/quickstart">quickstart</a>, <a href="https://superwhisper.com/docs/get-started/introduction">introduction</a>, <a href="https://superwhisper.com/terms">terms</a>, <a href="https://superwhisper.com/">website</a></li>
 <li><b>FluidVoice:</b> <a href="https://fluidvoice.com/fluid/terms">terms</a>, <a href="https://fluidvoice.com/">website</a>, <a href="https://github.com/altic-dev/FluidVoice#readme">readme</a></li>
 </ul>
-<p>Checked on <time datetime="2027-01-01">1 January 2027</time>. Prices are in US dollars and can change. Cadence is still a pre-release. Names and logos belong to their owners, and Cadence is not affiliated with them. Spotted a mistake? <a href="https://github.com/koryei/Cadence/issues">Tell us on GitHub</a>.</p>
+<p>Features and prices checked on <time datetime="2027-01-01">1 January 2027</time>. Prices are in US dollars and can change. Cadence is still a pre-release. Names and logos belong to their owners, and Cadence is not affiliated with them. Spotted a mistake? <a href="https://github.com/koryei/Cadence/issues">Tell us on GitHub</a>.</p>
 </footer>
 
 <script type="module">
@@ -173,6 +177,15 @@ function choose(ultra) {
 for (const input of document.querySelectorAll('input[name="mode"]')) {
   input.addEventListener("change", () => choose(input.id === "ultra"));
 }
+// Every measured figure comes from results.json. A figure that is not there yet stays a dash.
+fetch("results.json?v=dev")
+  .then((response) => response.json())
+  .then((results) => {
+    for (const slot of document.querySelectorAll("[data-value]")) {
+      slot.textContent = slot.dataset.value.split(".").reduce((part, key) => part?.[key], results) ?? "—";
+    }
+  });
+
 // A reload can keep Ultra selected.
 if (document.querySelector("#ultra").checked) choose(true);
 </script>

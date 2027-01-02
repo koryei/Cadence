@@ -46,7 +46,11 @@ func run() throws {
         ? try InsertTarget(here.appendingPathComponent("InsertTarget"), refusesAccessibility: settings.route == .paste)
         : nil
 
-    let benchmark = try Benchmark(settings: settings, plan: plan, target: target, results: results)
+    say("Preparing the models, as the app does")
+    let models = try PreparedModels(settings.sides)
+    defer { models.remove() }
+    let benchmark = try Benchmark(
+        settings: settings, sides: models.sides, plan: plan, target: target, results: results)
     benchmark.runAll()
 
     let stamp = startedAt.formatted(.iso8601.timeSeparator(.omitted))

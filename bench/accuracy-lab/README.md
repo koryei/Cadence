@@ -16,6 +16,9 @@ before anyone touches the engine.
 - [The two scoring rules](#the-two-scoring-rules)
 - [Where the errors are](#where-the-errors-are)
 - [What this found on 2026-12-30](#what-this-found-on-2026-12-30)
+- [Encoding only the real sound (2027-01-01)](#encoding-only-the-real-sound-2027-01-01)
+- [Joining clauses (2027-01-01)](#joining-clauses-2027-01-01)
+- [Quiet and whispered speech (2027-01-01)](#quiet-and-whispered-speech-2027-01-01)
 - [What this is not](#what-this-is-not)
 
 ## Set it up
@@ -271,6 +274,123 @@ can only refuse `K-dins`.
   `Corey-Eye` test shows. That costs no decoding time at all.
 - One window in 262 can produce two points of error rate on its own. Any future
   accuracy claim on a small set should be checked on a second one.
+
+## Encoding only the real sound (2027-01-01)
+
+With `large-v3-turbo`, `--real` encodes only the sound that is there and lets it look at keys and
+values of silence that were encoded once ([patch 0012](../../engine/README.md#what-we-changed)
+does the same in the engine). The question is whether that costs accuracy. Half of the clips of each
+split were used, spread evenly over the lengths, because a full window takes the CPU minutes.
+16-bit weights, WER as in the tables above.
+
+| Split | Clips | Full window | Real sound only | Change (95%) | Better / worse | p |
+|---|---:|---:|---:|---|---:|---:|
+| held-out | 126 | 2.28% | 2.53% | +0.25 (-0.16 to +0.69) | 5 / 9 | 0.424 |
+| tune | 126 | 2.44% | 2.83% | +0.38 | 4 / 11 | 0.118 |
+
+- **The words are close, not the same.** They were identical in 109 of 126 held-out clips and 101 of
+  126 tune clips.
+- **No clip came back empty or looped,** and the last word went missing in 2 clips instead of 1 on
+  held-out, and in 2 both ways on tune.
+- **A small loss cannot be ruled out.** Neither difference is beyond chance, but both point the same way.
+  About half of the extra errors on tune are words written together, such as "tonight" for "to night",
+  which count as up to two errors each.
+- The clips are read aloud and last 2 to 20 seconds. Real dictation still has to be tried.
+
+```sh
+.venv/bin/python bench/accuracy-lab/lab.py run turbo-full --split held-out --sets clean --limit 96 --model TURBO.bin
+.venv/bin/python bench/accuracy-lab/lab.py run turbo-real --split held-out --sets clean --limit 96 --model TURBO.bin --real
+```
+
+## Joining clauses (2027-01-01)
+
+While the key is held, the app transcribes at pauses, and at the release only what came after the last good
+pause. The question is whether that costs accuracy. The app's own Swift code ran through PerfBench, with a
+stand-in engine that passed each clip to this lab's version of `large-v3-turbo` (`--real`, 8-bit weights
+written out in 16 bits). "Whole" is the same code with joining switched off.
+
+| Clips | Count | Words | Errors, whole | Errors, joined | Better / worse | Really joined |
+|---|---:|---:|---:|---:|---:|---:|
+| held-out, natural pauses, up to 12 s | 109 | 1,662 | 61 | 59 | 2 / 1 | 5 |
+| held-out, two sentences with a pause, up to 20 s | 44 | 1,343 | 61 | 61 | 0 / 0 | 15 |
+| held-out, two sentences, clips not looked at before | 43 | 1,360 | 35 | 38 | 1 / 3 | 18 |
+| tune, two sentences with a pause, up to 13 s | 50 | 1,123 | 57 | 67 | 0 / 5 | 21 |
+
+- **No word was lost or repeated at a join** in any of these clips.
+- **The model mishears a little more with less of the text.** On `tune`, five clips got worse, mostly names
+  ("Rachel Lake" became "Rachel Leak") and one very short last sentence.
+- **One sentence did come twice in an earlier version.** At a pause after a comma, the model made up the rest
+  of the sentence from an earlier one. Five words in a row that come twice now rule out a cut. That rule was added
+  after seeing it on `held-out`, so the third row uses clips nobody had looked at.
+- **Few natural pauses could be used:** 5 of 109 read sentences. Most pauses were inside a sentence, where
+  the rules do not allow a cut. Dictations of several sentences should gain more, which has to be measured.
+- Clips longer than these limits were left out, because the CPU takes too long for them.
+
+## Quiet and whispered speech (2027-01-01)
+
+The idea was to make quiet speech up to 20 dB louder before the engine hears it. **It does not help, so the
+app does not do it.** [`quiet.py`](quiet.py) set clips to a chosen loudness, mixed in a real room and had them
+transcribed as they were, with equal gain, and with more gain for the quiet moments ("compressed", soft knee).
+A limiter kept both from clipping.
+
+| Model | Speech | Change | Clips | Words | Errors before | Errors after | Better / worse | Same text |
+|---|---|---|---:|---:|---:|---:|---:|---:|
+| turbo | quiet voice | equal gain | 38 | 469 | 3 | 2 | 1 / 0 | 37 |
+| turbo | quiet voice | compressed | 53 | 662 | 6 | 10 | 0 / 4 | 48 |
+| turbo | whisper | equal gain | 16 | 190 | 17 | 17 | 0 / 0 | 15 |
+| turbo | whisper | compressed | 48 | 544 | 63 | 64 | 4 / 4 | 34 |
+| `base.en` | quiet voice | equal gain | 44 | 537 | 28 | 21 | 5 / 1 | 28 |
+| `base.en` | quiet voice | compressed | 52 | 633 | 33 | 36 | 4 / 5 | 33 |
+| `base.en` | whisper | equal gain | 11 | 136 | 37 | 32 | 3 / 2 | 5 |
+| `base.en` | whisper | compressed | 41 | 479 | 101 | 107 | 5 / 8 | 24 |
+
+- **Turbo already levels every recording.** The engine moves the loudest point to one level, by up to 30 dB
+  ([patch 0012](../../engine/README.md#what-we-changed)), so equal gain cancels out.
+- **The model is what matters.** On the same clips without gain, turbo got 4 of 642 words of a quiet voice
+  wrong and `base.en` 34. Of a whisper it was 62 and 106 of 516.
+- **With `base.en`, equal gain may help a little** (p = 0.22, not a result). That model is no longer the default.
+- **A clip can appear at several levels,** so the rows hold fewer independent voices than clips: 18 voiced speakers,
+  16 whispers by one man into a phone, and 16 studio whispers by four speakers. The `base.en` run was stopped
+  early. Its order was random, so the clips it covers are still a fair sample.
+
+### Pauses in quiet speech
+
+Live Stream Mode ends a phrase at a pause of 0.7 s, and took soft speech for one. `quiet.py pauses` counts that
+on 72 recordings, each at several levels:
+
+| | Clips | Cut in mid-speech before | Now |
+|---|---:|---:|---:|
+| Normal voice or whisper, -25 dB | 72 | 0 | 0 |
+| Quiet, -50 and -55 dB | 144 | 27 | 13 |
+| Faint microphone, -65 dB | 72 | 12 | 6 |
+| Nobody speaks, 8 minutes: phrases | | 23 | 23 |
+
+- **Soft sounds only keep a phrase open.** Letting them start one as well heard faint microphones better, but it also
+  picked up faint singing in the living room recording: 29 texts would have been typed there instead of 12.
+- **Singing and distant voices are still typed,** as before. The check for a voice cannot tell who it belongs to.
+- **Still open:** through the faint microphone, most sentences never count as speech in Live Stream Mode, and are typed
+  only at its end. Whether any real Mac microphone is that faint has to be measured.
+
+### Run it again
+
+`FOLDER` needs these, none of which may be committed:
+
+- `lab/`: `accuracy.json` and `clean/` from this lab.
+- `demand/OOFFICE` and `demand/DLIVING`: `ch01.wav` of each, from the 16 kHz files of
+  [DEMAND](https://zenodo.org/records/1227121) (CC BY 4.0).
+- `hebrish/`: the first two `train` files of
+  [Whispered-Sentences](https://huggingface.co/datasets/Hebrish/Whispered-Sentences) (CC BY 4.0).
+- `paired/`: `chosen.csv` (columns `audio` and `text`) and its recordings. These were 24 whispers, task 2 of
+  [whisperedAudio-benchmark](https://huggingface.co/datasets/Malfaro43/whisperedAudio-benchmark). They come from
+  Expresso, which may not be used commercially, so they only serve to measure.
+
+Besides `numpy` and `torch` it needs `scipy`, `soundfile` and `pyarrow`.
+
+```sh
+.venv/bin/python bench/accuracy-lab/quiet.py run FOLDER TURBO.bin turbo.jsonl --real
+.venv/bin/python bench/accuracy-lab/quiet.py report turbo.jsonl
+.venv/bin/python bench/accuracy-lab/quiet.py pauses FOLDER
+```
 
 ## What this is not
 

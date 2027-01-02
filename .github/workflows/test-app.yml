@@ -1,0 +1,53 @@
+# Builds a whole Cadence to try on a Mac, with its speech engine, and dictates to that
+# engine with the real model. It is not a release: it is not signed with our certificate,
+# never updates itself and is kept for two weeks. docs/INSTALL.md says how to install it.
+name: Test app
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: [Sources/**, engine/**, packaging/**, scripts/build_app.sh, scripts/check_engine.sh, .github/workflows/test-app.yml]
+
+permissions:
+  contents: read
+
+# A newer push makes the older run pointless, so stop it.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build a test app on Mac
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Shared with the engine's own check, which has the same downloads.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/engine-downloads
+          key: engine-downloads-turbo-${{ hashFiles('scripts/check_engine.sh') }}
+      - run: scripts/check_engine.sh "$RUNNER_TEMP/engine-downloads" turbo
+      - name: Dictate to the real engine
+        run: |
+          mkdir "$RUNNER_TEMP/real"
+          ln "$RUNNER_TEMP/engine-downloads/ggml-large-v3-turbo-q8_0.bin" "$RUNNER_TEMP/real/model.bin"
+          ln "$RUNNER_TEMP/real/model.bin" "$RUNNER_TEMP/real/ggml-large-v3-turbo-q8_0.bin"
+          cp "$RUNNER_TEMP/engine-downloads/jfk.wav" "$RUNNER_TEMP/real/speech.wav"
+          cp build/engine/whisper_blood "$RUNNER_TEMP/real/engine"
+          CADENCE_REAL_ENGINE="$RUNNER_TEMP/real" swift test --filter RealEngineTests 2>&1 | tee "$RUNNER_TEMP/real.log"
+          # The test skips itself without these files, which must not pass for a success.
+          grep -q 'wordsArriveAndSilenceStaysSilent.* passed' "$RUNNER_TEMP/real.log"
+          grep -q 'clausesGiveTheSameWordsAsTheWholeRecording.* passed' "$RUNNER_TEMP/real.log"
+      - run: scripts/build_app.sh --engine build/engine/whisper_blood --test-app
+      - run: mkdir -p "$RUNNER_TEMP/screenshots" && scripts/check_app.sh "build/Cadence Test.app" "$RUNNER_TEMP/screenshots"
+      # Zipped here, because the upload would drop what makes the files programs.
+      - run: ditto -c -k --keepParent "build/Cadence Test.app" "$RUNNER_TEMP/Cadence-Test.zip"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Cadence-Test
+          path: ${{ runner.temp }}/Cadence-Test.zip
+          retention-days: 14

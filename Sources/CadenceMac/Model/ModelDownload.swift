@@ -1,34 +1,40 @@
+import CadenceCore
 import Foundation
 
-/// Downloads the speech model during setup.
-///
-/// It runs when the user asks for the model, and never again once the model is there.
+/// Downloads the speech model: during setup, or in the background for somebody who still
+/// has the model of an older version. Never again once the model is there.
 public struct ModelDownload: Sendable {
     public enum Failure: Error, Equatable {
         case unexpectedAnswer(status: Int)
         case tooLarge
+        /// In bytes.
+        case notEnoughSpace(needed: Int)
     }
 
-    static let address = URL(
-        string: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin")!
-    /// The model is 148 MB. Anything far beyond that is not the model.
-    private static let largestSize = 200_000_000
-
     private let store: ModelStore
-    private let source: URL
     private let configuration: @Sendable () -> URLSessionConfiguration
+    private let freeSpace: @Sendable (URL) -> Int?
 
-    public init(store: ModelStore) {
-        self.init(store: store, source: Self.address, configuration: { .ephemeral })
+    /// - Parameter sparesMobileData: fail instead of using a phone's connection or one in
+    ///   Low Data Mode. For downloads that nobody is waiting for.
+    public init(store: ModelStore, sparesMobileData: Bool = false) {
+        self.init(
+            store: store,
+            configuration: {
+                let configuration = URLSessionConfiguration.ephemeral
+                configuration.allowsExpensiveNetworkAccess = !sparesMobileData
+                configuration.allowsConstrainedNetworkAccess = !sparesMobileData
+                return configuration
+            }, freeSpace: PreparedWeights.freeSpace)
     }
 
     init(
-        store: ModelStore, source: URL,
-        configuration: @escaping @Sendable () -> URLSessionConfiguration
+        store: ModelStore, configuration: @escaping @Sendable () -> URLSessionConfiguration,
+        freeSpace: @escaping @Sendable (URL) -> Int?
     ) {
         self.store = store
-        self.source = source
         self.configuration = configuration
+        self.freeSpace = freeSpace
     }
 
     /// Downloads, checks and installs the model. Cancelling the task keeps what
@@ -37,6 +43,12 @@ public struct ModelDownload: Sendable {
     public func run(progress: @escaping @Sendable (Double) -> Void) async throws {
         guard !store.isInstalled else { return }
         var (file, size) = try store.openPartial()
+        let needed = store.spaceNeeded
+        // If macOS does not say, a full disk still ends the download properly.
+        if let free = freeSpace(store.url.deletingLastPathComponent()), free < needed {
+            try? file.close()
+            throw Failure.notEnoughSpace(needed: needed)
+        }
         defer { try? file.close() }
         do {
             try await fetch(into: file, from: size, progress: progress)
@@ -54,13 +66,13 @@ public struct ModelDownload: Sendable {
     private func fetch(
         into file: FileHandle, from start: Int, progress: @escaping @Sendable (Double) -> Void
     ) async throws {
-        var request = PrivateRequest.make(source)
+        var request = PrivateRequest.make(store.model.address)
         if start > 0 { request.setValue("bytes=\(start)-", forHTTPHeaderField: "Range") }
         // A compressed answer would not match the position we continue from.
         request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
 
         let receiver = Receiver(
-            file: file, start: start, largestSize: Self.largestSize, progress: progress)
+            file: file, start: start, largestSize: store.model.size, progress: progress)
         let session = PrivateRequest.session(configuration(), delegate: receiver)
         defer { session.finishTasksAndInvalidate() }
         let task = session.dataTask(with: request)

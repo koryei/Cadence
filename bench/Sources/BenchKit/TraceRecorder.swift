@@ -13,13 +13,17 @@ final class Signal: Sendable {
     func wait() async { for await _ in stream {} }
 }
 
-/// Collects the moments of each dictation. Everything that happens belongs to
-/// the dictation whose microphone was started last, because the session works
-/// on one at a time.
+/// Collects the moments of each dictation. A dictation can be recorded while the one before
+/// is still being processed, but the session transcribes and inserts one at a time, in
+/// order. So that work belongs to the dictation whose turn it is.
 final class TraceRecorder: Sendable {
     private struct State {
         var traces: [DictationTrace] = []
-        var current: Int?
+        /// The microphone was started for this one last.
+        var newest: Int?
+        var turn: Int?
+        /// Recording, but not yet their turn. Oldest first.
+        var waiting: [Int] = []
         /// Started but not finished, oldest first.
         var unfinished: [(index: Int, finished: Signal)] = []
     }
@@ -42,7 +46,8 @@ final class TraceRecorder: Sendable {
         let now = Clock.now
         state.withLock { state in
             state.traces[index].microphoneStartedAt = now
-            state.current = index
+            state.newest = index
+            state.waiting.append(index)
             state.unfinished.append((index, Signal()))
         }
     }
@@ -51,13 +56,21 @@ final class TraceRecorder: Sendable {
         state.withLock { $0.traces[index].microphoneStartedAt != nil }
     }
 
-    /// The number of the dictation in progress.
-    var current: Int? { state.withLock { $0.current } }
+    /// The number of the dictation that was started last.
+    var newest: Int? { state.withLock { $0.newest } }
 
-    /// Notes something about one dictation, by default the one in progress.
+    /// Call when the next dictation is about to get its engine. Returns its number.
+    func beginTurn() -> Int? {
+        state.withLock { state in
+            if !state.waiting.isEmpty { state.turn = state.waiting.removeFirst() }
+            return state.turn
+        }
+    }
+
+    /// Notes something about one dictation, by default the one whose turn it is.
     func note(_ index: Int? = nil, _ change: (inout DictationTrace) -> Void) {
         state.withLock { state in
-            guard let index = index ?? state.current else { return }
+            guard let index = index ?? state.turn else { return }
             change(&state.traces[index])
         }
     }
@@ -80,17 +93,21 @@ final class TracedEngine: SpeechEngine {
     private let microphone: ClipMicrophone
     private let dictation: Int?
 
-    init(_ engine: any SpeechEngine, recorder: TraceRecorder, microphone: ClipMicrophone) {
+    init(
+        _ engine: any SpeechEngine, dictation: Int?, recorder: TraceRecorder, microphone: ClipMicrophone
+    ) {
         self.engine = engine
         self.recorder = recorder
         self.microphone = microphone
-        dictation = recorder.current
+        self.dictation = dictation
         let now = Clock.now
         recorder.note(dictation) {
             $0.engineLaunchedAt = $0.engineLaunchedAt ?? now
             $0.engineLaunches += 1
         }
     }
+
+    var hearsClauses: Bool { engine.hearsClauses }
 
     func waitUntilReady() async throws {
         try await engine.waitUntilReady()

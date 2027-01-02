@@ -6,10 +6,11 @@ Everything runs on a Mac with Apple silicon. Nothing is published automatically.
    somewhere private. If that certificate is lost, everyone has to allow
    Accessibility again after the next update.
 2. Build the engine: `engine/build.sh --blood /path/to/blood`
-3. Build the release: `scripts/release.sh 1.0.0 build/engine/whisper_blood`
-4. Install the app from the `.dmg` in `dist/1.0.0` and dictate with it.
+3. Build the release: `scripts/release.sh 2.0.0 build/engine/whisper_blood`
+4. Install the app from the `.dmg` in `dist/2.0.0` and dictate with it.
 5. There are no releases until 2.0, which ships everything at once. Do not publish a
-   pre-release or tag in the meantime. When 2.0 is ready, publish the `.dmg` on GitHub.
+   pre-release or tag in the meantime. When 2.0 is ready, publish the `.dmg` on GitHub,
+   tagged `v2.0.0`, with the version's part of [CHANGELOG.md](../CHANGELOG.md) as its notes.
 6. Wait for the Site workflow to pass. It installs the published app on a Mac at GitHub,
    then points the download page and the one-line command at it.
 7. Open the release PR: copy `dist/2.0.0/latest.json` to `updates/latest.json` and

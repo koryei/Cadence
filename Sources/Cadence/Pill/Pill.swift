@@ -5,12 +5,29 @@ import SwiftUI
 @MainActor
 final class Pill {
     private static let fadeTime = 0.16
+    /// The Mac's own microphone is ready sooner, so there the pill never shows the words.
+    private static let slowStartTime = Duration.milliseconds(250)
     /// Larger than the pill, so that it can change size without moving a window.
     private static let panelSize = NSSize(width: 460, height: 96)
 
     private let model = PillModel()
     private var panel: NSPanel?
     private var hiding: Task<Void, Never>?
+    private var slowStart: Task<Void, Never>?
+
+    /// The key is down, but it is too early to speak.
+    func showPreparing() {
+        guard model.phase != .preparing || panel == nil || hiding != nil else { return }
+        model.clearLevels()
+        model.isSlowToStart = false
+        show(.preparing)
+        slowStart?.cancel()
+        slowStart = Task { [weak self] in
+            try? await Task.sleep(for: Self.slowStartTime)
+            guard !Task.isCancelled else { return }
+            self?.model.isSlowToStart = true
+        }
+    }
 
     func showListening(level: Float, isHandsFree: Bool) {
         if model.phase != .listening || panel == nil { model.clearLevels() }

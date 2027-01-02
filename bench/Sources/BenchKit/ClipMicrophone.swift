@@ -38,6 +38,8 @@ public final class ClipMicrophone: AudioSource {
         whenSpoken: @escaping @Sendable () -> Void
     ) {
         clip.withLock { $0 = Clip(samples: samples, pace: pace, whenStarted: whenStarted, whenSpoken: whenSpoken) }
+        // Here and not in `start`: the first sign comes before the microphone is on.
+        taken.withLock { $0 = 0 }
     }
 
     public func start() throws -> AsyncThrowingStream<[Int16], any Error> {
@@ -45,7 +47,6 @@ public final class ClipMicrophone: AudioSource {
         clip.whenStarted()
         let (audio, continuation) = AsyncThrowingStream.makeStream(of: [Int16].self)
         stream.withLock { $0 = continuation }
-        taken.withLock { $0 = 0 }
 
         Task.detached(priority: .userInitiated) {
             switch clip.pace {

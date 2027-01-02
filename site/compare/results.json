@@ -1,0 +1,73 @@
+{
+  "cadence": {
+    "version": "2.0",
+    "models": {
+      "default": "large-v3-turbo",
+      "ultra": "base.en"
+    },
+    "macs": [
+      {
+        "chip": "M5",
+        "ram": null,
+        "macos": null,
+        "commit": null,
+        "passes": null,
+        "measured": null,
+        "speed_clips": null,
+        "accuracy_clips": null,
+        "timing": "from key release until Cadence hands over the text, without the microphone, the hotkey or typing into another app",
+        "note": "An earlier build, with pause joining on.",
+        "default": {
+          "p50_ms": null,
+          "p95_ms": null,
+          "wer_percent": null,
+          "peak_private_mb": null,
+          "idle_mb": null
+        },
+        "ultra": {
+          "p50_ms": null,
+          "p95_ms": null,
+          "wer_percent": null,
+          "peak_private_mb": null,
+          "idle_mb": null
+        }
+      },
+      {
+        "chip": "M4 Pro",
+        "ram": null,
+        "macos": null,
+        "commit": null,
+        "passes": null,
+        "measured": null,
+        "speed_clips": null,
+        "accuracy_clips": null,
+        "timing": "from key release until Cadence hands over the text, without the microphone, the hotkey or typing into another app",
+        "note": "",
+        "default": {
+          "p50_ms": null,
+          "p95_ms": null,
+          "wer_percent": null,
+          "peak_private_mb": null,
+          "idle_mb": null
+        },
+        "ultra": {
+          "p50_ms": null,
+          "p95_ms": null,
+          "wer_percent": null,
+          "peak_private_mb": null,
+          "idle_mb": null
+        }
+      }
+    ]
+  },
+  "rivals": {
+    "wispr": {
+      "p50_ms": 587,
+      "p95_ms": 693
+    },
+    "superwhisper": {
+      "p50_ms": 216,
+      "p95_ms": 247
+    }
+  }
+}
