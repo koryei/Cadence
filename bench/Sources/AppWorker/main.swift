@@ -9,7 +9,7 @@ struct WorkerOptions {
     var engine = URL(fileURLWithPath: "/")
     var model = URL(fileURLWithPath: "/")
     var route = PerfSettings.Route.own
-    var joinsClauses = true
+    var joinsClauses = false
     /// The other program that is meant to receive the text.
     var target: Int32?
 
@@ -21,7 +21,7 @@ struct WorkerOptions {
             case "--engine": engine = URL(fileURLWithPath: value)
             case "--model": model = URL(fileURLWithPath: value)
             case "--insert": route = PerfSettings.Route(rawValue: value) ?? .own
-            case "--clauses": joinsClauses = value != "off"
+            case "--clauses": joinsClauses = value == "on"
             case "--target": target = Int32(value)
             default: throw BenchError("unknown option \(option)")
             }

@@ -8,7 +8,7 @@ public struct Side: Sendable {
     /// Whether clauses are transcribed at pauses and joined, as in the app.
     public let joinsClauses: Bool
 
-    public init(label: String, engine: URL, worker: URL, model: URL, joinsClauses: Bool = true) {
+    public init(label: String, engine: URL, worker: URL, model: URL, joinsClauses: Bool = false) {
         self.label = label
         self.engine = engine
         self.worker = worker
@@ -152,7 +152,7 @@ public struct PerfSettings: Sendable {
             return Side(
                 label: label.isEmpty ? "Cadence" : label, engine: try file(engines, "--engine"),
                 worker: try file(workers, "--worker"), model: try file(models, "--model"),
-                joinsClauses: clauses[label] ?? clauses[""] ?? true)
+                joinsClauses: clauses[label] ?? clauses[""] ?? false)
         }
     }
 
