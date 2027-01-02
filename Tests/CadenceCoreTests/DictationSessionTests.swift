@@ -70,6 +70,14 @@ final class Rig: Sendable {
     }
 
     var inserted: [String] { inserter.inserted.withLock { $0 } }
+
+    var warmed: Int { started.value.withLock { $0 }.reduce(0) { $0 + $1.warmed.withLock { $0 } } }
+
+    /// One piece of audio, and waits until the session has taken it in.
+    func hearPiece() async {
+        microphone.hear(speech(0.1))
+        await state { if case .listening = $0 { true } else { false } }
+    }
 }
 
 extension DictationSession {
@@ -84,6 +92,38 @@ final class Locked<Value: Sendable>: Sendable {
 
 @Suite(.timeLimit(.minutes(1)))
 struct DictationSessionTests {
+    @Test func keepsTheEngineWarmOnlyWhileTheKeyIsHeld() async throws {
+        let rig = try Rig()
+        await rig.press()
+        await rig.hearPiece()
+        await rig.hearPiece()
+        #expect(rig.warmed == 1)
+        rig.clock.advance(by: DictationSession.warmingPause)
+        await rig.hearPiece()
+        #expect(rig.warmed == 2)
+
+        // What is still in the microphone at the release is no reason for more.
+        rig.microphone.tail.withLock { $0 = speech(0.1) }
+        rig.clock.advance(by: .seconds(1))
+        rig.session.release()
+        await rig.nextRequest().reply("hello")
+        #expect(await rig.result() == .inserted)
+        rig.clock.advance(by: .seconds(60))
+        #expect(rig.warmed == 2)
+    }
+
+    @Test func doesNotWarmInLiveStreamMode() async throws {
+        let rig = try Rig()
+        await rig.press()
+        await rig.hearPiece()
+        rig.session.goLive(in: 1)
+        // Nothing is published for this, so give the session a moment to hear it.
+        try await Task.sleep(for: .milliseconds(100))
+        rig.clock.advance(by: .seconds(1))
+        await rig.hearPiece()
+        #expect(rig.warmed == 1)
+    }
+
     private func onlyEntry(_ store: HistoryStore) async throws -> HistoryEntry {
         let entries = await store.entries()
         try #require(entries.count == 1)

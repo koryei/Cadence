@@ -22,8 +22,15 @@ enum FakeEngineScript {
                 i=$((i+1)); done
             fi
             echo '{"event":"ready","version":"9.9"}'
+            warmed=0
             while read -r verb id path; do
+              [ "$verb" = warm ] && { warmed=$((warmed+1)); continue; }
               case "$mode" in
+                counts)
+                  # Answers only the second request, and then both.
+                  if [ "$id" = 2 ]; then for each in 1 2; do
+                    echo "{\"event\":\"result\",\"id\":$each,\"text\":\"$warmed\",\"no_speech\":0,\"hit_limit\":false}"
+                  done; fi ;;
                 crashes) exit 1 ;;
                 hangs) exec sleep 600 ;;
                 garbage) echo 'Segmentation fault' ;;
@@ -84,6 +91,21 @@ struct EngineProcessTests {
 
     @Test func outputLargerThanAPipeDoesNotFreezeTheEngine() async throws {
         #expect(try await transcribe(engine("chatty")).text == recording.path)
+    }
+
+    /// A warm request must never stand between the person and their words.
+    @Test func onlyAnIdleEngineIsKeptWarm() async throws {
+        let engine = try engine("counts")
+        try await engine.waitUntilReady()
+        engine.keepWarm()
+        let first = Task { try await transcribe(engine) }
+        await clock.waitForSleeper()
+        // The request is registered just after its time limit starts.
+        try await Task.sleep(for: .milliseconds(100))
+        engine.keepWarm()
+        let second = try await transcribe(engine)
+        #expect(second.text == "1")
+        _ = try await first.value
     }
 
     @Test(arguments: [
