@@ -52,7 +52,10 @@ thead img { display: block; width: clamp(26px, 5svh, 40px); height: clamp(26px, 
 .value { display: grid; font-variant-numeric: tabular-nums; }
 .value > span { grid-area: 1 / 1; }
 .value small, td > small { font-size: 0.8em; font-weight: 400; }
-td > small { display: block; }
+td > small, .key { display: block; }
+.key { font-size: 0.75em; font-weight: 400; }
+/* One line for each Mac, with the Mac's name in front. It moves above when there is no room. */
+.mac { display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; column-gap: 6px; }
 .value > span { transition: opacity 240ms var(--ease-settle), translate 240ms var(--ease-settle), filter 240ms var(--ease-settle), visibility 240ms; }
 /* The hidden mode's figure is also kept from screen readers. */
 .value .ultra-only, .is-ultra .value .normal-only { visibility: hidden; }
@@ -119,8 +122,7 @@ footer li { margin-bottom: 4px; }
   /* The question's line runs across the cream card too, so its words are ink there. */
   tbody th { position: relative; z-index: 0; }
   .column { left: 0; width: 25%; border-radius: 14px; }
-  /* No room for a word beside each figure: the row says what they are instead. */
-  .value small { display: none; }
+  .key { display: inline; margin-left: 4px; }
   tbody td { height: auto; min-height: var(--row); }
   td > small.elsewhere { font-size: 0.625rem; line-height: 1; }
   .wide { display: none; }

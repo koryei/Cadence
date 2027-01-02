@@ -5,18 +5,23 @@ take their figures from one file: [`site/compare/results.json`](../../site/compa
 
 ## Fill in the figures
 
-Replace each `null` under `cadence`. A `null` shows as a dash (—), so a figure that has not
-been measured can never look like a result.
+`cadence.macs` holds one entry for each Mac (`macs[0]` is the M5, `macs[1]` the M4 Pro). Their
+figures are shown side by side and never blended. Replace each `null`. A `null` shows as a dash
+(—), so a figure that has not been measured can never look like a result.
 
-| Field | What to write | Example of the form |
-|---|---|---|
-| `measured` | Date of the run, in quotes | `"D Month YYYY"` |
-| `mac`, `macos` | The Mac and macOS version | `"a MacBook … (chip, memory)"`, `"NN.N"` |
-| `speed_clips`, `accuracy_clips` | What was measured on, as a phrase that can start a sentence | `"N clips from LibriSpeech"` |
-| `timing` | Where the clock starts and stops. Change it if the run measured something else | already filled |
-| `p50_ms`, `p95_ms` | Median and 95th percentile, key release to text, in ms | number, no quotes |
-| `wer_percent` | Word error rate on open clips | number, no quotes |
-| `peak_private_mb`, `idle_mb` | Peak private memory while dictating, and memory while idle | number, no quotes |
+| Field in each Mac | What to write |
+|---|---|
+| `chip` | Already filled: the label shown next to its figures |
+| `ram`, `macos` | Memory and macOS version, in quotes, such as `"NN GB"` and `"NN.N"` |
+| `commit` | Short commit of the build that was measured, in quotes |
+| `passes` | Number of passes, no quotes |
+| `measured` | Date of the run, in quotes |
+| `speed_clips`, `accuracy_clips` | What was measured on, as a short phrase |
+| `timing` | Where the clock starts and stops. Change it if the run measured something else |
+| `note` | Anything a reader needs to judge this run, or `""`. The M5's says its build had pause joining on, so change it if the M5 is measured again |
+| `default` and `ultra`: `p50_ms`, `p95_ms` | Median and 95th percentile, key release to text, in ms |
+| `default` and `ultra`: `wer_percent` | Word error rate on open clips |
+| `default` and `ultra`: `peak_private_mb`, `idle_mb` | Peak private memory while dictating, and memory while idle |
 
 Use only figures measured on open clips. Never enter a figure from a private test set.
 

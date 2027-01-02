@@ -16,20 +16,25 @@ const output = join(root, "build/cards");
 const final = process.argv.includes("--final");
 
 const { cadence } = JSON.parse(readFileSync(join(root, "site/compare/results.json"), "utf8"));
-const modes = [["Default", cadence.default], ["Ultra Fast", cadence.ultra]];
+const modes = [["Default", "default"], ["Ultra Fast", "ultra"]];
 const figures = ["p50_ms", "p95_ms", "wer_percent", "peak_private_mb", "idle_mb"];
-const facts = ["version", "measured", "mac", "macos", "speed_clips", "accuracy_clips", "timing"];
+const facts = ["chip", "ram", "macos", "commit", "passes", "measured", "speed_clips", "accuracy_clips", "timing"];
 
 // A wrong figure on a picture cannot be taken back once it is posted, so check first.
-const missing = facts.filter((name) => !cadence[name]);
-for (const [mode, values] of modes) {
-  for (const name of figures) {
-    const value = values[name];
-    if (value === null) missing.push(`${mode} ${name}`);
-    else if (!Number.isFinite(value) || value < 0) fail(`${mode} ${name} must be a number or null, not ${JSON.stringify(value)}`);
-  }
-  if (values.p50_ms !== null && values.p95_ms !== null && values.p95_ms < values.p50_ms) {
-    fail(`${mode}: p95 is below the median`);
+const missing = [];
+for (const mac of cadence.macs) {
+  missing.push(...facts.filter((name) => !mac[name]).map((name) => `${mac.chip} ${name}`));
+  for (const [title, mode] of modes) {
+    const values = mac[mode];
+    for (const name of figures) {
+      const value = values[name];
+      const where = `${mac.chip} ${title} ${name}`;
+      if (value === null) missing.push(where);
+      else if (!Number.isFinite(value) || value < 0) fail(`${where} must be a number or null, not ${JSON.stringify(value)}`);
+    }
+    if (values.p50_ms !== null && values.p95_ms !== null && values.p95_ms < values.p50_ms) {
+      fail(`${mac.chip} ${title}: p95 is below the median`);
+    }
   }
 }
 if (final && missing.length) fail(`still missing: ${missing.join(", ")}`);
@@ -46,32 +51,41 @@ const cards = {
     title: "From key release to text",
     big: (v) => [v.p50_ms, "ms"],
     small: (v) => `median · p95 ${text(v.p95_ms)} ms`,
-    note: () => `${text(cadence.speed_clips)}, read aloud. Time runs ${text(cadence.timing)}.`,
+    about: (mac) => `Speed on ${text(mac.speed_clips)}, ${text(mac.timing)}.`,
   },
   accuracy: {
     title: "Word error rate",
     big: (v) => [v.wer_percent, "%"],
-    small: () => "of words wrong, missing or extra",
-    note: () => `${text(cadence.accuracy_clips)}, open clips read aloud. Lower is better.`,
+    small: () => "words wrong, missing or extra",
+    about: (mac) => `Word errors on ${text(mac.accuracy_clips)}.`,
   },
   memory: {
     title: "Memory",
     big: (v) => [v.peak_private_mb, "MB"],
     small: (v) => `peak private · ${text(v.idle_mb)} MB idle`,
-    note: () => "Private memory while dictating, and memory while idle.",
+    about: () => "",
   },
 };
 
+// Each Mac keeps its own figures. They are never blended into one number.
 function page(card) {
-  const columns = modes.map(([mode, values]) => {
-    const [value, unit] = card.big(values);
+  const columns = modes.map(([title, mode]) => {
+    const macs = cadence.macs.map((mac) => {
+      const [value, unit] = card.big(mac[mode]);
+      return `<div>
+        <h3>${text(mac.chip)}</h3>
+        <p class="big">${text(value)}<i>${unit}</i></p>
+        <p class="small">${card.small(mac[mode])}</p>
+        <p class="mono">commit ${text(mac.commit)}</p>
+      </div>`;
+    }).join("");
     return `<div class="mode">
-      <h2>${mode}</h2>
-      <p class="big">${text(value)}<i>${unit}</i></p>
-      <p class="small">${card.small(values)}</p>
-      <p class="model">${text(values.model)}</p>
+      <h2>${title}</h2>
+      <p class="mono">${text(cadence.models[mode])}</p>
+      <div class="macs">${macs}</div>
     </div>`;
   }).join("");
+  const runs = cadence.macs.map((mac) => `<p>${text(mac.chip)}, ${text(mac.ram)}, macOS ${text(mac.macos)}, ${text(mac.passes)} passes, ${text(mac.measured)}. ${card.about(mac)} ${text(mac.note ?? "")}</p>`).join("");
   return `<!doctype html>
 <meta charset="utf-8">
 <link rel="stylesheet" href="${site}brand/tokens.css">
@@ -82,16 +96,19 @@ function page(card) {
   canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
   img, h1, .modes, footer { position: absolute; left: 50%; translate: -50% 0; }
   img { top: 54px; height: 46px; }
-  h1 { top: 140px; white-space: nowrap; font-size: 88px; font-weight: 500; line-height: 1; letter-spacing: -0.035em; }
-  .modes { top: 292px; display: grid; grid-template-columns: 1fr 1fr; gap: 32px; width: 1240px; }
-  .mode { height: 410px; padding-top: 38px; border-radius: 36px; background: var(--ink); border: 2px solid var(--line); }
+  h1 { top: 124px; white-space: nowrap; font-size: 88px; font-weight: 500; line-height: 1; letter-spacing: -0.035em; }
+  .modes { top: 244px; display: grid; grid-template-columns: 1fr 1fr; gap: 32px; width: 1420px; }
+  .mode { height: 444px; padding-top: 30px; border-radius: 36px; background: var(--ink); border: 2px solid var(--line); }
   .mode:first-child { background: var(--cream); color: var(--ink); border-color: var(--cream); }
-  h2 { font-size: 36px; font-weight: 600; }
-  .big { font-size: 176px; font-weight: 500; line-height: 1.15; letter-spacing: var(--tracking-display); font-variant-numeric: tabular-nums; }
-  .big i { margin-left: 14px; font-size: 56px; font-style: normal; letter-spacing: 0; }
-  .small { font-size: 30px; }
-  .model { margin-top: 10px; font: 22px var(--font-mono); opacity: 0.75; }
-  footer { bottom: 40px; width: 1420px; color: var(--text-quiet); font-size: 22px; }
+  h2 { font-size: 38px; font-weight: 600; }
+  h3 { font-size: 30px; font-weight: 600; }
+  .macs { display: grid; grid-template-columns: 1fr 1fr; margin-top: 30px; }
+  .macs > div + div { border-left: 1px solid color-mix(in srgb, currentColor 25%, transparent); }
+  .big { font-size: 102px; font-weight: 500; line-height: 1.15; letter-spacing: var(--tracking-display); font-variant-numeric: tabular-nums; }
+  .big i { margin-left: 8px; font-size: 38px; font-style: normal; letter-spacing: 0; }
+  .small { font-size: 22px; }
+  .mono { margin-top: 8px; font: 20px var(--font-mono); opacity: 0.75; }
+  footer { bottom: 34px; width: 1480px; color: var(--text-quiet); font-size: 20px; }
   footer p { text-wrap: balance; }
 </style>
 <canvas></canvas>
@@ -99,8 +116,8 @@ function page(card) {
 <h1>${card.title}</h1>
 <div class="modes">${columns}</div>
 <footer>
-  <p>${card.note()}</p>
-  <p>Cadence ${text(cadence.version)}, measured by us on ${text(cadence.mac)}, macOS ${text(cadence.macos)}, ${text(cadence.measured)}.</p>
+  <p>Cadence ${text(cadence.version)}, measured by us on two Macs, each shown on its own. Open clips, read aloud.</p>
+  ${runs}
 </footer>
 <script type="module">
   import { createLiquid } from "${site}liquid.js";
