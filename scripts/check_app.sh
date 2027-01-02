@@ -36,6 +36,14 @@ sips -s format png "$app/Contents/Resources/Cadence.icns" --out "$screenshots/ic
 echo "With the setup window open:"
 footprint "$pid" | grep -i 'phys_footprint:'
 
+# The menu, with the mode switch, for a person to look at.
+if osascript -e 'tell application "System Events" to tell process "Cadence" to click menu bar item 1 of menu bar 2' >/dev/null; then
+    sleep 1
+    screencapture -x "$screenshots/app-menu.png" || true
+    osascript -e 'tell application "System Events" to key code 53' >/dev/null || true
+    sleep 1
+fi
+
 # Opens the other windows from the menu bar icon, as a person would.
 for name in Settings History; do
     osascript >/dev/null <<TEXT || { echo "Not photographed: $name"; continue; }

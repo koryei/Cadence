@@ -3,6 +3,7 @@ import SwiftUI
 
 struct GeneralSettings: View {
     struct Actions {
+        var modeSwitch: ModeSwitch
         var setHotkey: @MainActor (HotkeyChoice) throws -> Void
         var setAutomaticUpdates: @MainActor (Bool) throws -> Void
         var requestContacts: @MainActor () async -> Void
@@ -19,6 +20,16 @@ struct GeneralSettings: View {
 
     var body: some View {
         Form {
+            Section {
+                Picker("Mode", selection: mode) {
+                    ForEach(DictationMode.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+            } footer: {
+                Text("Default is the most accurate. Ultra Fast is quicker and makes more mistakes.")
+                    .font(Brand.small).foregroundStyle(Brand.quiet)
+            }
+
             Section {
                 Picker("Dictation key", selection: $hotkey) {
                     ForEach(HotkeyChoice.allCases) { Text("\($0.title)  \($0.symbol)").tag($0) }
@@ -107,6 +118,14 @@ struct GeneralSettings: View {
         let help = "Hold to talk, or tap twice to have words typed as you speak. Esc cancels."
         guard hotkey == .globe else { return help }
         return help + " In System Settings, under Keyboard, set the Globe key to Do Nothing."
+    }
+
+    private var mode: Binding<DictationMode> {
+        Binding {
+            actions.modeSwitch.mode
+        } set: { choice in
+            attempt { try actions.modeSwitch.choose(choice) }
+        }
     }
 
     private var opensAtLogin: Binding<Bool> {

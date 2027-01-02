@@ -102,4 +102,12 @@ struct StorageTests {
         #expect(reopened.hotkey == .globe)
         #expect(!reopened.updatesAutomatically)
     }
+
+    @Test func theModeStartsAsDefaultAndIsRemembered() throws {
+        let folder = try ScratchFolder()
+        let store = SettingsStore(directory: folder.url)
+        #expect(store.current.mode == .standard)
+        try store.update { $0.mode = .ultraFast }
+        #expect(SettingsStore(directory: folder.url).current.mode == .ultraFast)
+    }
 }
