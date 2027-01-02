@@ -43,6 +43,8 @@ def pretend_engine():
     time.sleep(0.1)
     print('{"event":"ready"}', flush=True)
     for line in sys.stdin:
+        if line.split()[0] in ("warm", "abandon"):
+            continue  # These have no answer.
         _, number, path = line.rstrip("\n").split(" ", 2)
         words = known[start_of(path)].split()
         time.sleep(0.15 if is_worse else 0.05)
