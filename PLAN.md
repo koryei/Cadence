@@ -137,6 +137,12 @@ out more of the very short words. Of 277 stock phrases cut out of read sentences
 instead of 18%, and 55% instead of 30% when the voice is only 8 dB above the room. That only
 matters when such a phrase is all that was said, and the recording is then in History.
 
+**Quiet and whispered speech.** Recordings are not made louder first. That was measured on
+2027-01-01 and does not help: turbo already moves every recording to one level, and it is turbo
+itself that hears quiet speech better than `base.en` did. In Live Stream Mode, soft sounds right
+after speech no longer end a phrase, which halves the cuts in mid-speech. They never start one, or faint music
+would be typed. Figures: [the accuracy lab](bench/accuracy-lab/README.md#quiet-and-whispered-speech-2027-01-01).
+
 **When the microphone starts late.** macOS needs up to half a second to switch AirPods from
 playing to recording, and delivers nothing or perfect digital silence until then. The pill says
 "Getting ready" and turns to the moving bars with the first real sound. If less than 150 ms of
