@@ -49,10 +49,14 @@ def kernels(source):
     return re.sub(r"^(\s+)threadgroup (\w+ \w+\[\d+\];)", r"\1static \2", code, flags=re.M)
 
 
-def suppressed(source):
+# The list of blocked tokens in token_rules.blood, and how the C++ side is told which layout to use.
+LAYOUTS = {"English models": ("SUPPRESS", []), "large-v3-turbo": ("SUPPRESS_LARGE_V3", ["-DLARGE_V3"])}
+
+
+def suppressed(source, name):
     """The tokens the engine always blocks, from its own list."""
     rules = (Path(source) / "src/token_rules.blood").read_text()
-    return re.search(r"SUPPRESS: \[u32; \d+\] = \[(.*?)\]", rules, re.S).group(1)
+    return re.search(rf"{name}: \[u32; \d+\] = \[(.*?)\]", rules, re.S).group(1)
 
 
 def main():
@@ -61,11 +65,19 @@ def main():
     parser.add_argument("--windows", type=int, default=18, help="made-up windows to decode (default 18)")
     parser.add_argument("--jobs", type=int, default=min(6, os.cpu_count() or 1))
     options = parser.parse_args()
+    for layout, (name, flags) in LAYOUTS.items():
+        print(f"-- {layout}")
+        check(options, name, flags)
+    print("Every token, probability and rule was identical, bit for bit.")
+
+
+def check(options, name, flags):
+    """Decodes the made-up windows both ways for one layout, and stops the program if they differ."""
     with tempfile.TemporaryDirectory() as folder:
         Path(folder, "kernels.inc").write_text(kernels(options.source))
-        Path(folder, "suppressed.inc").write_text(suppressed(options.source))
+        Path(folder, "suppressed.inc").write_text(suppressed(options.source, name))
         program = Path(folder, "test")
-        subprocess.run(["c++", "-std=c++20", "-O2", "-march=native", "-w", f"-I{folder}", "-o", program,
+        subprocess.run(["c++", "-std=c++20", "-O2", "-march=native", "-w", *flags, f"-I{folder}", "-o", program,
                         ROOT / "engine/test_decoder_kernels.cpp"], check=True)
 
         def run(job):
@@ -83,8 +95,6 @@ def main():
     missing = [name for name, value in totals.items() if not value]
     if missing:
         sys.exit(f"FAILED: these cases never came up, so they were not tested: {', '.join(missing)}")
-    print("Every token, probability and rule was identical, bit for bit.")
-
 
 if __name__ == "__main__":
     main()

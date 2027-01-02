@@ -15,11 +15,13 @@ These files are the source of truth. Link to them instead of copying them.
 
 ## Status
 
-As of 2026-12-30 every part of version 1 is built, and 1.0.2 is published as a
-pre-release. The owner still has to try it with a real microphone and real apps.
-The site and the one-line installer are in `site/`, and
-the brand is in [site/brand/README.md](site/brand/README.md). Polished mode comes after
-version 1.
+Version 1.0.5 is the newest published version, a pre-release. The 2.0.0 release candidate is
+put together and not released: [CHANGELOG.md](CHANGELOG.md) says what is in it and
+[docs/RELEASING.md](docs/RELEASING.md) how it gets out. It uses `large-v3-turbo` in Default mode
+and `base.en` in Ultra Fast mode. Its speed and memory on a real Mac are not fully measured.
+
+The site and the one-line installer are in `site/`, and the brand is in
+[site/brand/README.md](site/brand/README.md). Polished mode comes after version 1.
 
 ## Hard limits
 

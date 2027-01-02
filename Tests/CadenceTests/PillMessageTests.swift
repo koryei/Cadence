@@ -27,6 +27,14 @@ struct PillMessageTests {
         #expect(PillMessage(.failed(.storageUnavailable), cancellation: .typing) != nil)
     }
 
+    /// Without this, someone who spoke too early sees nothing typed and no reason.
+    @Test func speakingTooEarlyIsExplained() {
+        let state = DictationState.failed(.microphoneNotReady)
+        #expect(PillMessage(state, cancellation: nil)?.detail?.contains("Getting ready") == true)
+        #expect(PillMessage(state, cancellation: .byUser)?.title == "Cancelled")
+        #expect(PillMessage(state, cancellation: .typing) == nil)
+    }
+
     /// Esc can arrive just after the text did.
     @Test func aLateCancelDoesNotHideThatTextWasInserted() {
         #expect(PillMessage(.inserted, cancellation: .byUser)?.title == "Inserted")

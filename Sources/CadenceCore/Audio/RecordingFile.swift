@@ -18,7 +18,7 @@ public enum AudioFormat {
 /// Until `finish()` the file claims to be empty; `repair` fixes a file that was
 /// never finished by working out the length from the file's real size.
 public final class RecordingFile {
-    private static let headerSize = 44
+    static let headerSize = 44
 
     public let url: URL
     public private(set) var sampleCount = 0
@@ -57,6 +57,19 @@ public final class RecordingFile {
         defer { try? copy.close() }
         try copy.write(contentsOf: Self.header(sampleCount: sampleCount))
         return sampleCount
+    }
+
+    /// Writes a separate, complete WAV of the sound from one sample up to another.
+    public func writeClip(_ range: Range<Int>, to destination: URL) throws {
+        try? FileManager.default.removeItem(at: destination)
+        let source = try FileHandle(forReadingFrom: url)
+        defer { try? source.close() }
+        try source.seek(toOffset: UInt64(Self.headerSize + range.lowerBound * 2))
+        guard let sound = try source.read(upToCount: range.count * 2), sound.count == range.count * 2
+        else { throw CocoaError(.fileReadCorruptFile) }
+        let copy = try PrivateFiles.create(destination)
+        defer { try? copy.close() }
+        try copy.write(contentsOf: Self.header(sampleCount: range.count) + sound)
     }
 
     /// Reads back everything recorded so far.

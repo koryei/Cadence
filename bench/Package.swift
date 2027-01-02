@@ -32,12 +32,15 @@ let package = Package(
                 "BenchCore",
                 .product(name: "CadenceCleanup", package: "Cadence"),
                 .product(name: "CadenceCore", package: "Cadence"),
+                .product(name: "CadenceFormatting", package: "Cadence"),
             ]),
         .testTarget(name: "BenchKitTests", dependencies: ["BenchKit"]),
         // Replays clips at speaking speed; the source of the figures in GOALS.md.
         .executableTarget(name: "SessionBench", dependencies: ["BenchCore", "BenchKit"]),
         // The performance benchmark: chooses the order, samples memory, reports.
-        .executableTarget(name: "PerfBench", dependencies: ["BenchCore"]),
+        .executableTarget(
+            name: "PerfBench",
+            dependencies: ["BenchCore", .product(name: "CadenceCore", package: "Cadence")]),
         // Hosts Cadence's code for PerfBench, one process for each side.
         .executableTarget(
             name: "AppWorker",

@@ -30,6 +30,15 @@ struct PillContent: View {
 
     @ViewBuilder private var content: some View {
         switch model.phase {
+        case .preparing:
+            // Dim dots that do not move: clearly not listening yet, yet hardly a flicker
+            // for the blink of an eye that the Mac's own microphone needs.
+            ZStack {
+                Waveform(levels: model.levels, isStill: true).opacity(model.isSlowToStart ? 0 : 0.35)
+                if model.isSlowToStart { Text("Getting ready").foregroundStyle(Brand.quiet) }
+            }
+            .accessibilityElement()
+            .accessibilityLabel("Getting ready")
         case .listening:
             HStack(spacing: 10) {
                 Waveform(levels: model.levels, isStill: reduceMotion)

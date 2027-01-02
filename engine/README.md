@@ -60,10 +60,10 @@ It used to make two new ones for every request, 9.4 MB together from 30 seconds 
   the engine copies the weights as before. The ready message says which: `"weights":"mapped"`
   or `"weights":"copied"`.
 - The app keeps the file next to the model, in
-  `~/Library/Application Support/Cadence/Models/ggml-base.en.prepared`. It makes or checks it in
+  `~/Library/Application Support/Cadence/Models/`, under the model's name. It makes or checks it in
   the background a few seconds after Cadence starts, and never while an engine runs: a key press
-  ends the preparation at once, and it is done later. There is only ever one such file. Those of
-  former models are deleted, and nothing is written unless 1 GB would stay free.
+  ends the preparation at once, and it is done later. Only the model in use and the one it
+  replaces have such a file. Others are deleted, and nothing is written unless 1 GB would stay free.
 - If an engine fails while using the file, the app deletes the file and starts the next engine
   without it, so that the dictation still gets its text. It tries again at the next launch.
   `PreparedWeights.swift` holds these rules.
@@ -135,6 +135,64 @@ limits are far above deliberate repetition. Cadence's text rules then keep one c
 the unit tests for this without a Mac, run `blood test --engine vm -k loop` in the patched
 source.
 
+**`patches/0011-large-v3-turbo.patch`** lets the engine load `large-v3-turbo`, the model the
+app uses. Before, it took only the small English models.
+
+- **What is different about the model:** it hears 128 pitch bands instead of 80, its rows are
+  1,280 values wide, and it knows 100 languages. So its word list has other numbers, and the
+  decoder must first be told "English, write down what is said". `Pieces` in
+  `token_rules.blood` holds both sets of numbers. They come from OpenAI's published
+  configuration of the model.
+- **8-bit weights** (`Q8_0` files) work too, and halve the size of the model: 874 MB instead of
+  1,625 MB. They stay 8-bit in memory. The GPU turns them into numbers as it reads them, in
+  blocks of 32 that share one scale. This also works for the English models.
+- **The English models keep their own kernels**, and the new ones are not even prepared for them, so
+  that their engine starts no slower. Their prepared files stay valid too.
+
+**`patches/0012-encode-real-sound.patch`** makes `large-v3-turbo` encode only the real sound.
+
+Whisper always looks at 30 seconds. After a 5-second dictation, 25 of them are silence, and a
+model this large spends most of its time on them. Just cutting the silence off breaks the
+model. So the engine encodes 30 seconds of silence once and keeps what every layer made of it
+(its "keys and values"). From then on it encodes the real sound and 0.16 seconds after it, and
+wherever the sound looks at the silence behind it, it finds the kept values.
+
+- **Where the silence is kept:** in the file from `prepare`, 276 MB behind the weights, and read in
+  place like them. With 8-bit weights the file is about 1.15 GB. Without that file the session
+  makes the silence when it starts, which takes time and 276 MB of its own memory.
+- **Silence must always look the same**, or one kept copy would not fit every recording. Whisper
+  measures loudness from the loudest point of a recording, so its silence differs each time. With
+  this patch the loudest point is always moved to the same level, but never by more than 30 dB,
+  so that the noise of an empty recording does not become a loud one.
+- **Only for `large-v3-turbo`.** The English models encode the full window as before.
+- **To compare the two ways**, `transcribe --full-window` encodes all 30 seconds.
+- **The text is close to that of the full window, not the same.** On 126 held-out clips the CPU
+  version made 2.53% word errors instead of 2.28%, which is within chance. The
+  [accuracy lab](../bench/accuracy-lab/README.md#encoding-only-the-real-sound-2027-01-01) has the details.
+- **`no_speech` is always close to 0 with this model**, even for silence, so it cannot be used to tell
+  that nobody spoke. The app listens for a voice itself (`VoiceCheck.swift`).
+- **Speed and memory are not measured on a real Mac yet.** By arithmetic the engine's own large
+  buffers come to about 84 MB for one window: 46 MB of work memory, 31 MB for what the decoder
+  listens to, and 7 MB of smaller ones. A session on GitHub's virtual Mac had a footprint of 93 MB,
+  which is encouraging but proves nothing about a real one.
+
+**`patches/0013-abandon-drafts.patch`** lets the engine give up work that nobody needs any more.
+
+While the key is held, Cadence transcribes at every pause, in case the person is finished. If they
+speak on, that draft is useless. But the engine does one thing at a time, so the transcription that
+counts used to wait until the draft was done.
+
+- **`draft ID PATH`** does the same as `transcribe ID PATH` and gives the same text. It is given up,
+  with an error line, as soon as another line arrives. So send nothing while its answer is wanted.
+- **`abandon`** is such a line. It asks for nothing itself and has no answer.
+- **How fast it stops:** the GPU cannot stop work it has begun. So a draft hands over one encoder
+  layer at a time, with one more waiting so that the GPU never pauses. An abandoned draft still
+  finishes those two, or the decoder steps in the queue.
+- **`transcribe` is unchanged:** it hands over the whole encoder at once, as before.
+- **Speed on a real Mac is not measured yet.**
+
+[The blueprint](../docs/DEFAULT_MODE_BLUEPRINT.md#7-how-step-4-would-work) says what comes next.
+
 ## Build it
 
 You need git, a Mac with Apple silicon, Apple's Xcode or its command line tools, and
@@ -181,6 +239,18 @@ rules were tried against it. Five made it stop and name the window and step. The
 cannot be reached, because the engine stops at the end token. It says nothing about
 speed, or about how Metal compiles and schedules a kernel.
 
+A third test checks `large-v3-turbo`. It needs a Mac, the 8-bit model and the public speech that
+the script below downloads:
+
+```sh
+python3 engine/test_turbo.py build/engine/whisper_blood ggml-large-v3-turbo-q8_0.bin jfk.wav
+```
+
+It compares the engine with the answers of our separate CPU version in
+[`bench/accuracy-lab`](../bench/accuracy-lab/README.md), which are stored in
+`expected_turbo.json`: every token must be the same, and the engine must be about as sure of them.
+It does this for full windows and for the real sound only, and it reads the prepared file in place.
+
 ## Check it without your own Mac
 
 Every pull request that changes this folder is built and tested on one of GitHub's Macs, by
@@ -191,7 +261,8 @@ Mac with Apple silicon. It downloads about 210 MB into the folder you name:
 scripts/check_engine.sh /tmp/cadence-engine
 ```
 
-It builds the engine, checks that it hears the right words in one recording, and runs the
+Add `turbo` at the end to check `large-v3-turbo` instead, which downloads another 870 MB.
+Without it, the script builds the engine, checks that it hears the right words in one recording, and runs the
 session test above. It uses `tiny.en`, the smallest English model, and not the `base.en` that
 Cadence uses. It does not measure speed or accuracy, or run the engine's own unit tests.
 

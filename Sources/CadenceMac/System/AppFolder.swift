@@ -10,7 +10,9 @@ public struct AppFolder: Sendable {
     public var history: URL { url.appendingPathComponent("History") }
     /// Where an update is unpacked. Empty except for a few seconds.
     public var update: URL { url.appendingPathComponent("Update") }
-    public var model: URL { url.appendingPathComponent("Models/ggml-base.en.bin") }
+    public func model(for mode: DictationMode) -> URL {
+        url.appendingPathComponent("Models").appendingPathComponent(SpeechModel.of(mode).fileName)
+    }
 
     public init(url: URL = .applicationSupportDirectory.appendingPathComponent("Cadence")) throws {
         self.url = url

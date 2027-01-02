@@ -112,7 +112,11 @@ static uint simd_shuffle_down(uint v, uint by) { return shuffle_down(v, by, shar
 
 #include "kernels.inc"
 
-const uint EOT = 50256, SOT = 50257, NO_SPEECH = 50361, TS_BEGIN = 50363, N_VOCAB = 51864, SAMPLE_LEN = 224;
+#ifdef LARGE_V3 // large-v3-turbo. SOT is the last token of its prompt.
+const uint EOT = 50257, SOT = 50360, NO_SPEECH = 50363, TS_BEGIN = 50365, N_VOCAB = 51866, FIRST = 2, SAMPLE_LEN = 224;
+#else
+const uint EOT = 50256, SOT = 50257, NO_SPEECH = 50361, TS_BEGIN = 50363, N_VOCAB = 51864, FIRST = 0, SAMPLE_LEN = 224;
+#endif
 static const uint SUPPRESS[] = {
 #include "suppressed.inc"
 };
@@ -163,14 +167,14 @@ int main(int, char **argv) {
   for (uint window = job; window < windows; window += jobs) {
     std::mt19937 random(window + 1);
     tokens.clear();
-    uint token = SOT, pos = 0, len = 1;
+    uint token = SOT, pos = FIRST, len = FIRST + 1; // FIRST: the tokens of the prompt before it
     uint4 ranges = next_ranges(tokens);
     RuleState state = {TS_BEGIN, TS_BEGIN};
     for (uint step = 0; step < SAMPLE_LEN; step++) {
       // `advance` of the step before must have prepared exactly what the CPU rules would have.
       const uint4 expected = next_ranges(tokens);
       CHECK(!memcmp(&expected, &ranges, 16), "what the rules allow");
-      CHECK(token == (step ? tokens.back() : SOT) && pos == step && len == step + 1, "the next input");
+      CHECK(token == (step ? tokens.back() : SOT) && pos == FIRST + step && len == FIRST + step + 1, "the next input");
       scores_for(scores, random, window);
 
       const PickOut chosen = pick_one(scores, ranges, mask.data(), step == 0);

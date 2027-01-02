@@ -22,10 +22,24 @@ enum FakeEngineScript {
                 i=$((i+1)); done
             fi
             echo '{"event":"ready","version":"9.9"}'
+            warmed=0
             while read -r verb id path; do
+              [ "$verb" = abandon ] && continue  # Too late, or nothing to abandon.
+              [ "$verb" = warm ] && { warmed=$((warmed+1)); continue; }
               case "$mode" in
                 crashes) exit 1 ;;
                 hangs) exec sleep 600 ;;
+                counts)
+                  # Answers only the second request, and then both.
+                  if [ "$id" = 2 ]; then for each in 1 2; do
+                    echo "{\"event\":\"result\",\"id\":$each,\"text\":\"$warmed\",\"no_speech\":0,\"hit_limit\":false}"
+                  done; fi ;;
+                drafts)
+                  # Like the real one: the next line, whatever it is, ends the draft.
+                  [ "$verb" = draft ] || exit 1
+                  read -r verb rest
+                  [ "$verb" = abandon ] || exit 1
+                  echo "{\"event\":\"error\",\"id\":$id,\"message\":\"abandoned\"}" ;;
                 garbage) echo 'Segmentation fault' ;;
                 reports) echo "{\"event\":\"error\",\"id\":$id,\"message\":\"bad file\"}" ;;
                 reversed)
@@ -93,6 +107,36 @@ struct EngineProcessTests {
     func failuresAreReported(mode: String, error: EngineError) async throws {
         let engine = try engine(mode)
         await #expect(throws: error) { try await transcribe(engine) }
+    }
+
+    @Test func anAbandonedDraftFailsAndTheEngineGoesOn() async throws {
+        let engine = try engine("drafts")
+        try await engine.waitUntilReady()
+        for _ in 1...2 {
+            let draft = Task { try await engine.draft(recording, timeout: .seconds(10)) }
+            await clock.waitForSleeper()
+            // Ignored until the request is on its way, so ask until it has an effect.
+            let asking = Task {
+                while !Task.isCancelled { engine.abandonDraft(); try await Task.sleep(for: .milliseconds(20)) }
+            }
+            await #expect(throws: EngineError.reported("abandoned")) { try await draft.value }
+            asking.cancel()
+            _ = await asking.result
+        }
+    }
+
+    /// A warm request must never stand between the person and their words, or end a draft.
+    @Test func onlyAnIdleEngineIsKeptWarm() async throws {
+        let engine = try engine("counts")
+        try await engine.waitUntilReady()
+        engine.keepWarm()
+        let first = Task { try await engine.draft(recording, timeout: .seconds(10)) }
+        await clock.waitForSleeper()
+        // The request is registered just after its time limit starts.
+        try await Task.sleep(for: .milliseconds(100))
+        engine.keepWarm()
+        #expect(try await transcribe(engine).text == "1")
+        _ = try await first.value
     }
 
     @Test func stuckEngineTimesOutAndIsRemoved() async throws {

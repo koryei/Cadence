@@ -22,10 +22,15 @@ struct Screenshots {
         let messages: [(String, DictationState)] = [
             ("inserted", .inserted), ("no-field", .savedToHistoryOnly(.insertionFailed(.noTextField))),
             ("not-transcribed", .failed(.notTranscribed)),
-            ("cancelled", .savedToHistoryOnly(.cancelled)),
+            ("cancelled", .savedToHistoryOnly(.cancelled)), ("not-ready", .failed(.microphoneNotReady)),
         ]
         for scheme in Appearance.allCases {
             let model = PillModel()
+            model.phase = .preparing
+            try draw(PillView(model: model), "pill-0-preparing", scheme)
+            model.isSlowToStart = true
+            try draw(PillView(model: model), "pill-0-preparing-slowly", scheme)
+            model.phase = .listening
             for step in 0..<PillModel.barCount {
                 model.add(level: abs(sin(Float(step) * 0.9)) * (0.3 + 0.6 * abs(sin(Float(step) * 0.23))))
             }
@@ -59,9 +64,11 @@ struct Screenshots {
         facts.hasAnsweredContacts = true
         try drawSetup("setup-4-model", facts)
         try drawSetup("setup-4-model-downloading", facts) { $0.download = .running(0.42) }
+        try drawSetup("setup-4-model-preparing", facts) { $0.download = .running(1) }
         try drawSetup("setup-4-model-failed", facts) {
             $0.download = .failed("The connection was interrupted. Cadence will continue where it stopped.")
         }
+        try drawSetup("setup-4-model-ultra-fast", facts, mode: .ultraFast)
         facts.hasModel = true
         try drawSetup("setup-5-try-it", facts) {
             $0.practiceText = "Let's meet on Thursday at ten, and bring the drawings."
@@ -81,8 +88,9 @@ struct Screenshots {
                 StyleChoice(bundleID: "md.obsidian", appName: "Obsidian", style: .code),
             ]
         }
+        let modeSwitch = ModeSwitch(settings: settings) { _ in }
         let actions = GeneralSettings.Actions(
-            setHotkey: { _ in }, setAutomaticUpdates: { _ in }, requestContacts: {}, showFiles: { _ in })
+            modeSwitch: modeSwitch, setHotkey: { _ in }, setAutomaticUpdates: { _ in }, requestContacts: {}, showFiles: { _ in })
         // Never started, so it does not use the network.
         func updater(_ status: UpdateStatus = .upToDate) -> Updater {
             Updater(workFolder: folder, isAutomatic: true, status: status) {
@@ -117,7 +125,7 @@ struct Screenshots {
                 try draw(
                     SettingsView(
                         general: actions, updater: updater(status), settings: settings, vocabulary: vocabulary,
-                        initialHotkey: .rightOption), "settings-general\(name)", scheme, 520, 640)
+                        initialHotkey: .rightOption), "settings-general\(name)", scheme, 520, 760)
             }
             for page in [SettingsView.Page.writing, .dictionary, .snippets] {
                 try draw(
@@ -125,6 +133,11 @@ struct Screenshots {
                         general: actions, updater: updater(), settings: settings, vocabulary: vocabulary,
                         initialHotkey: .rightOption, page: page), "settings-\(page)", scheme, 520, page == .writing ? 640 : 420)
             }
+            try modeSwitch.choose(.ultraFast)
+            try draw(
+                SettingsView(
+                    general: actions, updater: updater(), settings: settings, vocabulary: vocabulary,
+                    initialHotkey: .rightOption), "settings-general-ultra-fast", scheme, 520, 760)
             try draw(HistoryView(model: history), "history", scheme, 560, 520)
         }
     }
@@ -139,7 +152,8 @@ struct Screenshots {
     }
 
     private func drawSetup(
-        _ name: String, _ facts: SetupStep.Facts, prepare: (SetupModel) -> Void = { _ in }
+        _ name: String, _ facts: SetupStep.Facts, mode: DictationMode = .standard,
+        prepare: (SetupModel) -> Void = { _ in }
     ) throws {
         for scheme in Appearance.windows {
             let model = SetupModel(
@@ -147,7 +161,7 @@ struct Screenshots {
                     facts: { facts }, microphone: { .notAsked }, markStarted: {},
                     requestMicrophone: {}, requestAccessibility: {}, requestContacts: {},
                     skipContacts: {}, openSettings: { _ in },
-                    download: { _ in }, factsChanged: {}, finish: {}))
+                    mode: { mode }, download: { _ in }, factsChanged: {}, finish: {}))
             prepare(model)
             try draw(SetupView(model: model, key: .rightOption), name, scheme, 520, 440)
         }
@@ -173,6 +187,9 @@ struct Screenshots {
         // The liquid needs a moment: its shader is compiled when a window opens.
         RunLoop.main.run(until: Date() + (height > 100 ? 1.2 : 0.4))
         defer { window.close() }
+        // Content that cannot fit stretches its window, as it would in the app.
+        let content = try #require(window.contentView)
+        #expect(content.frame.height < height + 50, "\(name) stretched its window")
 
         let file = folder.appendingPathComponent("\(name)-\(scheme.rawValue).png")
         // The real screen shows glass and shadows, which drawing into memory
@@ -184,7 +201,6 @@ struct Screenshots {
         capture.waitUntilExit()
         if capture.terminationStatus == 0, FileManager.default.fileExists(atPath: file.path) { return }
 
-        let content = try #require(window.contentView)
         let image = try #require(content.bitmapImageRepForCachingDisplay(in: content.bounds))
         content.cacheDisplay(in: content.bounds, to: image)
         try image.representation(using: .png, properties: [:])?.write(to: file)

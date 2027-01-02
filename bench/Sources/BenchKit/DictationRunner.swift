@@ -1,6 +1,7 @@
 import BenchCore
 import CadenceCleanup
 import CadenceCore
+import CadenceFormatting
 import Foundation
 
 /// Where the benchmark lets Cadence put its text.
@@ -30,39 +31,61 @@ public final class DictationRunner: Sendable {
     private let field: any BenchField
     private let clock: NumberingClock
 
-    public convenience init(engine: URL, model: URL, field: any BenchField, folder: URL) throws {
+    /// - Parameter joinsClauses: true to join finished clauses at pauses, which the app does not.
+    public convenience init(
+        engine: URL, model: URL, field: any BenchField, folder: URL, joinsClauses: Bool = false
+    ) throws {
         // Like the app, except that nothing is prepared during a measurement: the
         // file is used if it was made beforehand.
         let weights = PreparedWeights(executable: engine, model: model, clock: SystemClock())
         weights.stop()
         try self.init(
-            startEngine: { try weights.startEngine() }, field: field,
-            folder: folder)
+            startEngine: { try weights.startEngine() }, field: field, folder: folder,
+            joinsClauses: joinsClauses)
     }
 
     /// Tests use this with a pretend engine.
-    init(startEngine: @escaping @Sendable () throws -> any SpeechEngine, field: any BenchField, folder: URL) throws {
+    init(
+        startEngine: @escaping @Sendable () throws -> any SpeechEngine, field: any BenchField, folder: URL,
+        joinsClauses: Bool = false
+    ) throws {
         self.field = field
         history = try HistoryStore(directory: folder)
         clock = NumberingClock(recorder: recorder)
         let (recorder, microphone) = (recorder, microphone)
-        session = DictationSession(
-            .init(
-                microphone: microphone, inserter: TracedInserter(field: field, recorder: recorder), history: history,
-                clock: clock,
-                startEngine: {
-                    TracedEngine(try startEngine(), recorder: recorder, microphone: microphone)
-                },
-                cleanUp: { text in
-                    let started = Clock.now
-                    let cleaned = TranscriptCleaner.clean(text)
-                    let ended = Clock.now
-                    recorder.note { ($0.cleanUpStartedAt, $0.cleanUpEndedAt) = (started, ended) }
-                    return cleaned
-                }))
-        Task { [states = session.states] in
-            for await state in states {
-                if case .listening = state { microphone.noteListening() }
+        var parts = DictationSession.Dependencies(
+            microphone: microphone, inserter: TracedInserter(field: field, recorder: recorder), history: history,
+            clock: clock,
+            startEngine: startEngine,
+            cleanUp: { text in
+                // Cleaning and inserting belong to the dictation whose turn it is.
+                let started = Clock.now
+                let cleaned = TranscriptCleaner.clean(text)
+                let ended = Clock.now
+                recorder.note { ($0.cleanUpStartedAt, $0.cleanUpEndedAt) = (started, ended) }
+                return cleaned
+            })
+        if joinsClauses {
+            // The same rules as in the app.
+            parts.clauseRules = ClauseRules(
+                mayEnd: TranscriptFormatter.mayEndClause, join: TranscriptFormatter.joinClauses)
+        }
+        // Called once as each dictation gets its turn, which may be after the next key press.
+        parts.pinEngine = {
+            let dictation = recorder.beginTurn()
+            return {
+                TracedEngine(
+                    try startEngine(), dictation: dictation, recorder: recorder, microphone: microphone)
+            }
+        }
+        session = DictationSession(parts)
+        Task { [updates = session.updates] in
+            for await update in updates {
+                let state = update.state
+                switch state {
+                case .preparing, .listening: microphone.noteListening()
+                default: break
+                }
                 if state.isFinal { recorder.sessionFinished() }
             }
         }
@@ -128,7 +151,8 @@ extension DictationTrace {
         app = AppTimings(
             finishRecording: milliseconds(entry.timings.finishRecording),
             transcribe: milliseconds(entry.timings.transcribe), save: milliseconds(entry.timings.save),
-            releaseToInserted: milliseconds(entry.timings.releaseToInserted), usedDraft: entry.timings.usedDraft)
+            releaseToInserted: milliseconds(entry.timings.releaseToInserted), usedDraft: entry.timings.usedDraft,
+            clauses: entry.timings.clauses, soundLeft: entry.timings.soundLeft)
         if entry.outcome != .inserted { problem = entry.detail ?? entry.outcome.rawValue }
     }
 }
@@ -143,7 +167,7 @@ private struct NumberingClock: DictationClock {
     init(recorder: TraceRecorder) { self.recorder = recorder }
 
     var now: Duration { clock.now }
-    var date: Date { start + Double(recorder.current ?? 0) }
+    var date: Date { start + Double(recorder.newest ?? 0) }
     func sleep(for duration: Duration) async throws { try await clock.sleep(for: duration) }
 
     func dictation(on date: Date) -> Int { Int(date.timeIntervalSince(start).rounded()) }

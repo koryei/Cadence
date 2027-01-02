@@ -1,0 +1,281 @@
+diff --git a/src/decoder.blood b/src/decoder.blood
+index ad1e7d4..4cc914b 100644
+--- a/src/decoder.blood
++++ b/src/decoder.blood
+@@ -291,6 +291,7 @@ priv fn Decoder.greedy_one(mut dc: Decoder, g: Gpu, m: Model, slot: u32, mut ste
+     let n_queued: u32 = 0
+     let t0 = std.perf.now_ns()
+     for step in 0u32..SAMPLE_LEN {
++        g.check_wanted()?
+         while n_queued < SAMPLE_LEN && n_queued <= step + AHEAD {
+             dc.queue_step(g, m, n_queued)?
+             n_queued += 1
+@@ -353,6 +354,7 @@ pub fn Decoder.greedy(mut dc: Decoder, g: Gpu, m: Model, slots: [u32], mut step_
+     let active = n
+     let step: u32 = 0
+     while active > 0 {
++        g.check_wanted()?
+         let rows: Vec<Row> = []
+         let which: Vec<u64> = []
+         for i in 0u64..n {
+diff --git a/src/encoder.blood b/src/encoder.blood
+index 5aa2908..d0f791e 100644
+--- a/src/encoder.blood
++++ b/src/encoder.blood
+@@ -20,6 +20,9 @@ priv const PEAK: f32 = 1.5
+ priv const MOST_GAIN: f32 = 3.0
+ /// Decoder layers whose cross K and V are made together. Two fit in the memory the blocks need anyway.
+ priv const CROSS_GROUP: u64 = 2
++/// Parts of a draft that are handed to the GPU at once: one runs, and the next is ready, so that the
++/// GPU never waits. An abandoned draft still finishes these.
++priv const DRAFT_PARTS: u64 = 2
+ 
+ pub struct Encoder {
+     pub cfg: Config
+@@ -182,12 +185,19 @@ pub fn Encoder.enc_conv(en: Encoder, e: Enc, m: Model, ctx: u32) needs { GpuSys
+ /// Groups 5 to 12: `conv` to the encoder output in `y`. With `learn`, the K and V of every layer are
+ /// stored as the silence to keep.
+ pub fn Encoder.enc_blocks(en: Encoder, e: Enc, m: Model, ctx: u32, learn: bool) needs { GpuSys } fails { GpuError } {
++    en.enc_layers(e, m, 0, m.enc.len(), ctx, learn)?
++}
++
++/// The layers from `first` up to `end` of `enc_blocks`. Call it for all of them, in order.
++priv fn Encoder.enc_layers(en: Encoder, e: Enc, m: Model, first: u64, end: u64, ctx: u32, learn: bool) needs { GpuSys } fails { GpuError } {
+     let w = m.weights
+     let d = en.cfg.d
+-    en.ops.enc_add_ln(e, en.conv, At { buf: w, off: m.enc_pos }, w, m.enc[0].self_attn.ln, en.h, en.y, ctx, d, ctx)?
+-    e.barrier()?
++    if first == 0 {
++        en.ops.enc_add_ln(e, en.conv, At { buf: w, off: m.enc_pos }, w, m.enc[0].self_attn.ln, en.h, en.y, ctx, d, ctx)?
++        e.barrier()?
++    }
+     let n_layers = m.enc.len()
+-    for i in 0u64..n_layers {
++    for i in first..end {
+         let b = m.enc[i]
+         let s = b.self_attn
+         en.mm.enc(e, w, s.q, en.y, en.q, ctx, false)?
+@@ -292,3 +302,39 @@ pub fn Encoder.run(en: Encoder, g: Gpu, m: Model, mel: Mel, first: u32, n: u32,
+     e.submit()?
+     e.wait()?
+ }
++
++/// `run` for a draft. The GPU cannot stop a command buffer that it has begun, so every layer gets one
++/// of its own, and no more are handed over once the draft is abandoned. The kernels, their order and
++/// their numbers are those of `run`.
++pub fn Encoder.run_draft(en: Encoder, g: Gpu, m: Model, mel: Mel, first: u32, n: u32, slot: u32) needs { GpuSys } fails { GpuError } {
++    let running: Vec<Enc> = []
++    let problem: Option<str> = .None
++    try { en.submit_layers(g, m, mel, first, n, slot, mut running)? } catch { GpuError { message } => { problem = .Some(message) } }
++    // Also after a problem: the caller is about to free or reuse buffers that these still use.
++    for e in running {
++        try { let _span = e.wait()? } catch { GpuError { message } => { if problem is .None { problem = .Some(message) } } }
++    }
++    if problem is .Some(message) { fail GpuError { message: message } }
++}
++
++/// Leaves what the GPU has not finished in `running`, also when it fails.
++priv fn Encoder.submit_layers(en: Encoder, g: Gpu, m: Model, mel: Mel, first: u32, n: u32, slot: u32, mut running: Vec<Enc>) needs { GpuSys } fails { GpuError } {
++    let ctx = en.positions(n)
++    let n_layers = m.enc.len()
++    for layer in 0u64..n_layers {
++        if running.len() == DRAFT_PARTS {
++            let oldest = running.remove(0) catch { std.NotFound { .. } => fail GpuError { message: "no part of the draft is running" } }
++            let _span = oldest.wait()?
++        }
++        g.check_wanted()?
++        let e = g.begin()?
++        if layer == 0 {
++            en.enc_window(e, mel, first, n)?
++            en.enc_conv(e, m, ctx)?
++        }
++        en.enc_layers(e, m, layer, layer + 1, ctx, false)?
++        if layer + 1 == n_layers { en.enc_cross(e, m, slot, ctx)? }
++        e.submit()?
++        running.push(e)
++    }
++}
+diff --git a/src/lanes.blood b/src/lanes.blood
+index e0aa6c4..a0a19c3 100644
+--- a/src/lanes.blood
++++ b/src/lanes.blood
+@@ -121,7 +121,12 @@ pub fn run_lanes(g: Gpu, m: Model, mel: Mel, en: Encoder, mut dc: Decoder, cuts:
+         if live.len() == 0 { break }
+         let t0 = std.perf.now_ns()
+         for j in 0u64..live.len() {
+-            let _span = en.run(g, m, mel, lanes[live[j]].seek, spans[j], slots[j])?
++            let from = lanes[live[j]].seek
++            if g.is_draft {
++                en.run_draft(g, m, mel, from, spans[j], slots[j])?
++            } else {
++                let _span = en.run(g, m, mel, from, spans[j], slots[j])?
++            }
+         }
+         let t1 = std.perf.now_ns()
+         let steps: Vec<u64> = []
+diff --git a/src/metal.blood b/src/metal.blood
+index 545a5f7..6eb2e2e 100644
+--- a/src/metal.blood
++++ b/src/metal.blood
+@@ -27,6 +27,7 @@ pub shareable extern service GpuSys {
+     priv fn wb_enc_barrier(enc: u64) -> i32 = "wb_enc_barrier";
+     priv fn wb_cb_commit(cb: u64, enc: u64) -> i32 = "wb_cb_commit";
+     priv fn wb_cb_wait(cb: u64, mut out_t0: u64, mut out_t1: u64) -> i32 = "wb_cb_wait";
++    priv fn wb_input_waiting() -> i32 = "wb_input_waiting";
+     priv fn wb_release(handle: u64) = "wb_release";
+ }
+ 
+@@ -43,6 +44,8 @@ pub struct Gpu {
+     priv dev: u64
+     priv queue: u64
+     priv lib: u64
++    /// Work for a draft, which is given up as soon as the next request is waiting.
++    pub is_draft: bool
+ }
+ 
+ @derive(Copy)
+@@ -72,7 +75,16 @@ pub fn Gpu.open() -> Gpu needs { GpuSys } fails { GpuError } {
+     check(GpuSys.wb_device_open(mut dev, mut queue))?
+     let lib: u64 = 0
+     check(GpuSys.wb_library_new(dev, mut lib))?
+-    Gpu { dev: dev, queue: queue, lib: lib }
++    Gpu { dev: dev, queue: queue, lib: lib, is_draft: false }
++}
++
++/// The same GPU, for a draft.
++pub fn Gpu.for_draft(g: Gpu) -> Gpu { Gpu { dev: g.dev, queue: g.queue, lib: g.lib, is_draft: true } }
++
++/// Fails when this is a draft that nobody waits for any more: whoever asks for work sends the next
++/// line only once the draft is useless, or has gone. Costs about a microsecond.
++pub fn Gpu.check_wanted(g: Gpu) needs { GpuSys } fails { GpuError } {
++    if g.is_draft && GpuSys.wb_input_waiting() != 0 { fail GpuError { message: "the draft was abandoned" } }
+ }
+ 
+ pub fn Gpu.info(g: Gpu, what: u32) -> u64 needs { GpuSys } { GpuSys.wb_device_info(g.dev, what) }
+diff --git a/src/metal_bridge.h b/src/metal_bridge.h
+index f84401e..76105eb 100644
+--- a/src/metal_bridge.h
++++ b/src/metal_bridge.h
+@@ -29,4 +29,5 @@ int32_t  wb_enc_dispatch(uint64_t enc, uint32_t gx, uint32_t gy, uint32_t gz, ui
+ int32_t  wb_enc_barrier(uint64_t enc);
+ int32_t  wb_cb_commit(uint64_t cb, uint64_t enc);
+ int32_t  wb_cb_wait(uint64_t cb, uint64_t *out_gpu_start_ns, uint64_t *out_gpu_end_ns);
++int32_t  wb_input_waiting(void); // 1 when standard input has something to read or has ended
+ void     wb_release(uint64_t handle);
+diff --git a/src/metal_bridge.m b/src/metal_bridge.m
+index 1e00304..457f220 100644
+--- a/src/metal_bridge.m
++++ b/src/metal_bridge.m
+@@ -3,6 +3,7 @@
+ #import <Metal/Metal.h>
+ #include <errno.h>
+ #include <fcntl.h>
++#include <poll.h>
+ #include <stdio.h>
+ #include <string.h>
+ #include <sys/mman.h>
+@@ -265,4 +266,8 @@ int32_t wb_cb_wait(uint64_t cb, uint64_t *t0, uint64_t *t1) {
+         return 0;
+     }
+ }
++int32_t wb_input_waiting(void) {
++    struct pollfd in = {.fd = STDIN_FILENO, .events = POLLIN};
++    return poll(&in, 1, 0) > 0;
++}
+ void wb_release(uint64_t h) { if (h) { id o = (__bridge_transfer id)(void *)(uintptr_t)h; (void)o; } }
+diff --git a/src/session.blood b/src/session.blood
+index 6183026..f388258 100644
+--- a/src/session.blood
++++ b/src/session.blood
+@@ -7,6 +7,11 @@
+ /// PREPARED is a file that `prepare` made. With it, the ready line also says whether the weights are
+ /// read from that file ("mapped") or had to be copied from MODEL ("copied").
+ ///
++/// `draft ID PATH` is a `transcribe` whose answer may turn out to be useless. It is given up, with an
++/// error line, as soon as anything else can be read from standard input. So whoever wants the answer
++/// sends nothing until it is there. `abandon` is a line for that purpose: it asks for nothing itself
++/// and has no answer.
++///
+ /// `warm COUNT` gives the GPU a little work and has no answer. A GPU that rests while the person
+ /// speaks clocks down, and the first work after the rest is slower. Sending this now and then while
+ /// the key is held may avoid that; engine/diagnostics/warm.py measures whether it does.
+@@ -19,7 +24,7 @@ priv const WARM_MOST: u64 = 100
+ /// As many lanes as `transcribe` uses by default. Unlike it, a session only cuts in a pause.
+ priv const SESSION_LANES: u32 = 8
+ 
+-pub struct Request { pub id: u64, pub path: str }
++pub struct Request { pub id: u64, pub path: str, pub is_draft: bool }
+ 
+ /// `id` is 0 when the line held no readable id.
+ pub struct BadRequest { pub id: u64, pub message: str }
+@@ -49,10 +54,11 @@ pub fn quiet_cuts(energy: [u64], cuts: [u32]) -> Vec<u32> {
+     kept
+ }
+ 
+-/// Reads `transcribe ID PATH`. PATH is everything after the second space.
++/// Reads `transcribe ID PATH` or `draft ID PATH`. PATH is everything after the second space.
+ pub fn parse_request(line: str) -> Request fails { BadRequest } {
+     let usage = "expected: transcribe ID PATH"
+-    let verb = "transcribe "
++    let is_draft = line.starts_with("draft ")
++    let verb = if is_draft { "draft " } else { "transcribe " }
+     if !line.starts_with(verb) { fail BadRequest { id: 0, message: usage } }
+     let rest = line[verb.len()..line.len()]
+     let space = rest.find(" ") catch { std.NotFound { .. } => rest.len() }
+@@ -61,7 +67,7 @@ pub fn parse_request(line: str) -> Request fails { BadRequest } {
+         std.Overflow { .. } => fail BadRequest { id: 0, message: usage }
+     }
+     if space + 1 >= rest.len() { fail BadRequest { id: id, message: usage } }
+-    Request { id: id, path: rest[space + 1..rest.len()].clone() }
++    Request { id: id, path: rest[space + 1..rest.len()].clone(), is_draft: is_draft }
+ }
+ 
+ /// Reads `warm COUNT`. None if the line is something else, so that it gets the usual error.
+@@ -147,7 +153,8 @@ priv fn Session.run(mut s: Session, req: Request) -> str needs { GpuSys } fails
+     let cuts = quiet_cuts(mel.energy, plan_cuts(mel.energy, SESSION_LANES))
+     s.en.fit(s.g, (cuts.len() - 1).to_u32())?
+     s.dc.fit(s.g, s.en)?
+-    let tr = run_lanes(s.g, s.m, mel, s.en, mut s.dc, cuts)?
++    let g = if req.is_draft { s.g.for_draft() } else { s.g }
++    let tr = run_lanes(g, s.m, mel, s.en, mut s.dc, cuts)?
+     let t3 = std.perf.now_ns()
+     let rt = RunTimes { load_ns: t1 - t0, mel_ns: t2 - t1, encode_ns: tr.times.encode_ns, decode_ns: tr.times.decode_ns, total_ns: t3 - t0 }
+     result_line(req.id, text_out(s.m.vocab, tr), tr.windows, rt)
+@@ -172,6 +179,7 @@ pub fn session(path: str, prepared: str) needs { GpuSys, std.sys.Stdio } fails {
+         }
+         let .Some(line) = next else { return }
+         let request = std.text.from_utf8_lossy(line)
++        if request == "abandon" { continue }
+         if parse_warm(request) is .Some(count) {
+             s.keep_warm(count)
+             continue
+diff --git a/src/session_tests.blood b/src/session_tests.blood
+index 4ce4c74..8062fc9 100644
+--- a/src/session_tests.blood
++++ b/src/session_tests.blood
+@@ -7,6 +7,10 @@ priv fn parsed(line: str) -> str {
+     } catch { BadRequest { id, .. } => "bad $id" }
+ }
+ 
++priv fn is_draft(line: str) -> bool {
++    try { parse_request(line)?.is_draft } catch { BadRequest { .. } => false }
++}
++
+ priv fn window(no_speech: f32, hit_limit: bool) -> Window {
+     Window { lane: 0, first_frame: 0, n_frames: 3000, tokens: [], avg_logprob: 0.0, no_speech: no_speech, hit_limit: hit_limit }
+ }
+@@ -18,6 +22,14 @@ test "a request path keeps every space after the second one" {
+     assert parsed("transcribe 18446744073709551615 /My Files/a  b.wav ") == "18446744073709551615|/My Files/a  b.wav "
+ }
+ 
++test "a draft is a request that may be given up" {
++    assert parsed("draft 7 /tmp/a b.wav") == "7|/tmp/a b.wav"
++    assert parsed("draft 7") == "bad 7"
++    assert parsed("draft") == "bad 0"
++    assert is_draft("draft 7 /tmp/a.wav")
++    assert !is_draft("transcribe 7 /tmp/a.wav")
++}
++
+ test "a malformed request keeps its id when it has one, and otherwise uses 0" {
+     assert parsed("transcribe 7") == "bad 7"
+     assert parsed("transcribe 7 ") == "bad 7"

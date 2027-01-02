@@ -57,8 +57,8 @@ versions of it. It reports time for each length of clip, time for each stage,
 memory over time, and accuracy.
 
 ```sh
-bench/perf.sh quick      # 2 minutes, or 3.5 with two sides: does an idea do anything?
-bench/perf.sh full       # 36 minutes, or 71 with two sides: the result to believe
+bench/perf.sh quick      # 2.5 minutes, or 4.5 with two sides: does an idea do anything?
+bench/perf.sh full       # 44 minutes, or 87 with two sides: the result to believe
 ```
 
 Add `--plan` to see what would run and how long it takes, without running it. The
@@ -66,6 +66,11 @@ times are estimates until someone has run it on a Mac. The first run downloads
 up to 930 MB and needs about 2.3 GB of free space in `vendor/` and `models/`, plus
 the build. It writes a `.md` with the tables and a `.json` with every run to
 `results/`. Close other apps, plug the Mac in and leave it alone while it measures.
+
+Before it measures, PerfBench prepares each side's model the way the app does, in a temporary
+folder that it deletes afterwards. That needs about as much free space as the model, and a third
+more for turbo. The report says whether the engine could use the file. If not, its memory figures
+are higher than in the app.
 
 ### Compare two versions
 
@@ -100,11 +105,30 @@ these files means anything:** the lost precision stays lost, but they are as lar
 original, so their speed and memory are those of `small.en`. That is enough to decide
 whether quantized weights are worth teaching to the engine.
 
+### Measure the work at pauses
+
+Joining finished clauses at pauses is switched off in the app. This compares it with the app's
+way, for speed and for accuracy:
+
+```sh
+bench/perf.sh full --model models/ggml-large-v3-turbo-q8_0.bin --clauses A=off --clauses B=on \
+  --parts speed,accuracy --sets clean,paused
+```
+
+The model's file name must contain `large-v3-turbo`, because clauses are joined for that model only.
+
+The table **What was left to transcribe at the release** sorts the clips by what decides the wait: nothing,
+only the last clause, or the whole recording. The last row is speech without a usable pause.
+The `paused` clips are two sentences of one speaker with 0.6 seconds of quiet between them.
+
+To compare with a version from before this switch, build `AppWorker` in that version's own
+`bench` folder and give its path to `--worker A=`.
+
 ### Try difficult conditions
 
 | Option | What it does |
 |---|---|
-| `--gaps 0,100,300` | Time in milliseconds from letting go of the key to pressing it again. It counts dictations that were dropped or mixed up. Cadence ignores the key while it is still busy, and such a press counts as dropped |
+| `--gaps 0,100,300` | Time in milliseconds from letting go of the key to pressing it again. It counts dictations that were dropped or mixed up. Before 2.0 Cadence ignored the key while it was still busy, and such a press counts as dropped |
 | `--pressure 4` | A helper takes 4 GB of memory during the run and always gives it back. The most it accepts is 8 GB on a 16 GB Mac |
 | `--parts cold` | First runs, with a new process and never-used copies of the engine and model. macOS also keeps prepared GPU code in a shared cache that cannot be cleared safely, so a real first run may be slower |
 | `--insert accessibility` | Uses Cadence's real insertion code to write into another program's window |
@@ -154,6 +178,8 @@ checksums are stored here; `scripts/setup_perf.sh` rebuilds the sound and checks
 - [`clips/speed.json`](clips/speed.json): 24 bursts of four words and about 1.5
   seconds, and 12 clips each of 5, 15 and 20 seconds. Within a group, every clip has
   a different speaker. Bursts are cut only inside real pauses.
+- [`clips/paused.json`](clips/paused.json): 216 pairs made from the accuracy clips, with a pause
+  between the two. Speed runs use 12 of the `tune` pairs.
 - [`clips/accuracy.json`](clips/accuracy.json): 504 clips with 9,896 words from 72
   speakers. Half are `tune`, for trying things out. The other half are `held-out`,
   and **only those count as a result**. No speaker is in both. The full run uses

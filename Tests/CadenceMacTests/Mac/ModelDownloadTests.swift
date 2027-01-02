@@ -1,3 +1,4 @@
+import CadenceCore
 import CryptoKit
 import Foundation
 import Synchronization
@@ -60,7 +61,11 @@ struct ModelDownloadTests {
     init() throws {
         folder = try ScratchFolder()
         let checksum = SHA256.hash(data: model).map { String(format: "%02x", $0) }.joined()
-        store = ModelStore(url: folder.file("Models/model.bin"), checksum: checksum)
+        store = ModelStore(
+            url: folder.file("Models/model.bin"),
+            model: SpeechModel(
+                fileName: "model.bin", address: URL(string: "https://\(host)/model.bin")!,
+                checksum: checksum, size: model.count, preparedSize: 400_000))
     }
 
     private func serve(_ change: (inout FakeServer.Site) -> Void = { _ in }) {
@@ -69,14 +74,14 @@ struct ModelDownloadTests {
         FakeServer.sites.withLock { $0[host] = site }
     }
 
-    private func download() async throws {
+    private func download(free: Int = .max) async throws {
         let download = ModelDownload(
-            store: store, source: URL(string: "https://\(host)/model.bin")!,
+            store: store,
             configuration: {
                 let configuration = URLSessionConfiguration.ephemeral
                 configuration.protocolClasses = [FakeServer.self]
                 return configuration
-            })
+            }, freeSpace: { _ in free })
         try await download.run { _ in }
     }
 
@@ -139,6 +144,19 @@ struct ModelDownloadTests {
         #expect(!store.isInstalled)
         // The damage is gone, so trying again works.
         try await download()
+        #expect(store.isInstalled)
+    }
+
+    /// The prepared copy needs room as well, and what has arrived needs no more.
+    @Test func aFullDiskIsNoticedBeforeDownloading() async throws {
+        try startPartial(model.prefix(100_000))
+        serve()
+        let needed = 200_000 + 400_000 + PreparedWeights.spaceToLeave
+        await #expect(throws: ModelDownload.Failure.notEnoughSpace(needed: needed)) {
+            try await download(free: needed - 1)
+        }
+        #expect(requests.isEmpty)
+        try await download(free: needed)
         #expect(store.isInstalled)
     }
 

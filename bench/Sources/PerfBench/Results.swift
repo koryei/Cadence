@@ -33,6 +33,7 @@ struct AccuracyRun: Codable {
     let set: AccuracySet
     let text: String
     let usedDraft: Bool
+    let clauses: Int?
     let score: ClipScore
     let problem: String?
 }
@@ -64,6 +65,8 @@ struct Results: Codable {
     let pressureGB: Int?
     let seed: UInt64
     let sides: [SideFiles]
+    /// By side: whether the engine could read its model from a prepared file, as in the app.
+    var readInPlace: [String: Bool] = [:]
     var busySeconds = 0.0
     var conditions: [Conditions] = []
     var resampling: [ResamplingRun] = []

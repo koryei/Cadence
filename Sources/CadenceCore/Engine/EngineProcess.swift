@@ -31,6 +31,10 @@ public final class EngineProcess: SpeechEngine, @unchecked Sendable {
     /// engine that never ends its line would fill the memory.
     private static let longestLine = 4 << 20
 
+    /// Only for `large-v3-turbo`. The owner allowed joining clauses for that model alone, and
+    /// it is the only one whose time depends on how much sound there is.
+    public let hearsClauses: Bool
+
     private let state = Mutex(State())
     private let clock: any DictationClock
     private let whenEnded: (@Sendable (EngineError, EngineWeights?) -> Void)?
@@ -54,6 +58,7 @@ public final class EngineProcess: SpeechEngine, @unchecked Sendable {
         executable: URL, model: URL, prepared: URL?, clock: any DictationClock,
         whenEnded: (@Sendable (EngineError, EngineWeights?) -> Void)?
     ) throws {
+        hearsClauses = model.lastPathComponent.contains("large-v3-turbo")
         self.clock = clock
         self.whenEnded = whenEnded
         process.executableURL = executable
@@ -93,6 +98,35 @@ public final class EngineProcess: SpeechEngine, @unchecked Sendable {
     }
 
     public func transcribe(_ recording: URL, timeout: Duration) async throws -> Transcript {
+        try await request("transcribe", recording, timeout: timeout)
+    }
+
+    public func draft(_ recording: URL, timeout: Duration) async throws -> Transcript {
+        try await request("draft", recording, timeout: timeout)
+    }
+
+    public func abandonDraft() {
+        let isSent = state.withLock { state in
+            // While the model loads there is nothing to interrupt.
+            guard state.ending == nil, state.isReady, !state.requests.isEmpty else { return true }
+            return send("abandon\n")
+        }
+        if !isSent { end(.exited) }
+    }
+
+    public func keepWarm() {
+        state.withLock { state in
+            // A loading or working engine is busy already. A real request would have to wait,
+            // and a draft would end, because any new line abandons it.
+            guard state.isReady, state.ending == nil, state.requests.isEmpty else { return }
+            // It only saves time, so a failure is left for a real request to find.
+            _ = send("warm 1\n")
+        }
+    }
+
+    private func request(
+        _ verb: String, _ recording: URL, timeout: Duration
+    ) async throws -> Transcript {
         // Commands are single lines, so a line break in the path would be read
         // as the start of another command.
         guard !recording.path.contains(where: \.isNewline) else {
@@ -110,7 +144,7 @@ public final class EngineProcess: SpeechEngine, @unchecked Sendable {
                 let id = state.nextID
                 state.nextID += 1
                 state.requests[id] = continuation
-                let command = "transcribe \(id) \(recording.path)\n"
+                let command = "\(verb) \(id) \(recording.path)\n"
                 guard state.isReady else {
                     state.unsent.append(command)
                     return nil

@@ -9,22 +9,25 @@ import Foundation
 public struct ModelStore: Sendable {
     public enum Failure: Error { case damagedDownload }
 
-    /// OpenAI's English "base" model, converted by the whisper.cpp project.
-    static let checksum = "a03779c86df3323075f5e796cb2ce5029f00ec8869eee3fdfb897afe36c6d002"
-
     public let url: URL
-    let checksum: String
+    let model: SpeechModel
 
-    public init(url: URL) { self.init(url: url, checksum: Self.checksum) }
-
-    init(url: URL, checksum: String) {
+    public init(url: URL, model: SpeechModel = .standard) {
         self.url = url
-        self.checksum = checksum
+        self.model = model
     }
 
     public var isInstalled: Bool { FileManager.default.fileExists(atPath: url.path) }
 
     var partial: URL { url.appendingPathExtension("partial") }
+
+    /// How much free space the rest of the download and the prepared copy need, with some
+    /// left over for everything else on this Mac.
+    var spaceNeeded: Int {
+        let attributes = try? FileManager.default.attributesOfItem(atPath: partial.path)
+        let arrived = (attributes?[.size] as? NSNumber)?.intValue ?? 0
+        return max(0, model.size - arrived) + model.preparedSize + PreparedWeights.spaceToLeave
+    }
 
     /// Opens the unfinished download to continue at its end.
     func openPartial() throws -> (file: FileHandle, size: Int) {
@@ -38,7 +41,7 @@ public struct ModelStore: Sendable {
 
     /// Checks the finished download and puts it in place.
     func install() throws {
-        guard try Self.sha256(of: partial) == checksum else {
+        guard try Self.sha256(of: partial) == model.checksum else {
             // Continuing a damaged file could never succeed, so start afresh.
             try? FileManager.default.removeItem(at: partial)
             throw Failure.damagedDownload

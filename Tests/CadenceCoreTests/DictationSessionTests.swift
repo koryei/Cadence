@@ -21,6 +21,8 @@ final class Rig: Sendable {
         startEngine: (@Sendable () throws -> any SpeechEngine)? = nil,
         beginCleanUp: (@Sendable () -> DictationSession.Dependencies.CleanUp)? = nil,
         startOver: (@Sendable (String) -> (discarded: String, kept: String)?)? = nil,
+        pinEngine: (@Sendable () -> @Sendable () throws -> any SpeechEngine)? = nil,
+        clauseRules: ClauseRules? = nil, draftPolicy: DraftPolicy = DraftPolicy(),
         cleanUp: @escaping @Sendable (String) -> String = { $0 }
     ) throws {
         self.folder = try folder ?? TemporaryFolder()
@@ -39,13 +41,17 @@ final class Rig: Sendable {
             cleanUp: cleanUp)
         parts.beginCleanUp = beginCleanUp
         parts.startOver = startOver
+        parts.clauseRules = clauseRules
+        parts.pinEngine = pinEngine
+        parts.draftPolicy = draftPolicy
         session = DictationSession(parts)
     }
 
     /// Presses the key and waits until the microphone is on.
     func press() async {
         session.press()
-        await state { if case .listening = $0 { true } else { false } }
+        await state { $0 == .preparing }
+        while !microphone.isOn { await Task.yield() }
     }
 
     /// Presses twice, as far as the session can tell.
@@ -60,16 +66,34 @@ final class Rig: Sendable {
         fatalError("The session went away")
     }
 
+    /// Answers every request until cancelled, as a real engine does. For sounds in which
+    /// Cadence may or may not find a pause to draft in before it notices the release.
+    func answerAll(with text: String) -> Task<Void, Never> {
+        Task { [requests] in
+            for await request in requests { request.reply(text) }
+        }
+    }
+
     @discardableResult
     func result() async -> DictationState { await state(\.isFinal) }
 
     @discardableResult
     func state(_ matches: (DictationState) -> Bool) async -> DictationState {
-        for await state in session.states where matches(state) { return state }
+        for await update in session.updates where matches(update.state) { return update.state }
         fatalError("The session went away")
     }
 
+    var wasEngineAsked: Bool { started.value.withLock { $0.contains(where: \.wasAsked) } }
     var inserted: [String] { inserter.inserted.withLock { $0 } }
+    var warmed: Int { started.value.withLock { $0 }.reduce(0) { $0 + $1.warmed.withLock { $0 } } }
+
+    /// One piece of sound. Returns once the session is done with it.
+    func hearPiece(_ samples: [Int16] = speech(0.1)) async {
+        microphone.hear(samples)
+        await state { if case .listening = $0 { true } else { false } }
+        // The session does the rest without a break, so it is over when this is answered.
+        _ = await session.isLive
+    }
 }
 
 extension DictationSession {
@@ -206,6 +230,88 @@ struct DictationSessionTests {
         #expect(rig.inserted == ["send it please"])
     }
 
+    /// The engine must be free as soon as the draft is useless, and it is not a failure.
+    @Test(arguments: [true, false])
+    func aDraftThatCannotBeUsedIsAbandoned(speaksBeforeRelease: Bool) async throws {
+        let rig = try Rig()
+        await rig.press()
+        rig.microphone.hear(speech(1) + room(0.5))
+        let draft = await rig.nextRequest()
+        #expect(draft.engine.abandonedDrafts.withLock { $0 } == 0)
+        if speaksBeforeRelease {
+            rig.microphone.hear(speech(0.5))
+        } else {
+            rig.microphone.tail.withLock { $0 = speech(0.5) }
+            rig.session.release()
+        }
+        while draft.engine.abandonedDrafts.withLock({ $0 }) == 0 { await Task.yield() }
+        draft.fail(.reported("the draft was abandoned"))
+        if speaksBeforeRelease {
+            // The next pause gets a draft of everything, from the same engine.
+            // A real microphone goes on, but here the sound could be over too soon.
+            while !rig.folder.files("draft").isEmpty { await Task.yield() }
+            rig.microphone.hear(room(0.5))
+            let second = await rig.nextRequest()
+            #expect(second.engine === draft.engine && second.sampleCount > 32_000)
+            rig.session.release()
+            second.reply("send it please")
+        } else {
+            let whole = await rig.nextRequest()
+            #expect(whole.engine === draft.engine && whole.sampleCount == 32_000)
+            whole.reply("send it please")
+        }
+        await rig.result()
+        #expect(rig.inserted == ["send it please"])
+        #expect(draft.engine.abandonedDrafts.withLock { $0 } == 1)
+    }
+
+    // MARK: - Keeping the engine warm
+
+    @Test func theEngineIsKeptWarmOnlyWhileTheKeyIsHeld() async throws {
+        let rig = try Rig()
+        await rig.press()
+        await rig.hearPiece()
+        await rig.hearPiece()
+        #expect(rig.warmed == 1)
+        rig.clock.advance(by: DictationSession.warmingPause)
+        await rig.hearPiece()
+        #expect(rig.warmed == 2)
+
+        // What is still in the microphone at the release is no reason for more.
+        rig.microphone.tail.withLock { $0 = speech(0.1) }
+        rig.clock.advance(by: .seconds(1))
+        rig.session.release()
+        await rig.nextRequest().reply("hello")
+        #expect(await rig.result() == .inserted)
+        rig.clock.advance(by: .seconds(60))
+        #expect(rig.warmed == 2)
+    }
+
+    @Test func aRunningDraftIsNotDisturbedByWarming() async throws {
+        let rig = try Rig()
+        await rig.press()
+        rig.microphone.hear(speech(1) + room(0.5))
+        let draft = await rig.nextRequest()
+        let before = rig.warmed
+        rig.clock.advance(by: .seconds(1))
+        await rig.hearPiece(room(0.1))
+        #expect(rig.warmed == before)
+        draft.reply("hello")
+        rig.session.release()
+        #expect(await rig.result() == .inserted)
+    }
+
+    @Test func thereIsNoWarmingInLiveStreamMode() async throws {
+        let rig = try Rig()
+        await rig.press()
+        await rig.hearPiece()
+        rig.session.goLive(in: 7)
+        await rig.session.waitUntilLive()
+        rig.clock.advance(by: .seconds(1))
+        await rig.hearPiece()
+        #expect(rig.warmed == 1)
+    }
+
     // MARK: - Failures
 
     @Test func engineDeathIsRetriedWithAFreshEngine() async throws {
@@ -220,6 +326,36 @@ struct DictationSessionTests {
         #expect(first.engine.isStopped)
         second.reply("hello")
         #expect(await rig.result() == .inserted)
+    }
+
+    /// The mode is read once. A retry after the person has switched keeps the first one.
+    @Test func aDictationKeepsItsEngineChoiceWhenTheEngineIsReplaced() async throws {
+        let (requests, sender) = AsyncStream.makeStream(of: FakeEngine.Request.self)
+        let chosen = Locked("default")
+        let started = Locked<[String]>([])
+        let rig = try Rig(pinEngine: {
+            let pinned = chosen.value.withLock { $0 }
+            return {
+                started.value.withLock { $0.append(pinned) }
+                return FakeEngine(requests: sender)
+            }
+        })
+        var next = requests.makeAsyncIterator()
+        await rig.press()
+        rig.microphone.hear(speech(1))
+        chosen.value.withLock { $0 = "ultra fast" }
+        rig.session.release()
+        await next.next()?.fail(.exited)
+        await next.next()?.reply("hello")
+        #expect(await rig.result() == .inserted)
+        #expect(started.value.withLock { $0 } == ["default", "default"])
+
+        await rig.press()
+        rig.microphone.hear(speech(1))
+        rig.session.release()
+        await next.next()?.reply("again")
+        await rig.result()
+        #expect(started.value.withLock { $0.last } == "ultra fast")
     }
 
     @Test func failedDraftDoesNotAffectTheResult() async throws {
@@ -262,7 +398,8 @@ struct DictationSessionTests {
 
     /// A retry that hears nothing must not invent text either, and the recording
     /// has to stay so the next attempt can still use it.
-    @Test func aRetryThatHearsNothingAddsNoWordsAndKeepsTheRecording() async throws {
+    @Test(arguments: [0.95, 0])
+    func aRetryThatHearsNothingAddsNoWordsAndKeepsTheRecording(noSpeech: Double) async throws {
         let rig = try Rig()
         await rig.press()
         rig.microphone.hear(speech(1))
@@ -275,7 +412,7 @@ struct DictationSessionTests {
         let entry = try await onlyEntry(rig.history)
 
         let retried = Task { try await rig.session.retry(entry.id) }
-        await rig.nextRequest().reply("Thank you.", noSpeech: 0.95)
+        await rig.nextRequest().reply("Thank you.", noSpeech: noSpeech)
         #expect(try await retried.value.outcome == .noWords)
         #expect(try await retried.value.text == nil)
         #expect(rig.folder.files("wav").count == 1)
@@ -379,15 +516,65 @@ struct DictationSessionTests {
         #expect(try statedSampleCount(recording) == 16_000)
     }
 
-    @Test(arguments: [[Int16](repeating: 0, count: 16_000), room(0.2)])
-    func aMutedMicrophoneOrAQuietTapLeavesNothingBehind(sound: [Int16]) async throws {
+    @Test func aQuietTapLeavesNothingBehind() async throws {
         let rig = try Rig()
         await rig.press()
-        rig.microphone.hear(sound)
+        rig.microphone.hear(room(0.2))
         rig.session.release()
         #expect(await rig.result() == .failed(.noSpeech))
         #expect(await rig.history.entries().isEmpty)
         #expect(rig.folder.files("wav").isEmpty)
+    }
+
+    // MARK: - A microphone that starts late, as in wireless headphones
+
+    /// Someone speaks and lets go before the headphones have switched their microphone
+    /// on. The engine would write "Thank you." for what little there is.
+    @Test(arguments: [0, 0.5], [[], room(0.1), speech(0.1), speech(0.1) + nothing(0.5)])
+    func aMicrophoneThatWasNotReadyIsReportedWithoutAskingTheEngine(
+        late: Double, sound: [Int16]
+    ) async throws {
+        let rig = try Rig()
+        await rig.press()
+        rig.microphone.hear(nothing(late) + sound)
+        rig.session.release()
+        #expect(await rig.result() == .failed(.microphoneNotReady))
+        #expect(!rig.wasEngineAsked)
+        #expect(rig.inserted.isEmpty)
+        // A sound the person made is kept, even one too short to be a word.
+        let kept = sound.starts(with: speech(0.1)) ? 1 : 0
+        #expect(rig.folder.files("wav").count == kept)
+        #expect(await rig.history.entries().count == kept)
+    }
+
+    @Test func listeningIsShownOnlyOnceThereIsSoundAndNothingIsCutOff() async throws {
+        let rig = try Rig()
+        await rig.press()
+        rig.microphone.hear(nothing(0.1))
+        #expect(await rig.state { _ in true } == .preparing)
+        rig.microphone.hear(speech(0.1))
+        guard case .listening(let level) = await rig.state({ _ in true }) else {
+            Issue.record("still getting ready although there is sound")
+            return
+        }
+        #expect(level > 0.5)
+        rig.microphone.hear(speech(0.3))
+        rig.session.release()
+        let request = await rig.nextRequest()
+        #expect(request.sampleCount == 8_000)
+        request.reply("hello")
+        #expect(await rig.result() == .inserted)
+    }
+
+    /// Some headphones send perfect silence whenever nobody speaks, so a short whisper may
+    /// be the only sound there is.
+    @Test func aShortWhisperAfterALateStartIsTranscribed() async throws {
+        let rig = try Rig()
+        await rig.press()
+        rig.microphone.hear(nothing(0.5) + noise(0.2, level: -42) + nothing(0.2))
+        rig.session.release()
+        await rig.nextRequest().reply("yes")
+        #expect(await rig.result() == .inserted)
     }
 
     @Test func soundWithoutWordsIsKept() async throws {
@@ -412,6 +599,43 @@ struct DictationSessionTests {
         #expect(await rig.result() == .savedToHistoryOnly(.noWords))
         #expect(rig.inserted.isEmpty)
         #expect(rig.folder.files("wav").count == 1)
+    }
+
+    /// `large-v3-turbo` writes this for silence and is sure that somebody spoke.
+    @Test(arguments: ["Thank you.", "Thank you. Thank you.", "Oh god.", "."])
+    func aStockPhraseWithoutAVoiceIsNotInserted(phrase: String) async throws {
+        let rig = try Rig()
+        await rig.press()
+        rig.microphone.hear(room(1) + speech(0.1) + room(1))
+        rig.session.release()
+        await rig.nextRequest().reply(phrase)
+        #expect(await rig.result() == .savedToHistoryOnly(.noWords))
+        #expect(rig.inserted.isEmpty)
+        #expect(rig.folder.files("wav").count == 1)
+    }
+
+    @Test(arguments: [-25.0, -52])
+    func aSpokenThankYouIsInserted(level: Double) async throws {
+        let rig = try Rig()
+        await rig.press()
+        let answers = rig.answerAll(with: "Thank you.")
+        defer { answers.cancel() }
+        // At -52 only the loudest moment of the voice stands out, and the rest of it looks
+        // like a pause.
+        rig.microphone.hear(room(0.5) + voice(0.5, level: level) + room(0.1))
+        rig.session.release()
+        #expect(await rig.result() == .inserted)
+        #expect(rig.inserted == ["Thank you."])
+    }
+
+    /// A whisper has no pitch, so no voice is found in it. Its words must still arrive.
+    @Test func whisperedWordsAreInserted() async throws {
+        let rig = try Rig()
+        await rig.press()
+        rig.microphone.hear(room(0.5) + quietWord(1) + room(0.1))
+        rig.session.release()
+        await rig.nextRequest().reply("Thank you for the lovely flowers.")
+        #expect(await rig.result() == .inserted)
     }
 
     @Test func wordsAreInsertedWhenTheEngineHeardSomebodySpeak() async throws {
@@ -451,22 +675,103 @@ struct DictationSessionTests {
         #expect(rig.started.value.withLock { $0.allSatisfy(\.isStopped) })
     }
 
-    @Test func pressWhileProcessingIsIgnoredAndTheNextOneWorks() async throws {
-        let rig = try Rig()
-        await rig.press()
-        rig.microphone.hear(speech(1))
-        rig.session.release()
-        let request = await rig.nextRequest()
-        rig.session.press()
-        rig.session.release()
-        request.reply("first")
-        #expect(await rig.result() == .inserted)
+    // MARK: - The next dictation begins while the last one is still being processed
 
+    /// Says something, lets go, and returns what the engine is then asked.
+    private func dictate(in rig: Rig) async -> FakeEngine.Request {
         await rig.press()
         rig.microphone.hear(speech(1))
         rig.session.release()
+        return await rig.nextRequest()
+    }
+
+    /// - Parameter releasedFirst: the second key press is over before the first text arrives.
+    @Test(arguments: [true, false])
+    func wordsSaidWhileTheLastTextIsPreparedAreNotLost(releasedFirst: Bool) async throws {
+        let rig = try Rig()
+        let first = await dictate(in: rig)
+        await rig.press()
+        rig.microphone.hear(speech(1.2))
+        if releasedFirst {
+            rig.session.release()
+            await rig.state { $0 == .processing }
+        }
+        // Two engines at once would need twice the memory.
+        #expect(rig.started.value.withLock { $0.count } == 1)
+        first.reply("first")
+        #expect(await rig.result() == .inserted)
+        if !releasedFirst { rig.session.release() }
+
+        let second = await rig.nextRequest()
+        #expect(second.sampleCount == 19_200)
+        #expect(first.engine.isStopped)
+        second.reply("second")
+        #expect(await rig.result() == .inserted)
+        #expect(rig.inserted == ["first", "second"])
+        #expect(await rig.history.entries().count == 2)
+        #expect(await rig.session.isIdle)
+    }
+
+    /// The pill shows the newest dictation, so it has to know whose result arrives.
+    @Test func everyUpdateNamesItsDictation() async throws {
+        let rig = try Rig()
+        let first = await dictate(in: rig)
+        #expect(rig.session.press() == 2)
+        for await update in rig.session.updates where update.dictation == 2 { break }
+        first.reply("first")
+        for await update in rig.session.updates where update.state.isFinal {
+            #expect(update == DictationUpdate(dictation: 1, state: .inserted))
+            break
+        }
+        rig.session.cancel()
+        for await update in rig.session.updates where update.state.isFinal {
+            #expect(update.dictation == 2)
+            break
+        }
+    }
+
+    /// Cancelling what is being said must not take back what was said before.
+    @Test func cancellingTheNewDictationKeepsTheOneBefore() async throws {
+        let rig = try Rig()
+        let first = await dictate(in: rig)
+        await rig.press()
+        rig.microphone.hear(speech(1))
+        rig.session.cancel()
+        await rig.state { $0 == .processing }
+        first.reply("first")
+        #expect(await rig.result() == .inserted)
+        #expect(await rig.result() == .savedToHistoryOnly(.cancelled))
+        #expect(rig.inserted == ["first"])
+        #expect(rig.started.value.withLock { $0.count } == 1)
+    }
+
+    @Test func quittingKeepsBothRecordings() async throws {
+        let rig = try Rig()
+        _ = await dictate(in: rig)
+        await rig.press()
+        rig.microphone.hear(speech(2))
+        await rig.session.quit()
+        let disk = try rig.folder.copy()
+        let next = try HistoryStore(directory: disk.url, clock: rig.clock)
+        let entries = await next.entries()
+        #expect(entries.map(\.duration).sorted() == [1, 2])
+        #expect(entries.allSatisfy { $0.outcome == .notTranscribed })
+        #expect(rig.inserted.isEmpty)
+    }
+
+    /// Live Stream Mode types at once, but not in front of the text before it.
+    @Test func aLiveStreamWaitsForTheTextBefore() async throws {
+        let rig = try Rig()
+        let first = await dictate(in: rig)
+        await rig.goLive()
+        rig.microphone.hear(speech(1))
+        rig.session.release()
+        await rig.state { $0 == .processing }
+        #expect(rig.started.value.withLock { $0.count } == 1)
+        first.reply("first")
         await rig.nextRequest().reply("second")
-        await rig.result()
+        #expect(await rig.result() == .inserted)
+        #expect(await rig.result() == .inserted)
         #expect(rig.inserted == ["first", "second"])
     }
 
