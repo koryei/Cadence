@@ -151,7 +151,7 @@ to avoid this wait.
 | Apple silicon only, macOS 15 or later, English only | The engine requires it, and it keeps the first version small |
 | Use `whisper.blood`, fixed at commit `504c2b633eeab9fbd8d55aac74b3d63343b93179` | It is days old, so an unreviewed update could break Cadence |
 | Reach the engine through one small interface | We can replace it without changing the rest of the app |
-| Default mode uses `large-v3-turbo` with 8-bit weights; Ultra Fast uses `base.en`, which versions up to 1.0.5 used | It makes far fewer mistakes. Its speed and memory are not measured on a real Mac yet |
+| Default mode uses `large-v3-turbo` with 8-bit weights; Ultra Fast uses `base.en`, which versions up to 1.0.5 used | Turbo makes far fewer mistakes; `base.en` is much quicker. Neither mode's speed and memory are fully measured on a real Mac |
 | While the chosen mode's model is not ready, the other mode's serves if it is there. Somebody updating keeps dictating with `base.en` until turbo is downloaded and prepared; it also steps in if turbo fails | Nobody should have to wait for 874 MB, or be left without dictation |
 | The new model downloads by itself only if **Update automatically** is on, and never over a phone's connection. Otherwise the menu offers it | With that switch off, Cadence promises not to use the network |
 | Tidy text with fixed rules in the standard mode | Rules take almost no time. They remove "um" and "uh" and fix basic punctuation and capitals |
@@ -172,7 +172,8 @@ to avoid this wait.
 Exactly two modes, with no model names anywhere in the interface: **Default** (best accuracy,
 large-v3-turbo) and **Ultra Fast** (`base.en`, read in place). One switch, in the menu bar and in
 Settings. Default is selected out of the box and the choice is remembered. This replaces the
-earlier plan of one default with no switch. A separate Cohere Nano engine is not part of it. The evidence is in [docs/DEFAULT_MODE_BLUEPRINT.md](docs/DEFAULT_MODE_BLUEPRINT.md).
+earlier plan of one default with no switch. A separate Cohere Nano engine is not part of it. The evidence
+is in [docs/DEFAULT_MODE_BLUEPRINT.md](docs/DEFAULT_MODE_BLUEPRINT.md).
 
 - Default uses large-v3-turbo, encodes only real sound, and transcribes finished clauses at
   pauses while the key is held. **This lifts the rule above against joining pieces, for
