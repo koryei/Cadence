@@ -33,6 +33,7 @@ struct AccuracyRun: Codable {
     let set: AccuracySet
     let text: String
     let usedDraft: Bool
+    let clauses: Int?
     let score: ClipScore
     let problem: String?
 }

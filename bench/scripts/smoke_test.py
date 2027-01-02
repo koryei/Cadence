@@ -88,6 +88,9 @@ def write_clips(folder):
         speed.append({**clip, "target_seconds": target, "wav_sha256": ""})
     accuracy = [{**write(100 + number, f"accuracy-{number}", 1.0, ["clean", "noise5"]),
                  "split": ("tune", "held-out")[number % 2]} for number in range(14)]
+    paused = [{**write(200 + number, f"paused-{number}", 1.5, ["paused"]),
+               "split": ("tune", "held-out")[number % 2]} for number in range(6)]
+    (folder / "paused.json").write_text(json.dumps({"clips": paused}))
     (folder / "speed.json").write_text(json.dumps({"clips": speed}))
     (folder / "accuracy.json").write_text(json.dumps({"clips": accuracy}))
     (folder / "known.json").write_text(json.dumps(known))

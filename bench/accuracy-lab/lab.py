@@ -25,7 +25,7 @@ SETS = ["clean", "noise10", "noise5", "quiet12", "quiet20"]
 WORKERS = 6
 # Decoding rows together saves time. This caps the memory it takes, in encoder positions.
 MOST_POSITIONS = 12000
-MODEL = OPTIONS = CACHE = TAIL = ENGLISH = None
+MODEL = OPTIONS = CACHE = TAIL = ENGLISH = LEARNED = None
 
 
 def clips(sets, split):
@@ -41,6 +41,8 @@ def clips(sets, split):
 
 def encoded(kind, clip, first, piece, silence, ctx):
     """The encoder's result, kept on disk for today's settings because many ideas share it."""
+    if OPTIONS.real:
+        return MODEL.encode_real(piece, ctx, LEARNED)
     if ctx < ref.FULL_CTX or CACHE is None:
         return MODEL.encode(piece, silence if OPTIONS.fill == "silence" else 0.0, ctx)
     path = CACHE / f"{kind}.{clip['id']}.{first}.pt"
@@ -93,7 +95,7 @@ def transcribe(items):
     """A few clips together, each moving through its own windows like the engine does."""
     states = []
     for kind, clip in items:
-        mel, silence = MODEL.mel(ref.read_wav(LAB / f"clips/{kind}/{clip['id']}.wav"))
+        mel, silence = MODEL.mel(ref.read_wav(LAB / f"clips/{kind}/{clip['id']}.wav"), OPTIONS.real)
         states.append({"kind": kind, "clip": clip, "mel": mel, "silence": silence, "seek": 0, "pieces": [], "windows": []})
     while live := [s for s in states if s["seek"] < len(s["mel"])]:
         waiting = []
@@ -136,7 +138,7 @@ def transcribe(items):
 
 
 def prepare(args):
-    global MODEL, OPTIONS, CACHE, TAIL, ENGLISH
+    global MODEL, OPTIONS, CACHE, TAIL, ENGLISH, LEARNED
     torch.set_num_threads(1)
     torch.set_grad_enabled(False)
     MODEL = ref.Model(args.model)
@@ -161,6 +163,10 @@ def prepare(args):
 
     if OPTIONS.tail:
         TAIL = MODEL.encode(torch.zeros(0, len(MODEL.filters)), 0.0, ref.FULL_CTX)
+    if OPTIONS.real:
+        torch.set_num_threads(WORKERS)
+        LEARNED = MODEL.learn_silence()
+        torch.set_num_threads(1)
 
 
 def run(args):

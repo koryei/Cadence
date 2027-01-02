@@ -37,6 +37,9 @@ public actor DictationSession {
         /// Splits a finished transcript where the person said to start over. Nil if
         /// they did not. What is discarded stays in history, with its recording.
         public var startOver: (@Sendable (String) -> (discarded: String, kept: String)?)?
+        /// Allows clauses to be transcribed one by one while the key is held, and joined.
+        /// Without it, everything is always transcribed in one piece.
+        public var clauseRules: ClauseRules?
         public var draftPolicy = DraftPolicy()
         public var phrasePolicy = PhrasePolicy()
 
@@ -84,6 +87,13 @@ public actor DictationSession {
     /// A shorter press is almost certainly accidental, and the engine tends to
     /// invent words for such short clips.
     private static let shortestDictation = AudioFormat.sampleRate * 3 / 10
+
+    /// With less real sound than this, the microphone was not ready in time. No word is
+    /// this short, and the engine would only make one up.
+    private static let leastLiveSound = AudioFormat.sampleRate * 15 / 100
+
+    /// Kept in front of a clause, so that it does not begin in the middle of a sound.
+    private static let silenceBeforeClause = AudioFormat.sampleRate * 3 / 10
 
     /// For one listener. A slow listener skips old states but gets the latest.
     public nonisolated let states: AsyncStream<DictationState>
@@ -189,7 +199,7 @@ public actor DictationSession {
                 guard job.isInterrupted || job.isCancelled else { throw error }
             }
         }
-        guard let transcript = finished, !transcript.isBlank else {
+        guard let transcript = finished, !transcript.isBlank, !transcript.isInvented else {
             guard !job.isCancelled, !isClosed else { throw CancellationError() }
             return nil
         }
@@ -280,6 +290,8 @@ public actor DictationSession {
             publisher.yield(.failed(.storageUnavailable))
             return
         }
+        // Before the microphone, which can take a moment to start.
+        publisher.yield(.preparing)
         let audio: AsyncThrowingStream<[Int16], any Error>
         do {
             audio = try use.microphone.start()
@@ -291,7 +303,6 @@ public actor DictationSession {
 
         let dictation = Dictation(id: id, date: use.clock.date, pressed: pressed, file: file)
         phase = .recording(dictation)
-        publisher.yield(.listening(level: 0))
         if let job = fileJob {
             job.isInterrupted = true
             abandon(job.engine)
@@ -311,7 +322,10 @@ public actor DictationSession {
                 dictation.silence.append(samples)
                 dictation.live?.hear(samples, &dictation.silence)
                 guard isRecording(dictation) else { continue }
-                publisher.yield(.listening(level: dictation.silence.inputLevel))
+                // Once there was sound, the person knows that they can speak.
+                publisher.yield(
+                    dictation.silence.liveSampleCount > 0
+                        ? .listening(level: dictation.silence.inputLevel) : .preparing)
                 if let live = dictation.live {
                     if live.isOver(dictation.silence) { endRecording(dictation) }
                 } else {
@@ -359,34 +373,62 @@ public actor DictationSession {
 
     // MARK: - Drafts
 
+    /// Transcribes the sound since the last cut, if the person has paused.
     private func draftIfUseful(_ dictation: Dictation) {
-        guard !dictation.draftsDisabled, let engine = dictation.engine.current,
+        guard !dictation.draftsDisabled, wasReady(dictation), let engine = dictation.engine.current,
             use.draftPolicy.shouldDraft(
-                dictation.silence, draftedSamples: dictation.draft?.sampleCount ?? 0,
-                draftInFlight: dictation.draftInFlight)
+                dictation.silence, draftedSamples: dictation.clauses.end,
+                draftInFlight: dictation.draft != nil)
         else { return }
 
-        let url = use.history.draftURL(dictation.id)
-        guard let sampleCount = try? dictation.file.writeSnapshot(to: url) else {
+        let silence = dictation.silence
+        let rules = engine.hearsClauses ? use.clauseRules : nil
+        let start = dictation.clauses.beginNext(
+            speechSamples: silence.speechSampleCount, isLast: false, policy: use.draftPolicy,
+            rules: rules)
+        let end = dictation.file.sampleCount
+        guard end - start <= use.draftPolicy.longestPiece else { return }
+        guard let clip = try? writeClip(from: start, of: dictation) else {
             dictation.draftsDisabled = true
             return
         }
-        dictation.draftInFlight = true
-        dictation.draft = Draft(
-            sampleCount: sampleCount,
-            transcript: Task {
-                let result = try? await engine.transcribe(
-                    url, timeout: Self.timeout(sampleCount: sampleCount))
-                dictation.draftInFlight = false
-                try? FileManager.default.removeItem(at: url)
-                if result == nil {
-                    // Drafts only save time. After one failure, stop asking for
-                    // them, but have a healthy engine waiting for the release.
-                    dictation.draftsDisabled = true
-                    self.replaceEngine(engine, for: dictation)
-                }
-                return result
-            })
+        dictation.draft = Task {
+            let transcript = try? await engine.transcribe(
+                clip.url, timeout: Self.timeout(sampleCount: clip.sampleCount)
+            ).checked(against: clip.url)
+            dictation.draft = nil
+            try? FileManager.default.removeItem(at: clip.url)
+            if let transcript {
+                dictation.clauses.add(
+                    .init(
+                        start: start, end: end, speechAtEnd: silence.speechSampleCount,
+                        endsInPause: silence.endsInRealPause, transcript: transcript),
+                    rules: rules)
+            } else {
+                // Drafts only save time. After one failure, stop asking for them and
+                // transcribe everything at the end, with a healthy engine waiting for it.
+                dictation.draftsDisabled = true
+                dictation.clauses = Clauses()
+                self.replaceEngine(engine, for: dictation)
+            }
+        }
+    }
+
+    /// Puts the sound from `start` until now in a file of its own, for the engine.
+    private func writeClip(
+        from start: Int, of dictation: Dictation
+    ) throws -> (url: URL, sampleCount: Int) {
+        var first = start
+        if start > 0 {
+            // After a long pause, nearly all of it can go. Only certain silence is left
+            // out, and the engine still hears a moment of it before the first word.
+            let silence = dictation.silence.certainSilence(from: start)
+            first += max(0, silence - Self.silenceBeforeClause)
+        }
+        // Only one such clip exists at a time.
+        let url = use.history.draftURL(dictation.id)
+        try dictation.file.writeClip(first..<dictation.file.sampleCount, to: url)
+        return (url, dictation.file.sampleCount - first)
     }
 
     // MARK: - Processing
@@ -408,7 +450,26 @@ public actor DictationSession {
         await use.history.removeExpiredDaily()
     }
 
+    private func wasReady(_ dictation: Dictation) -> Bool {
+        dictation.silence.liveSampleCount >= Self.leastLiveSound
+    }
+
+    /// Ends a dictation whose microphone was not ready in time. The engine is not asked.
+    private func finishNotReady(_ dictation: Dictation) async -> DictationState {
+        let reason: FailureReason =
+            dictation.problem == nil ? .microphoneNotReady : .microphoneUnavailable
+        if dictation.silence.isOnlySilence(since: 0) {
+            try? FileManager.default.removeItem(at: dictation.file.url)
+            return .failed(reason)
+        }
+        // Too little for a word, but it is a sound the person made, so it stays.
+        try? dictation.file.finish()
+        let kept = await keepRecording(dictation, .tooShort)
+        return kept == .savedToHistoryOnly(.tooShort) ? .failed(reason) : kept
+    }
+
     private func finish(_ dictation: Dictation) async -> DictationState {
+        guard wasReady(dictation) else { return await finishNotReady(dictation) }
         let isOnlySilence = dictation.silence.isOnlySilence(since: 0)
         let isShort = dictation.file.sampleCount < Self.shortestDictation
         if isOnlySilence, isShort || dictation.silence.isInaudible {
@@ -450,18 +511,53 @@ public actor DictationSession {
         return await deliver(transcript, of: dictation)
     }
 
-    /// The draft if it certainly contains every word, else the whole recording.
+    /// What was transcribed while the key was held plus the rest, or else the whole
+    /// recording in one piece. That is slower and never wrong, so any doubt leads to it.
     private func finalTranscript(of dictation: Dictation) async throws -> Transcript {
-        if let draft = dictation.draft, dictation.silence.isOnlySilence(since: draft.sampleCount),
-            let transcript = await draft.transcript.value,
-            use.draftPolicy.canUse(
-                transcript, coveringSamples: draft.sampleCount, of: dictation.silence)
-        {
-            dictation.timings.usedDraft = true
-            return transcript
-        }
+        // The engine does one thing at a time, so this wait costs nothing.
+        await dictation.draft?.value
+        if let transcript = await clauseTranscript(of: dictation) { return transcript }
+        dictation.timings.soundLeft = AudioFormat.seconds(dictation.file.sampleCount)
         return try await transcribe(
             dictation.file.url, sampleCount: dictation.file.sampleCount, with: dictation.engine)
+    }
+
+    private func clauseTranscript(of dictation: Dictation) async -> Transcript? {
+        let (silence, policy) = (dictation.silence, use.draftPolicy)
+        let rules = use.clauseRules
+        if let latest = dictation.clauses.latest, silence.isOnlySilence(since: latest.end) {
+            let isAlone = dictation.clauses.finished.isEmpty
+            guard policy.canUse(latest.transcript, coveringSamples: latest.end, of: silence),
+                isAlone || policy.isPlausible(latest),
+                let transcript = dictation.clauses.joined(rules)
+            else { return nil }
+            dictation.timings.usedDraft = true
+            dictation.timings.clauses = dictation.clauses.finished.count + 1
+            return transcript
+        }
+
+        guard let engine = dictation.engine.current, engine.hearsClauses, rules != nil else {
+            return nil
+        }
+        let start = dictation.clauses.beginNext(
+            speechSamples: silence.speechSampleCount, isLast: true, policy: policy, rules: rules)
+        guard start > 0, let clip = try? writeClip(from: start, of: dictation) else { return nil }
+        defer { try? FileManager.default.removeItem(at: clip.url) }
+        guard
+            let transcript = try? await transcribe(
+                clip.url, sampleCount: clip.sampleCount, with: dictation.engine)
+        else { return nil }
+        let last = Clauses.Clause(
+            start: start, end: dictation.file.sampleCount, speechAtEnd: silence.speechSampleCount,
+            endsInPause: true, transcript: transcript)
+        dictation.clauses.add(last, rules: rules)
+        // Without `latest`, the cut before it was taken back.
+        guard policy.isPlausible(last), dictation.clauses.latest != nil,
+            let joined = dictation.clauses.joined(rules)
+        else { return nil }
+        dictation.timings.clauses = dictation.clauses.finished.count + 1
+        dictation.timings.soundLeft = AudioFormat.seconds(clip.sampleCount)
+        return joined
     }
 
     /// Saves the text and only then inserts it.
@@ -626,9 +722,10 @@ public actor DictationSession {
         // Makes the recording a complete file. If that fails, a retry repairs it.
         try? dictation.file.finish()
         let isSilent = dictation.silence.isOnlySilence(since: 0)
-        live.finish(dictation.silence)
+        live.finish(dictation.silence, wasReady: wasReady(dictation))
         await live.typing?.value
         stopEngine(dictation.engine)
+        guard wasReady(dictation) else { return await finishNotReady(dictation) }
 
         if isSilent {
             try? FileManager.default.removeItem(at: dictation.file.url)
@@ -640,7 +737,8 @@ public actor DictationSession {
         }
 
         var entry = liveEntry(live, of: dictation)
-        entry.mayBeIncomplete = live.gap != nil || live.mayMissWords || dictation.problem != nil
+        entry.mayBeIncomplete =
+            live.gap != nil || live.mayMissWords || live.leftOutInvented || dictation.problem != nil
         entry.timings.releaseToInserted = secondsSince(dictation.released)
         let result: DictationState
         if dictation.ending == .cancelled {
@@ -712,7 +810,8 @@ public actor DictationSession {
             do {
                 let engine = try slot.current ?? launchEngine(in: slot)
                 return try await engine.transcribe(
-                    recording, timeout: Self.timeout(sampleCount: sampleCount))
+                    recording, timeout: Self.timeout(sampleCount: sampleCount)
+                ).checked(against: recording)
             } catch {
                 failure = error
                 stopEngine(slot)
@@ -756,13 +855,6 @@ private final class EngineSlot {
     var isAbandoned = false
 }
 
-/// A transcript of the recording from its very beginning up to a pause.
-private struct Draft {
-    let sampleCount: Int
-    /// Gives nil if the draft failed.
-    let transcript: Task<Transcript?, Never>
-}
-
 /// Everything about the dictation in progress. Used only inside the session.
 private final class Dictation {
     let id: UUID
@@ -776,10 +868,11 @@ private final class Dictation {
     var processing: Task<Void, Never>?
     /// Tidies this dictation only, using what was on screen at the key press.
     var cleanUp: DictationSession.Dependencies.CleanUp?
-    var draft: Draft?
+    var clauses = Clauses()
+    /// Transcribes the sound since the last cut. Nil when none is being made.
+    var draft: Task<Void, Never>?
     /// Set once the person has tapped twice.
     var live: LiveStream?
-    var draftInFlight = false
     var draftsDisabled = false
     var engineReplaced = false
     var ending: Ending?

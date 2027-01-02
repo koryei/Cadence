@@ -155,6 +155,50 @@ Made after this report. They are recorded in [PLAN.md](../PLAN.md).
 
 None of the speed or memory aims in 4 and 5 is proven for turbo yet.
 
+## 7. How step 4 would work
+
+**Solved in the app since** (`VoiceCheck.swift`; [PLAN.md](../PLAN.md) says how)**: turbo cannot tell that nobody spoke.** On silence and on generated room noise it wrote
+"Thank you.", with a no-speech score of 0, in all 7 recordings we tried, with the full window and with the
+real sound only. That is how the model behaves, also
+[in OpenAI's own version](https://github.com/argmaxinc/argmax-oss-swift/pull/554). Cadence relies on that score
+(`isPhantom` in `SpeechEngine.swift`) to drop such text, so **the guard does nothing with turbo**. Before
+the app uses turbo, something else must decide whether anybody spoke, such as a small speech detector.
+It must not drop a quiet voice.
+
+Steps 2 and 3 are in the engine ([patches 0011 and 0012](../engine/README.md#what-we-changed)).
+Step 4, working at pauses, is built too (2027-01-01), but not measured on a real Mac. This was the design.
+What differs: the app hands the engine a file with just the clause, so the engine needed no new request. Pauses
+of 0.3 s count, not 0.5 s. The engine's last timestamp is not checked. Instead the text on both sides of a cut is,
+for numbers, corrections and unfinished sentences. [PLAN.md](../PLAN.md#how-it-works) has the rules as built.
+
+**The idea.** While the key is held, every clause that ends in a real pause is transcribed at once.
+At release only the clause still open is left, so the wait no longer depends on how long somebody spoke.
+
+1. **The app decides where to cut, the engine only reads a range.** A new request,
+   `clause ID FIRST LAST PATH`, transcribes samples FIRST to LAST of the recording that is still
+   being written. The app already finds pauses for its drafts.
+2. **Cut only in the middle of a real pause**, by the rule of patch 0009: at least 20 dB below the
+   recording's average. Start with pauses of 0.5 s and try shorter ones later. Without a pause there
+   is no cut, and the clause just gets longer.
+3. **Every sample belongs to exactly one clause.** No overlap, so no word can come twice, and no gap,
+   so none can be lost between two clauses.
+4. **A clause is kept only if the engine is sure of it:** no token limit hit, no loop, and the
+   last timestamp not past the cut. Otherwise it stays open and is transcribed again with the next one.
+5. **At release**, the open clause is transcribed. If only silence followed the last cut, nothing is
+   left to do. The text rules then run once over the joined text, so "actually, make that
+   Thursday" still reaches back into an earlier clause. Nothing is typed before release, so
+   nothing has to be taken back.
+6. **When in doubt, the whole recording is transcribed**, as today. Principle 1 comes before speed.
+
+**To find out on the way:** whether the last words of the clause before should be given to the decoder
+as context, which may help capitals and full stops, or may make it repeat itself. And whether the
+loudest point should be that of the clause or of the recording so far.
+
+**Tests it needs before anyone uses it:** public clips joined with pauses of known length, each
+transcribed whole and in clauses, with every lost or repeated word at a join counted; cuts forced into
+the middle of a word, which must be refused; a release during a clause that is still running; and a
+release right after a pause. It stops if p95 is over 100 ms or any word is lost.
+
 ## Not measured
 
 - Turbo with the silence kept, on any Mac. This is the largest unknown.

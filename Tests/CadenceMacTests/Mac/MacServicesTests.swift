@@ -24,6 +24,22 @@ struct SpeechConverterTests {
         let ending = result.suffix(200).map { abs(Int($0)) }.max() ?? 0
         #expect(ending > 8_000)
     }
+
+    /// Cadence knows a microphone that is still starting by its perfect silence. So
+    /// converting must not add sound to that, nor swallow a room too quiet to hear.
+    @Test(arguments: [16_000.0, 24_000, 44_100, 48_000])
+    func perfectSilenceStaysPerfectAndFaintSoundIsKept(sampleRate: Double) throws {
+        let silent = try SpeechConverter(sampleRate: sampleRate)
+        let silence = try silent.convert([Float](repeating: 0, count: Int(sampleRate)))
+        #expect(!silence.isEmpty && silence.allSatisfy { $0 == 0 })
+
+        let faint = try SpeechConverter(sampleRate: sampleRate)
+        // Two steps of a 16-bit sample: about -87 dB.
+        let hum = (0..<Int(sampleRate)).map {
+            sin(Float($0) * 2 * .pi * 200 / Float(sampleRate)) * 2 / 32_768
+        }
+        #expect(try faint.convert(hum).contains { $0 != 0 })
+    }
 }
 
 struct SystemPasteboardTests {

@@ -13,7 +13,7 @@ fetch https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin
   a03779c86df3323075f5e796cb2ce5029f00ec8869eee3fdfb897afe36c6d002
 
 # The clips are ready if they were built from exactly these lists and rules.
-stamp="$(cat bench/clips/speed.json bench/clips/accuracy.json bench/scripts/prepare_perf_clips.py | shasum -a 256)"
+stamp="$(cat bench/clips/speed.json bench/clips/accuracy.json bench/clips/paused.json bench/scripts/prepare_perf_clips.py | shasum -a 256)"
 if [ "$(cat "$CLIPS/stamp" 2>/dev/null)" = "$stamp" ]; then exit 0; fi
 
 fetch_librispeech test-clean 39fde525e59672dc6d1551919b1478f724438a95aa55f874b576be21967e6c23

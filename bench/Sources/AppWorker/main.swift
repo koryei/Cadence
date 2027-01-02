@@ -9,6 +9,7 @@ struct WorkerOptions {
     var engine = URL(fileURLWithPath: "/")
     var model = URL(fileURLWithPath: "/")
     var route = PerfSettings.Route.own
+    var joinsClauses = true
     /// The other program that is meant to receive the text.
     var target: Int32?
 
@@ -20,6 +21,7 @@ struct WorkerOptions {
             case "--engine": engine = URL(fileURLWithPath: value)
             case "--model": model = URL(fileURLWithPath: value)
             case "--insert": route = PerfSettings.Route(rawValue: value) ?? .own
+            case "--clauses": joinsClauses = value != "off"
             case "--target": target = Int32(value)
             default: throw BenchError("unknown option \(option)")
             }
@@ -36,7 +38,8 @@ func serve(_ options: WorkerOptions, field: any BenchField) async {
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent("cadence-worker-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: folder) }
     do {
-        let runner = try DictationRunner(engine: options.engine, model: options.model, field: field, folder: folder)
+        let runner = try DictationRunner(engine: options.engine, model: options.model, field: field, folder: folder,
+            joinsClauses: options.joinsClauses)
         // Reading waits, so it has a thread of its own.
         let (lines, input) = AsyncStream.makeStream(of: String.self)
         Thread.detachNewThread {

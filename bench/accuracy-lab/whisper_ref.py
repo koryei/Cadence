@@ -18,6 +18,15 @@ import torch
 import torch.nn.functional as F
 
 RATE, HOP, N_FFT = 16000, 160, 400
+# "Real sound only" (engine/patches/0012). The loudest point of every recording is moved to the same
+# level, so that silence after it is always the same value and can be encoded once, ahead of time.
+PEAK = 1.5
+SILENCE = (PEAK - 8 + 4) / 4
+# A nearly silent recording is not made louder than this (30 dB), or its noise would look like speech.
+MOST_GAIN = 3.0
+# Encoder positions of silence (20 ms each) that are still encoded after the sound.
+AFTER_SOUND = 8
+LEAST_CTX = 16
 FULL_FRAMES, FULL_CTX = 3000, 1500  # 30 seconds: 10 ms sound frames, 20 ms encoder positions
 EOT, SOT, PREV, NO_SPEECH = 50256, 50257, 50360, 50361
 TS_BEGIN, N_VOCAB = 50363, 51864
@@ -65,6 +74,7 @@ class Options:
     fill: str = "zero"            # what the empty part holds: "zero" (as today) or "silence"
     stop: float | None = None     # no new sentence may start later than this many seconds before the end
     tail: bool = False            # give the decoder ready-made results for the part that was not encoded
+    real: bool = False            # encode only the real sound, against stored keys and values of silence
     guard: bool = False           # repeat a suspicious window with the full 30 s
     beams: int = 1
     retry: bool = False           # OpenAI's retry with rising temperature
@@ -75,6 +85,8 @@ class Options:
 
     def context(self, frames):
         """How many encoder positions a window with this many sound frames gets."""
+        if self.real:
+            return min(FULL_CTX, max(LEAST_CTX, math.ceil(frames / 2) + AFTER_SOUND))
         if self.margin is None:
             return FULL_CTX
         wanted = max(math.ceil(frames / 2) + round(self.margin * 50), round(self.least * 50))
@@ -171,13 +183,19 @@ class Model:
 
     # --- Sound --------------------------------------------------------------
 
-    def mel(self, pcm):
-        """The normalised spectrogram [frames, 80 or 128], and the value that stands for silence."""
+    def mel(self, pcm, level=False):
+        """The normalised spectrogram [frames, 80 or 128], and the value that stands for silence.
+
+        With `level`, the loudest point is moved to PEAK, and silence is always SILENCE.
+        """
         frames = len(pcm) // HOP
         # OpenAI adds 30 s of zeros. Two more frames are all that can still touch the sound.
         audio = F.pad(torch.tensor(pcm.astype(np.float32) / 32768), (0, 3 * N_FFT))
         spec = torch.stft(audio, N_FFT, HOP, window=torch.hann_window(N_FFT), return_complex=True).abs() ** 2
         logs = (self.filters @ spec).clamp(min=1e-10).log10()
+        if level:
+            logs = (logs + min(PEAK - float(logs.max()), MOST_GAIN)).clamp(min=PEAK - 8)
+            return ((logs[:, :frames] + 4) / 4).T, SILENCE
         floor = logs.max() - 8
         return ((logs[:, :frames].maximum(floor) + 4) / 4).T, float((max(floor, -10.0) + 4) / 4)
 
@@ -193,22 +211,44 @@ class Model:
     def mlp(self, x, name):
         return self.linear(F.gelu(self.linear(x, name + ".0")), name + ".2")
 
-    def encode(self, mel, fill, ctx):
-        """The encoder on `ctx` positions. Only the sound that is there is passed in."""
-        x = torch.full((2 * ctx, mel.shape[1]), fill)
-        x[:len(mel)] = mel
+    def encode(self, mel, fill, ctx, silence=None, keep=None):
+        """The encoder on `ctx` positions. Only the sound that is there is passed in.
+
+        `silence` holds the keys and values of an all-silent window, one pair per layer. The sound
+        then looks at them for every position after `ctx`, as if the whole 30 seconds were encoded.
+        `keep` is a list that receives such pairs.
+        """
+        # Four more frames than the positions need, so that the convolutions see silence at the edge.
+        frames = 2 * ctx + (4 if silence is not None or keep is not None else 0)
+        x = torch.full((frames, mel.shape[1]), fill)
+        x[:len(mel)] = mel[:frames]
         x = F.gelu(F.conv1d(x.T[None], self.w["encoder.conv1.weight"], self.w["encoder.conv1.bias"], padding=1))
         x = F.gelu(F.conv1d(x, self.w["encoder.conv2.weight"], self.w["encoder.conv2.bias"], stride=2, padding=1))
-        x = x[0].T + self.w["encoder.positional_embedding"][:ctx]
+        x = x[0].T[:ctx] + self.w["encoder.positional_embedding"][:ctx]
         x = x[None]
         for layer in range(self.enc_layers):
             name = f"encoder.blocks.{layer}"
             y = self.norm(x, name + ".attn_ln")
             q, k, v = (self.split(self.linear(y, f"{name}.attn.{part}")) for part in ("query", "key", "value"))
+            if keep is not None:
+                keep.append((k.half(), v.half()))
+            if silence is not None:
+                k, v = (torch.cat([own, rest[:, :, ctx:].float()], 2) for own, rest in zip((k, v), silence[layer]))
             y = F.scaled_dot_product_attention(q, k, v).transpose(-3, -2).flatten(-2)
             x = x + self.linear(y, name + ".attn.out")
             x = x + self.mlp(self.norm(x, name + ".mlp_ln"), name + ".mlp")
         return self.norm(x, "encoder.ln_post")[0]
+
+    def learn_silence(self):
+        """Encodes 30 seconds of silence once. Returns the keys and values, and the encoder's result."""
+        pairs = []
+        result = self.encode(torch.zeros(0, len(self.filters)), SILENCE, FULL_CTX, keep=pairs)
+        return pairs, result
+
+    def encode_real(self, mel, ctx, learned):
+        """Encodes only the real sound of a window. Silence stands in for everything after it."""
+        pairs, result = learned
+        return torch.cat([self.encode(mel, SILENCE, ctx, silence=pairs), result[ctx:]])
 
     # --- Words --------------------------------------------------------------
 

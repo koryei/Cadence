@@ -28,12 +28,22 @@ public struct SilenceTracker: Sendable {
     /// Quieter than this is inaudible: a few steps of a 16-bit sample.
     private static let inaudible: Float = -80
 
+    /// A real pause is this much quieter than the average. The engine uses the same rule
+    /// to split long recordings (`engine/patches/0009-cut-only-in-pauses.patch`).
+    private static let pauseDrop: Float = 20
+    private static let pauseSlices = 10
+
     public private(set) var sampleCount = 0
     /// Where the most recent speech ended, or nil if there has been none.
     public private(set) var lastSpeechEnd: Int?
 
     /// How much of the sound so far was loud enough to be speech.
     public private(set) var speechSampleCount = 0
+
+    /// How much real sound the microphone has delivered. While a microphone is still
+    /// starting, it delivers nothing or perfect digital silence. A working one never does
+    /// for long: even an empty room has some noise.
+    public private(set) var liveSampleCount = 0
 
     /// One level for each complete slice: 200 bytes for a second of audio.
     private var levels: [Float] = []
@@ -42,6 +52,8 @@ public struct SilenceTracker: Sendable {
     private var current = Slice()
     private var background = backgroundRange.upperBound
     private var quietest = Float.infinity
+    /// The sum over all slices with sound in them, for the average loudness.
+    private var totalPower = 0.0
 
     public init() {}
 
@@ -64,13 +76,37 @@ public struct SilenceTracker: Sendable {
         guard sample < sampleCount else { return true }
         // What was forgotten can no longer be vouched for.
         guard sample >= forgottenSlices * Self.sliceLength else { return false }
-        let limit = min(
-            max(quietest + Self.certainMargin, Self.inaudible), Self.loudestCertainSilence)
+        let limit = certainLimit
         // Start with the slice that contains the sample, and include the
         // unfinished slice at the end: a word may have just begun there.
         let firstSlice = max(0, sample) / Self.sliceLength - forgottenSlices
         return levels.dropFirst(firstSlice).allSatisfy { $0 <= limit } && current.level <= limit
     }
+
+    /// True if the last 200 ms are so quiet that no word can reach into them. Only there
+    /// may a recording be cut.
+    public var endsInRealPause: Bool {
+        let latest = levels.suffix(Self.pauseSlices)
+        guard latest.count == Self.pauseSlices, liveSampleCount > 0 else { return false }
+        let average = totalPower / Double(liveSampleCount / Self.sliceLength)
+        let power = latest.reduce(0) { $0 + Self.power($1) } / Double(latest.count)
+        return power <= average * Self.power(-Self.pauseDrop)
+    }
+
+    /// How much certain silence there is from `sample` on, before the first other sound.
+    public func certainSilence(from sample: Int) -> Int {
+        let first = sample / Self.sliceLength - forgottenSlices
+        guard first >= 0 else { return 0 }
+        let silent = levels.dropFirst(first).prefix { $0 <= certainLimit }.count
+        return max(0, (forgottenSlices + first + silent) * Self.sliceLength - sample)
+    }
+
+    /// Anything louder may be a voice.
+    private var certainLimit: Float {
+        min(max(quietest + Self.certainMargin, Self.inaudible), Self.loudestCertainSilence)
+    }
+
+    private static func power(_ level: Float) -> Double { pow(10, Double(level) / 10) }
 
     /// Drops the levels before `sample`, so that a long session stays small.
     public mutating func forget(before sample: Int) {
@@ -103,7 +139,9 @@ public struct SilenceTracker: Sendable {
         // Perfect digital silence is a microphone that is still starting or is
         // muted. It says nothing about how loud the room is.
         guard level > -.infinity else { return }
+        liveSampleCount += Self.sliceLength
         quietest = min(quietest, level)
+        totalPower += Self.power(level)
         background = min(level, background + Self.backgroundRise)
             .clamped(to: Self.backgroundRange)
         if level > background + Self.speechMargin {

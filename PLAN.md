@@ -24,15 +24,34 @@ expand into longer text (snippets).
 
 ```
 press key   -> start recording to a file, start the speech engine
-pause       -> transcribe everything so far as a draft
-release key -> reuse the draft if only silence followed it,
-               otherwise transcribe the whole recording
+pause       -> transcribe the sound since the last cut
+speaks on   -> at the next pause, transcribe both sides of that cut in one piece,
+               until the piece is 10 s long. Then it is a finished clause
+release key -> nothing to do if only silence followed the last piece,
+               otherwise cut at the last good pause and transcribe what follows
+            -> join the clauses, or transcribe the whole recording if in doubt
             -> tidy with fixed rules -> save to history -> insert at cursor
 ```
 
-The draft always covers the recording from its very beginning. Cadence never joins
-separately transcribed pieces, because words can be lost at the joins. If there is
-any doubt that only silence followed the draft, the whole recording is used.
+**Joining clauses** is the owner's decision of 2027-01-01, for `large-v3-turbo` only. With
+`base.en`, every piece still covers the recording from its very beginning. Words can be lost
+at a join, so these rules guard it (`Clauses.swift` and `ClauseJoin.swift`):
+
+- **Cut only in a real pause:** at least 0.3 s, and its last 200 ms at least 20 dB below the
+  recording's average. Every sound belongs to exactly one clause. Only certain silence at the
+  start of a clause is left out.
+- **Keep a clause only if nothing is odd about it:** it has words, not too many for its
+  length, no loop, no stock phrase without a voice, no five words in a row that come twice, and its
+  sentence is finished. At a pause in mid-sentence, turbo once made up the rest from an earlier sentence.
+- **Never cut where the meaning may span the pause:** next to a number, before "wait, no" or
+  "actually", after "the" or a comma, before "and", or next to a word said twice. Both sides
+  are then transcribed again in one piece. A clause with under 0.5 s of speech is too.
+- **As few cuts as possible.** The model mishears more when it gets less of a sentence. While the
+  key is held there is time to transcribe the sentence so far again, so most dictations under
+  10 s get a single cut, at the last good pause.
+- **The text rules run once, over the joined text**, so lists and corrections still work.
+- **At the release, any doubt or failure leads to the whole recording.** That costs the time
+  of the last clause on top, and never a word.
 
 Inside one request, the engine splits a recording of a minute or more into parts and
 decodes them side by side. It may only cut in a real pause
@@ -104,6 +123,27 @@ that the model is loaded as usual. `PreparedWeights.swift` makes the copy in the
 background, and [engine/README.md](engine/README.md) says where it is and when it is
 renewed.
 
+**When nobody spoke.** `large-v3-turbo` writes "Thank you." for silence and noise and is sure
+of it. So if the whole answer is one of a few such stock phrases, Cadence looks for a voice in
+the recording itself (`VoiceCheck.swift`), by its pitch and not its loudness. Without a voice
+nothing is typed and the recording stays in History. Any other text is typed without that
+check, so quiet and whispered words still arrive. Two known limits: a whispered "Thank you"
+alone is only in History, and a cough or hum can pass for a voice. In Live Stream Mode, typing goes on
+after such a phrase and the recording is kept.
+
+The pitch has to hold over 150 ms of sound, where 110 ms used to be enough. That halves how
+often a short noise passes (29% to 16% of 360 one-second clips from ESC-50), but it also leaves
+out more of the very short words. Of 277 stock phrases cut out of read sentences, 32% are missed
+instead of 18%, and 55% instead of 30% when the voice is only 8 dB above the room. That only
+matters when such a phrase is all that was said, and the recording is then in History.
+
+**When the microphone starts late.** macOS needs up to half a second to switch AirPods from
+playing to recording, and delivers nothing or perfect digital silence until then. The pill says
+"Getting ready" and turns to the moving bars with the first real sound. If less than 150 ms of
+real sound arrived before the key was let go, the engine is not asked, nothing is typed, and the
+pill says that the microphone wasn't ready. The microphone is never kept open between dictations
+to avoid this wait.
+
 ## Decisions
 
 | Decision | Reason |
@@ -111,7 +151,9 @@ renewed.
 | Apple silicon only, macOS 15 or later, English only | The engine requires it, and it keeps the first version small |
 | Use `whisper.blood`, fixed at commit `504c2b633eeab9fbd8d55aac74b3d63343b93179` | It is days old, so an unreviewed update could break Cadence |
 | Reach the engine through one small interface | We can replace it without changing the rest of the app |
-| Default to the `base.en` model | Published figures suggest `small.en` misses the 500 ms limit |
+| Default to `large-v3-turbo` with 8-bit weights. Up to 1.0.5 it was `base.en` | It makes far fewer mistakes. Its speed and memory are not measured on a real Mac yet |
+| People who have `base.en` keep dictating with it until the new model is downloaded and prepared. It also steps in if the new one fails | Nobody should have to wait for 874 MB, or be left without dictation |
+| The new model downloads by itself only if **Update automatically** is on, and never over a phone's connection. Otherwise the menu offers it | With that switch off, Cadence promises not to use the network |
 | Tidy text with fixed rules in the standard mode | Rules take almost no time. They remove "um" and "uh" and fix basic punctuation and capitals |
 | Put AI cleanup in an optional Polished mode, off by default | It probably cannot finish within 500 ms |
 | Insert text through Accessibility; paste only where that is unsupported | This leaves the clipboard alone in most apps. When pasting, Cadence restores the clipboard once the app has read the text |
@@ -139,6 +181,17 @@ Two modes, with no model names in Settings: **Default** (best accuracy) and **Ul
 - Aims, not yet proven: under 100 ms from release to text, about 100 to 150 MB of private
   memory at peak and 22 MB idle. Model files read in place do not count toward 1.8 GB.
 - No 2.0 release until Default meets the private accuracy target.
+- Built 2027-01-01: the engine loads large-v3-turbo and encodes only the real sound
+  (`engine/patches/0011` and `0012`). The app uses it as its only model. There is no Ultra Fast switch yet.
+- **Turbo stays the Default and is made faster** (owner, 2027-01-01). Measured on an M5 MacBook Air before working
+  at pauses (commit 55975a2), from release to visible text, middle value and 95th percentile: 161 and 168 ms for
+  1.5 s clips, 316 and 501 ms for 5 s, 693 and 1,118 ms for 15 s, 884 and 1,671 ms for 20 s.
+- Built 2027-01-01: clauses are transcribed at pauses while the key is held. **Not measured on a real Mac yet.**
+  Its accuracy is in the [accuracy lab](bench/accuracy-lab/README.md#joining-clauses-2027-01-01).
+  It cannot reach 100 ms for speech without a pause at the end of a sentence: even a 1.5 s clip takes 161 ms, and the last clause is
+  often longer. Only a dictation that ends in a pause long enough to finish the work can.
+- **No extra warm-up at the key press.** The engine starts at the key press and already runs one full pass on silence
+  before it is ready. Keeping the GPU awake until the release is a separate question (draft PR #75).
 
 ## Build order
 

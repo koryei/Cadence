@@ -8,7 +8,7 @@ struct Report {
     private var sides: [String] { results.sides.map(\.label) }
 
     func markdown() -> String {
-        var parts = [heading(), latency(), stages(), memory(), bursts(), resampling(), accuracy()]
+        var parts = [heading(), latency(), rest(), stages(), memory(), bursts(), resampling(), accuracy()]
         if let reason = results.stoppedEarly { parts.insert("**Stopped early: \(reason)**", at: 1) }
         return parts.filter { !$0.isEmpty }.joined(separator: "\n\n") + "\n"
     }
@@ -54,6 +54,26 @@ struct Report {
         return table(
             "Key release until the text is visible, in ms",
             ["clips", "side", "median", "p95", "max", "count", "failed", "under 500 ms"], rows)
+    }
+
+    /// The wait depends on how much was left to transcribe, and so on the speaker's pauses.
+    private func rest() -> String {
+        let rows = AppTimings.Rest.allCases.flatMap { rest in
+            sides.compactMap { side -> [String]? in
+                let runs = results.speed.filter { $0.kind == .speed && $0.side == side && $0.trace.app.rest == rest }
+                guard !runs.isEmpty else { return nil }
+                let times = runs.compactMap(\.stages.releaseToVisible)
+                return [
+                    rest.rawValue, side, "\(runs.count)",
+                    number(Statistics.median(of: runs.map { $0.trace.app.soundLeft ?? 0 }), 1),
+                    number(Statistics.median(of: times)), number(Statistics.percentile(95, of: times)),
+                    "\(times.count { $0 <= 100 })",
+                ]
+            }
+        }
+        return table(
+            "What was left to transcribe at the release, over all speed clips",
+            ["left", "side", "count", "median sound left (s)", "median ms", "p95 ms", "within 100 ms"], rows)
     }
 
     private func stages() -> String {

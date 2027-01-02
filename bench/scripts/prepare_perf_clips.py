@@ -31,6 +31,12 @@ Derived sets, made from every accuracy clip:
   noise10, noise5   the same clip with cafeteria noise, 10 or 5 dB below the
                     average power of the clip
   quiet12, quiet20  the last word, up to the end, lowered by 12 or 20 dB
+
+The paused set, listed in paused.json: the 1st and 2nd, 3rd and 4th, 5th and 6th clip
+of every speaker, with a pause of 0.6 seconds between them. The pause is the quietest
+tenth of a second of the first clip, over and over, forwards and backwards. Two
+sentences that were never spoken together make a clean test for lost or repeated
+words, but the sentences around a real pause often belong closer together.
 """
 import array
 import concurrent.futures
@@ -48,6 +54,7 @@ from prepare_clips import (  # noqa: E402
 
 SPEED_TARGETS = [5, 15, 20]
 CLIPS_PER_TARGET = 12
+PAUSED_SECONDS = 0.6
 BURST_SECONDS, BURST_RANGE, BURST_WORDS, BURST_CLIPS = 1.5, (1.25, 1.75), 4, 24
 PAUSE, EDGE, EDGE_DROP_DB = 0.1, SAMPLE_RATE * 30 // 1000, 20
 
@@ -99,6 +106,31 @@ def quieten_end(speech, start, gain):
         level = gain if index >= start else full - (full - gain) * done // max(start - ramp_start, 1)
         result[index] = result[index] * level >> UNIT_BITS
     return result
+
+
+def quietest(samples, length):
+    """The quietest stretch of this length, looked for in steps of a quarter of it."""
+    starts = range(0, len(samples) - length + 1, length // 4)
+    return min((samples[start:start + length] for start in starts), key=power)
+
+
+def with_pause(first, second):
+    piece = quietest(first, SAMPLE_RATE // 10)
+    there_and_back = piece + piece[::-1]
+    length = round(PAUSED_SECONDS * SAMPLE_RATE)
+    return first + (there_and_back * (length // len(there_and_back) + 1))[:length] + second
+
+
+def pair_up(clips):
+    """The paused set, from the accuracy clips."""
+    by_speaker = {}
+    for clip in clips:
+        by_speaker.setdefault(clip["speaker"], []).append(clip)
+    return [{"id": f"{first['id']}+{second['id']}", "first": first["id"], "second": second["id"],
+             "speaker": speaker, "split": first["split"],
+             "duration_seconds": round(first["duration_seconds"] + PAUSED_SECONDS + second["duration_seconds"], 3),
+             "transcript": f"{first['transcript']} {second['transcript']}"}
+            for speaker, own in by_speaker.items() for first, second in zip(own[::2], own[1::2])]
 
 
 def derive(name, clip, speech, noise):
@@ -226,6 +258,12 @@ def write_accuracy(librispeech, clip, noise_path, out):
     return digests
 
 
+def write_paused(pair, out):
+    first, second = (samples_of(wav_samples((out / "clean" / f"{pair[part]}.wav").read_bytes()))
+                     for part in ("first", "second"))
+    return write_wav(out / "paused" / f"{pair['id']}.wav", with_pause(first, second).tobytes())
+
+
 def combined(digests):
     """One checksum for a whole derived set, to keep the manifest readable."""
     return hashlib.sha256("\n".join(digests).encode()).hexdigest()
@@ -242,7 +280,7 @@ def main():
     if len(sys.argv) not in (6, 7) or sys.argv[1] != ("build" if len(sys.argv) == 6 else "select"):
         sys.exit(__doc__)
     mode, (librispeech, noise, manifests, out) = sys.argv[1], map(pathlib.Path, sys.argv[2:6])
-    speed_file, accuracy_file = manifests / "speed.json", manifests / "accuracy.json"
+    speed_file, accuracy_file, paused_file = (manifests / f"{name}.json" for name in ("speed", "accuracy", "paused"))
     if mode == "select":
         classic = {clip["id"] for clip in json.loads((manifests / "manifest.json").read_text())["clips"]}
         alignments = read_alignments(pathlib.Path(sys.argv[6]))
@@ -256,7 +294,8 @@ def main():
     else:
         speed, accuracy = json.loads(speed_file.read_text()), json.loads(accuracy_file.read_text())
 
-    for name in ("speed", "clean", *DERIVED):
+    pairs = pair_up(accuracy["clips"])
+    for name in ("speed", "clean", "paused", *DERIVED):
         (out / name).mkdir(parents=True, exist_ok=True)
     # Four at a time keeps a small Mac usable.
     with concurrent.futures.ProcessPoolExecutor(4) as pool:
@@ -264,6 +303,9 @@ def main():
         accuracy_jobs = [pool.submit(write_accuracy, librispeech, clip, noise, out) for clip in accuracy["clips"]]
         speed_digests = [job.result() for job in speed_jobs]
         accuracy_digests = [job.result() for job in accuracy_jobs]
+        # Made from the clean clips, so only once those are there.
+        for pair, digest in zip(pairs, pool.map(write_paused, pairs, [out] * len(pairs))):
+            pair["wav_sha256"] = digest
     derived = {name: combined([digests[name] for digests in accuracy_digests]) for name in DERIVED}
 
     found = [d["wav_sha256"] for d in speed_digests + accuracy_digests]
@@ -274,9 +316,12 @@ def main():
         accuracy["derived_sha256"] = derived
         save(speed_file, speed)
         save(accuracy_file, accuracy)
+        save(paused_file, {"source": accuracy["source"], "clips": pairs})
     else:
         wrong = [clip["id"] for clip, digest in zip(clips, found) if clip["wav_sha256"] != digest]
         wrong += [name for name in DERIVED if derived[name] != accuracy["derived_sha256"][name]]
+        listed = {clip["id"]: clip["wav_sha256"] for clip in json.loads(paused_file.read_text())["clips"]}
+        wrong += [pair["id"] for pair in pairs if listed.get(pair["id"]) != pair["wav_sha256"]]
         if wrong:
             sys.exit(f"these differ from the manifest: {', '.join(wrong)}")
     print(f"{len(speed['clips'])} speed clips and {len(accuracy['clips'])} accuracy clips ready")
