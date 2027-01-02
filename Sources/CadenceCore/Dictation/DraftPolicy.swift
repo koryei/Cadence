@@ -12,6 +12,9 @@ public struct DraftPolicy: Sendable, Equatable {
     /// A longer piece takes long enough that a wasted draft would be felt.
     public var longestPiece = AudioFormat.sampleRate * 60
 
+    /// A piece this long is not transcribed again together with what follows. More would
+    /// hardly help the model, and the engine could still be busy with it at the release.
+    public var enoughContext = AudioFormat.sampleRate * 10
     /// With less loud sound than this, a clause is too short to be heard well on its own.
     public var shortestClause = AudioFormat.sampleRate * 5 / 10
     /// Words in a second. Nobody dictates faster, so more of them are made up.

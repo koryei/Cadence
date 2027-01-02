@@ -384,7 +384,8 @@ public actor DictationSession {
         let silence = dictation.silence
         let rules = engine.hearsClauses ? use.clauseRules : nil
         let start = dictation.clauses.beginNext(
-            speechSamples: silence.speechSampleCount, policy: use.draftPolicy, rules: rules)
+            speechSamples: silence.speechSampleCount, isLast: false, policy: use.draftPolicy,
+            rules: rules)
         let end = dictation.file.sampleCount
         guard end - start <= use.draftPolicy.longestPiece else { return }
         guard let clip = try? writeClip(from: start, of: dictation) else {
@@ -539,7 +540,7 @@ public actor DictationSession {
             return nil
         }
         let start = dictation.clauses.beginNext(
-            speechSamples: silence.speechSampleCount, policy: policy, rules: rules)
+            speechSamples: silence.speechSampleCount, isLast: true, policy: policy, rules: rules)
         guard start > 0, let clip = try? writeClip(from: start, of: dictation) else { return nil }
         defer { try? FileManager.default.removeItem(at: clip.url) }
         guard

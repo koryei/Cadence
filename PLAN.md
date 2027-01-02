@@ -25,9 +25,10 @@ expand into longer text (snippets).
 ```
 press key   -> start recording to a file, start the speech engine
 pause       -> transcribe the sound since the last cut
-speaks on   -> that piece is now a finished clause, and the cut is in the pause
+speaks on   -> at the next pause, transcribe both sides of that cut in one piece,
+               until the piece is 10 s long. Then it is a finished clause
 release key -> nothing to do if only silence followed the last piece,
-               otherwise transcribe the last clause
+               otherwise cut at the last good pause and transcribe what follows
             -> join the clauses, or transcribe the whole recording if in doubt
             -> tidy with fixed rules -> save to history -> insert at cursor
 ```
@@ -44,6 +45,9 @@ at a join, so these rules guard it (`Clauses.swift` and `ClauseJoin.swift`):
 - **Never cut where the meaning may span the pause:** next to a number, before "wait, no" or
   "actually", after "the" or a comma, before "and", or next to a word said twice. Both sides
   are then transcribed again in one piece. A clause with under 0.5 s of speech is too.
+- **As few cuts as possible.** The model mishears more when it gets less of a sentence. While the
+  key is held there is time to transcribe the sentence so far again, so most dictations under
+  10 s get a single cut, at the last good pause.
 - **The text rules run once, over the joined text**, so lists and corrections still work.
 - **At the release, any doubt or failure leads to the whole recording.** That costs the time
   of the last clause on top, and never a word.

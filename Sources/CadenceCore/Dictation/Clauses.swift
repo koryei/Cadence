@@ -18,9 +18,13 @@ public struct ClauseRules: Sendable {
 
 /// The part of a dictation that was transcribed while the person was still speaking.
 ///
-/// At every pause, the sound since the last cut is transcribed. If the person speaks on,
-/// that piece becomes a finished clause, and only what comes after it is left to do. So
-/// the wait after the key is let go depends on the last clause, not on the whole dictation.
+/// At every pause, the sound since the last cut is transcribed. At the release, only what
+/// came after the last good pause is left to do. So the wait depends on the last clause,
+/// not on the whole dictation.
+///
+/// The model hears better the more of a sentence it gets. So while the key is held, a cut
+/// stays open: at the next pause, the sound on both sides of it is transcribed in one
+/// piece. Only once that piece is long enough, or at the release, does a cut become final.
 ///
 /// Every sample belongs to exactly one clause: the next one begins where the one before
 /// it ends. A cut that looks wrong in any way is taken back, and the sound on both sides
@@ -39,8 +43,11 @@ struct Clauses {
 
     /// In order and without gaps, from the beginning of the recording.
     private(set) var finished: [Clause] = []
-    /// The newest piece. It only becomes a finished clause once more is said.
+    /// The newest piece.
     private(set) var latest: Clause?
+    /// The longest piece after the finished ones that could be a clause. The newest may not
+    /// be one, for example if the last pause was in the middle of a sentence.
+    private var candidate: Clause?
 
     /// Up to where the sound needs no further look, unless something new is said.
     var end: Int { latest?.end ?? openStart }
@@ -54,7 +61,7 @@ struct Clauses {
         {
             // Something may span the pause, such as a number. Both are heard again together.
             finished.removeLast()
-            latest = nil
+            (latest, candidate) = (nil, nil)
         } else {
             latest = clause
         }
@@ -62,19 +69,25 @@ struct Clauses {
 
     /// Call when more was said. Decides which cuts to trust.
     ///
+    /// - Parameter isLast: the key was let go, so speed counts now.
     /// - Returns: where the next piece to transcribe begins. 0 is the whole recording.
     mutating func beginNext(
-        speechSamples: Int, policy: DraftPolicy, rules: ClauseRules?
+        speechSamples: Int, isLast: Bool, policy: DraftPolicy, rules: ClauseRules?
     ) -> Int {
         if let rules, let latest, latest.endsInPause, policy.isPlausible(latest),
             rules.mayEnd(latest.transcript.text)
         {
-            finished.append(latest)
+            candidate = latest
         }
         latest = nil
+        if let clause = candidate, isLast || clause.end - clause.start >= policy.enoughContext {
+            finished.append(clause)
+            candidate = nil
+        }
         // A word on its own is easily misheard. It is heard together with what came before.
         while let last = finished.last, speechSamples - last.speechAtEnd < policy.shortestClause {
             finished.removeLast()
+            candidate = nil
         }
         return openStart
     }

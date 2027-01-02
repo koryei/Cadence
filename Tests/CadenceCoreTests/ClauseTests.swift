@@ -8,11 +8,15 @@ import Testing
 /// that begins with "and" belongs to the one before it.
 @Suite(.timeLimit(.minutes(1)))
 struct ClauseTests {
-    private func rig() throws -> Rig {
-        try Rig(
+    /// - Parameter enoughContext: in seconds. With 0, every good cut is final at once.
+    private func rig(enoughContext: Double = 0) throws -> Rig {
+        var policy = DraftPolicy()
+        policy.enoughContext = samples(enoughContext)
+        return try Rig(
             clauseRules: ClauseRules(
                 mayEnd: { $0.hasSuffix(".") },
-                join: { $1.hasPrefix("and") ? nil : $0 + " " + $1 }))
+                join: { $1.hasPrefix("and") ? nil : $0 + " " + $1 }),
+            draftPolicy: policy)
     }
 
     /// Says something, pauses, and returns what the engine is then asked.
@@ -49,6 +53,38 @@ struct ClauseTests {
         let timings = try #require(await rig.history.entries().first).timings
         #expect(timings.clauses == 3 && !timings.usedDraft)
         #expect(rig.folder.files("draft").isEmpty && rig.folder.files("wav").isEmpty)
+    }
+
+    /// The model hears better with more of the sentence, and while the key is held there is
+    /// time for that. So there is one cut, at the last good pause, and not one at each.
+    @Test(arguments: [("One and two.", 4.0), ("One and two,", 2.5)])
+    func onlyTheLastGoodPauseIsCut(second: String, secondsDone: Double) async throws {
+        let rig = try rig(enoughContext: 10)
+        await rig.press()
+        await answer(await say(2, in: rig), "One.", in: rig)
+        let both = await say(1, in: rig)
+        #expect(both.sampleCount > samples(3.5))
+        await answer(both, second, in: rig)
+        rig.microphone.hear(speech(1))
+        rig.session.release()
+        let last = await rig.nextRequest()
+        let left = 5 - secondsDone
+        #expect((samples(left - 0.2)...samples(left + 0.3)).contains(last.sampleCount))
+        last.reply("The end.")
+        #expect(await rig.result() == .inserted)
+        #expect(rig.inserted == [(secondsDone == 4 ? second : "One.") + " The end."])
+    }
+
+    @Test func aLongPieceIsNotTranscribedAgain() async throws {
+        let rig = try rig(enoughContext: 2)
+        await rig.press()
+        await answer(await say(2, in: rig), "One.", in: rig)
+        let second = await say(1, in: rig)
+        #expect(second.sampleCount < samples(1.8))
+        await answer(second, "Two.", in: rig)
+        rig.session.release()
+        await rig.result()
+        #expect(rig.inserted == ["One. Two."])
     }
 
     /// The pieces sent to the engine must hold every sound that is not certain silence.
