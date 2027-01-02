@@ -1,6 +1,7 @@
 import Foundation
+import Synchronization
 
-/// Runs dictations, one at a time, from key press to inserted text.
+/// Runs dictations from key press to inserted text.
 ///
 /// ```
 ///             press                release, cancel or quit,
@@ -18,8 +19,10 @@ import Foundation
 /// recording goes on; processing then only finishes the last ones. The recording of
 /// the whole session still stays on disk until every word of it is stored as text.
 ///
-/// A press during processing is ignored: the pill still says "Processing", and
-/// running a second engine would double the memory used.
+/// Somebody may press the key again while the text before is still being prepared. Their
+/// words must not be lost, so recording starts at once. Everything else waits its turn:
+/// the next dictation gets its engine only when the one before it is over. So there are
+/// never two engines for dictation in memory, and texts arrive in the order they were said.
 public actor DictationSession {
     public struct Dependencies: Sendable {
         public var microphone: any AudioSource
@@ -79,13 +82,7 @@ public actor DictationSession {
         var isInterrupted = false
     }
 
-    private enum Phase {
-        case idle
-        case recording(Dictation)
-        case processing(Dictation)
-    }
-
-    private enum KeyEvent { case press, live(Int32?), release, cancel }
+    private enum KeyEvent { case press(Int), live(Int32?), release, cancel }
 
     /// A shorter press is almost certainly accidental, and the engine tends to
     /// invent words for such short clips.
@@ -98,12 +95,16 @@ public actor DictationSession {
     /// Kept in front of a clause, so that it does not begin in the middle of a sound.
     private static let silenceBeforeClause = AudioFormat.sampleRate * 3 / 10
 
-    /// For one listener. A slow listener skips old states but gets the latest.
-    public nonisolated let states: AsyncStream<DictationState>
-    private let publisher: AsyncStream<DictationState>.Continuation
+    /// For one listener. A slow listener skips old updates but gets the latest.
+    public nonisolated let updates: AsyncStream<DictationUpdate>
+    private let publisher: AsyncStream<DictationUpdate>.Continuation
     private let keys: AsyncStream<KeyEvent>.Continuation
+    private let pressCount = Mutex(0)
     private let use: Dependencies
-    private var phase = Phase.idle
+    /// The dictation whose key is held.
+    private var recorded: Dictation?
+    /// Released but not finished, oldest first. Only the first one is being worked on.
+    private var released: [Dictation] = []
     private var isClosed = false
     private var retries = 0
     private var fileJob: FileJob?
@@ -114,7 +115,7 @@ public actor DictationSession {
 
     public init(_ dependencies: Dependencies) {
         use = dependencies
-        (states, publisher) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(16))
+        (updates, publisher) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(16))
         let (events, keys) = AsyncStream.makeStream(of: KeyEvent.self)
         self.keys = keys
         // One queue keeps a quick tap in order. If press and release were
@@ -131,44 +132,50 @@ public actor DictationSession {
 
     // MARK: - What the app calls
 
-    public nonisolated func press() { keys.yield(.press) }
+    /// Starts a dictation, also while earlier ones are still being processed.
+    ///
+    /// - Returns: the number that `updates` uses for this dictation.
+    @discardableResult
+    public nonisolated func press() -> Int {
+        pressCount.withLock { count in
+            count += 1
+            keys.yield(.press(count))
+            return count
+        }
+    }
     /// Switches the current recording to Live Stream Mode. Nothing said so far is lost.
     ///
     /// - Parameter app: the process number of the app that was in front at the first
     ///   press. If unknown, the words only go to history.
     public nonisolated func goLive(in app: Int32?) { keys.yield(.live(app)) }
     public nonisolated func release() { keys.yield(.release) }
-    /// Stops without inserting. The dictation stays in history.
+    /// Stops the recording without inserting it. If nothing is being recorded, no text
+    /// that is still being prepared is inserted either. Everything stays in history.
     public nonisolated func cancel() { keys.yield(.cancel) }
 
-    /// Call before the app exits. Returns when the current dictation is safe on
+    /// Call before the app exits. Returns when every dictation is safe on
     /// disk. It does not wait for transcription, which can be retried later.
     public func quit() async {
         isClosed = true
-        switch phase {
-        case .idle: break
-        case .recording(let dictation):
-            endRecording(dictation, early: .quit)
-            await dictation.processing?.value
-        case .processing(let dictation):
-            abandon(dictation, .quit)
-            // Once the text is stored, a slow insertion must not hold up quitting.
-            if !dictation.isStored { await dictation.processing?.value }
-        }
+        if let recorded { endRecording(recorded, early: .quit) }
+        released.forEach { abandon($0, .quit) }
+        // Once the text is stored, a slow insertion must not hold up quitting.
+        for dictation in released where !dictation.isStored { await dictation.processing?.value }
         engines.values.forEach { $0.stop() }
         engines = [:]
     }
 
     /// Nothing is being recorded, transcribed or inserted, also not from history.
     public var isIdle: Bool {
-        if case .idle = phase { retries == 0 && fileJob == nil } else { false }
+        !isDictating && retries == 0 && fileJob == nil
     }
+
+    private var isDictating: Bool { recorded != nil || !released.isEmpty }
 
     /// Returns once nothing is being recorded, transcribed or inserted for a
     /// dictation.
     public func waitForDictation() async {
-        while true {
-            if case .idle = phase { return }
+        while isDictating {
             await withCheckedContinuation { waitingForIdle.append($0) }
         }
     }
@@ -236,8 +243,10 @@ public actor DictationSession {
     /// Transcribes a kept recording again. The text goes to history only, since
     /// the cursor has probably moved on. Dictation keeps working meanwhile.
     public func retry(_ id: UUID) async throws -> HistoryEntry {
-        // Its recording is still growing.
-        guard id != current?.id else { throw RetryError.stillRecording }
+        // Its recording is still growing, or about to be transcribed anyway.
+        guard recorded?.id != id, !released.contains(where: { $0.id == id }) else {
+            throw RetryError.stillRecording
+        }
         retries += 1
         defer { retries -= 1 }
         guard var entry = await use.history.entry(id),
@@ -266,23 +275,23 @@ public actor DictationSession {
     // MARK: - Recording
 
     private func handle(_ event: KeyEvent) {
-        switch (event, phase) {
-        case (.press, .idle) where !isClosed:
-            startRecording()
-        case (.live(let app), .recording(let dictation)):
-            startLiveStream(dictation, in: app)
-        case (.release, .recording(let dictation)):
-            endRecording(dictation)
-        case (.cancel, .recording(let dictation)):
-            endRecording(dictation, early: .cancelled)
-        case (.cancel, .processing(let dictation)):
-            abandon(dictation, .cancelled)
-        default:
-            break
+        switch event {
+        case .press(let number):
+            if recorded == nil, !isClosed { startRecording(number) }
+        case .live(let app):
+            if let recorded { startLiveStream(recorded, in: app) }
+        case .release:
+            if let recorded { endRecording(recorded) }
+        case .cancel:
+            if let recorded {
+                endRecording(recorded, early: .cancelled)
+            } else {
+                released.forEach { abandon($0, .cancelled) }
+            }
         }
     }
 
-    private func startRecording() {
+    private func startRecording(_ number: Int) {
         let id = UUID()
         let pressed = use.clock.now
         let url = use.history.newRecordingURL(id)
@@ -290,30 +299,49 @@ public actor DictationSession {
         do {
             file = try RecordingFile(creating: url)
         } catch {
-            publisher.yield(.failed(.storageUnavailable))
+            publish(.failed(.storageUnavailable), number)
             return
         }
         // Before the microphone, which can take a moment to start.
-        publisher.yield(.preparing)
+        publish(.preparing, number)
         let audio: AsyncThrowingStream<[Int16], any Error>
         do {
             audio = try use.microphone.start()
         } catch {
             try? FileManager.default.removeItem(at: url)
-            publisher.yield(.failed(.microphoneUnavailable))
+            publish(.failed(.microphoneUnavailable), number)
             return
         }
 
-        let dictation = Dictation(id: id, date: use.clock.date, pressed: pressed, file: file)
-        phase = .recording(dictation)
+        let dictation = Dictation(
+            id: id, number: number, date: use.clock.date, pressed: pressed, file: file)
+        recorded = dictation
         if let job = fileJob {
             job.isInterrupted = true
             abandon(job.engine)
         }
         dictation.recording = Task { await self.record(audio, into: dictation) }
         // Only now, so that a slow or broken engine cannot delay the recording.
+        if let earlier = released.last {
+            dictation.turn = Task {
+                await earlier.processing?.value
+                self.beginTurn(of: dictation)
+            }
+        } else {
+            beginTurn(of: dictation)
+        }
+    }
+
+    /// Nothing else is being transcribed or inserted from here on, and what is on the
+    /// screen includes the text of the dictation before.
+    private func beginTurn(of dictation: Dictation) {
+        guard !dictation.engine.isAbandoned, !isClosed else { return }
         prepareEngine(for: dictation)
         dictation.cleanUp = use.beginCleanUp?()
+    }
+
+    private func publish(_ state: DictationState, _ number: Int) {
+        publisher.yield(DictationUpdate(dictation: number, state: state))
     }
 
     private func record(
@@ -326,9 +354,10 @@ public actor DictationSession {
                 dictation.live?.hear(samples, &dictation.silence)
                 guard isRecording(dictation) else { continue }
                 // Once there was sound, the person knows that they can speak.
-                publisher.yield(
+                publish(
                     dictation.silence.liveSampleCount > 0
-                        ? .listening(level: dictation.silence.inputLevel) : .preparing)
+                        ? .listening(level: dictation.silence.inputLevel) : .preparing,
+                    dictation.number)
                 if let live = dictation.live {
                     if live.isOver(dictation.silence) { endRecording(dictation) }
                 } else {
@@ -343,26 +372,21 @@ public actor DictationSession {
         if isRecording(dictation) { endRecording(dictation) }
     }
 
-    var isLive: Bool { current?.live != nil }
+    var isLive: Bool { recorded?.live != nil }
 
-    private var current: Dictation? {
-        switch phase {
-        case .idle: nil
-        case .recording(let dictation), .processing(let dictation): dictation
-        }
-    }
-
-    private func isRecording(_ dictation: Dictation) -> Bool {
-        if case .recording(let current) = phase { current === dictation } else { false }
-    }
+    private func isRecording(_ dictation: Dictation) -> Bool { recorded === dictation }
 
     private func endRecording(_ dictation: Dictation, early ending: Ending? = nil) {
         dictation.released = use.clock.now
         use.microphone.stop()
-        phase = .processing(dictation)
-        publisher.yield(.processing)
+        recorded = nil
+        released.append(dictation)
+        publish(.processing, dictation.number)
         if let ending { abandon(dictation, ending) }
-        dictation.processing = Task { await self.process(dictation) }
+        dictation.processing = Task {
+            await dictation.turn?.value
+            await self.process(dictation)
+        }
     }
 
     /// The user cancelled or quit, so the engine's answer is no longer needed.
@@ -446,11 +470,12 @@ public actor DictationSession {
                 await finish(dictation)
             }
         stopEngine(dictation.engine)
-        phase = .idle
-        publisher.yield(result)
+        released.removeAll { $0 === dictation }
+        publish(result, dictation.number)
         waitingForIdle.forEach { $0.resume() }
         waitingForIdle = []
-        await use.history.removeExpiredDaily()
+        // Housekeeping must not delay a dictation that is waiting for its turn.
+        if !isDictating { await use.history.removeExpiredDaily() }
     }
 
     private func wasReady(_ dictation: Dictation) -> Bool {
@@ -670,6 +695,8 @@ public actor DictationSession {
 
     /// Works through the phrases one at a time, so they arrive in order.
     private func typePhrases(of live: LiveStream, in dictation: Dictation) async {
+        // Not before the text of the previous dictation.
+        await dictation.turn?.value
         for await phrase in live.phrases {
             defer { try? FileManager.default.removeItem(at: phrase.url) }
             // After a gap, the whole recording has to be transcribed again anyway.
@@ -864,6 +891,8 @@ private final class EngineSlot {
 /// Everything about the dictation in progress. Used only inside the session.
 private final class Dictation {
     let id: UUID
+    /// The number of its key press.
+    let number: Int
     let date: Date
     let pressed: Duration
     let file: RecordingFile
@@ -871,6 +900,8 @@ private final class Dictation {
     var released = Duration.zero
     var silence = SilenceTracker()
     var recording: Task<Void, Never>?
+    /// Ends when the dictation before this one is over. Nil if there was none.
+    var turn: Task<Void, Never>?
     var processing: Task<Void, Never>?
     /// Tidies this dictation only, using what was on screen at the key press.
     var cleanUp: DictationSession.Dependencies.CleanUp?
@@ -888,8 +919,9 @@ private final class Dictation {
     var isStored = false
     var timings = StageTimings()
 
-    init(id: UUID, date: Date, pressed: Duration, file: RecordingFile) {
+    init(id: UUID, number: Int, date: Date, pressed: Duration, file: RecordingFile) {
         self.id = id
+        self.number = number
         self.date = date
         self.pressed = pressed
         self.file = file

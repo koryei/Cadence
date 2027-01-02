@@ -79,7 +79,7 @@ final class Rig: Sendable {
 
     @discardableResult
     func state(_ matches: (DictationState) -> Bool) async -> DictationState {
-        for await state in session.states where matches(state) { return state }
+        for await update in session.updates where matches(update.state) { return update.state }
         fatalError("The session went away")
     }
 
@@ -584,22 +584,103 @@ struct DictationSessionTests {
         #expect(rig.started.value.withLock { $0.allSatisfy(\.isStopped) })
     }
 
-    @Test func pressWhileProcessingIsIgnoredAndTheNextOneWorks() async throws {
-        let rig = try Rig()
-        await rig.press()
-        rig.microphone.hear(speech(1))
-        rig.session.release()
-        let request = await rig.nextRequest()
-        rig.session.press()
-        rig.session.release()
-        request.reply("first")
-        #expect(await rig.result() == .inserted)
+    // MARK: - The next dictation begins while the last one is still being processed
 
+    /// Says something, lets go, and returns what the engine is then asked.
+    private func dictate(in rig: Rig) async -> FakeEngine.Request {
         await rig.press()
         rig.microphone.hear(speech(1))
         rig.session.release()
+        return await rig.nextRequest()
+    }
+
+    /// - Parameter releasedFirst: the second key press is over before the first text arrives.
+    @Test(arguments: [true, false])
+    func wordsSaidWhileTheLastTextIsPreparedAreNotLost(releasedFirst: Bool) async throws {
+        let rig = try Rig()
+        let first = await dictate(in: rig)
+        await rig.press()
+        rig.microphone.hear(speech(1.2))
+        if releasedFirst {
+            rig.session.release()
+            await rig.state { $0 == .processing }
+        }
+        // Two engines at once would need twice the memory.
+        #expect(rig.started.value.withLock { $0.count } == 1)
+        first.reply("first")
+        #expect(await rig.result() == .inserted)
+        if !releasedFirst { rig.session.release() }
+
+        let second = await rig.nextRequest()
+        #expect(second.sampleCount == 19_200)
+        #expect(first.engine.isStopped)
+        second.reply("second")
+        #expect(await rig.result() == .inserted)
+        #expect(rig.inserted == ["first", "second"])
+        #expect(await rig.history.entries().count == 2)
+        #expect(await rig.session.isIdle)
+    }
+
+    /// The pill shows the newest dictation, so it has to know whose result arrives.
+    @Test func everyUpdateNamesItsDictation() async throws {
+        let rig = try Rig()
+        let first = await dictate(in: rig)
+        #expect(rig.session.press() == 2)
+        for await update in rig.session.updates where update.dictation == 2 { break }
+        first.reply("first")
+        for await update in rig.session.updates where update.state.isFinal {
+            #expect(update == DictationUpdate(dictation: 1, state: .inserted))
+            break
+        }
+        rig.session.cancel()
+        for await update in rig.session.updates where update.state.isFinal {
+            #expect(update.dictation == 2)
+            break
+        }
+    }
+
+    /// Cancelling what is being said must not take back what was said before.
+    @Test func cancellingTheNewDictationKeepsTheOneBefore() async throws {
+        let rig = try Rig()
+        let first = await dictate(in: rig)
+        await rig.press()
+        rig.microphone.hear(speech(1))
+        rig.session.cancel()
+        await rig.state { $0 == .processing }
+        first.reply("first")
+        #expect(await rig.result() == .inserted)
+        #expect(await rig.result() == .savedToHistoryOnly(.cancelled))
+        #expect(rig.inserted == ["first"])
+        #expect(rig.started.value.withLock { $0.count } == 1)
+    }
+
+    @Test func quittingKeepsBothRecordings() async throws {
+        let rig = try Rig()
+        _ = await dictate(in: rig)
+        await rig.press()
+        rig.microphone.hear(speech(2))
+        await rig.session.quit()
+        let disk = try rig.folder.copy()
+        let next = try HistoryStore(directory: disk.url, clock: rig.clock)
+        let entries = await next.entries()
+        #expect(entries.map(\.duration).sorted() == [1, 2])
+        #expect(entries.allSatisfy { $0.outcome == .notTranscribed })
+        #expect(rig.inserted.isEmpty)
+    }
+
+    /// Live Stream Mode types at once, but not in front of the text before it.
+    @Test func aLiveStreamWaitsForTheTextBefore() async throws {
+        let rig = try Rig()
+        let first = await dictate(in: rig)
+        await rig.goLive()
+        rig.microphone.hear(speech(1))
+        rig.session.release()
+        await rig.state { $0 == .processing }
+        #expect(rig.started.value.withLock { $0.count } == 1)
+        first.reply("first")
         await rig.nextRequest().reply("second")
-        await rig.result()
+        #expect(await rig.result() == .inserted)
+        #expect(await rig.result() == .inserted)
         #expect(rig.inserted == ["first", "second"])
     }
 

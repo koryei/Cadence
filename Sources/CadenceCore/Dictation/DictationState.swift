@@ -11,12 +11,35 @@ public enum DictationState: Sendable, Equatable {
     case savedToHistoryOnly(SavedReason)
     case failed(FailureReason)
 
-    /// True when this dictation is over and the next one can start.
+    /// True when this dictation is over.
     public var isFinal: Bool {
         switch self {
         case .preparing, .listening, .processing: false
         case .inserted, .savedToHistoryOnly, .failed: true
         }
+    }
+
+    /// The person expects text at the cursor, and it is not there.
+    public var isMissingText: Bool {
+        switch self {
+        case .failed(.notTranscribed), .failed(.storageUnavailable),
+            .savedToHistoryOnly(.insertionFailed):
+            true
+        default: false
+        }
+    }
+}
+
+/// A new state of one dictation. A new one can begin while the one before is still being
+/// processed, so updates of two dictations may alternate.
+public struct DictationUpdate: Sendable, Equatable {
+    /// The number that `DictationSession.press()` returned. Later presses have higher ones.
+    public let dictation: Int
+    public let state: DictationState
+
+    public init(dictation: Int, state: DictationState) {
+        self.dictation = dictation
+        self.state = state
     }
 }
 
