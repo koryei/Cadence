@@ -28,6 +28,9 @@ public actor DictationSession {
         public var clock: any DictationClock
         /// Starts a fresh engine without waiting for its model to load.
         public var startEngine: @Sendable () throws -> any SpeechEngine
+        /// Called once for each dictation, retry or file, and gives what then starts all
+        /// of its engines. So a change of mode never reaches a dictation under way.
+        public var pinEngine: (@Sendable () -> @Sendable () throws -> any SpeechEngine)?
         /// Tidies a transcript with fixed rules.
         public var cleanUp: @Sendable (String) -> String
         /// Called at each key press, after recording has started, and gives the
@@ -821,7 +824,9 @@ public actor DictationSession {
     }
 
     private func launchEngine(in slot: EngineSlot) throws -> any SpeechEngine {
-        let engine = try use.startEngine()
+        let start = slot.start ?? use.pinEngine?() ?? use.startEngine
+        slot.start = start
+        let engine = try start()
         slot.current = engine
         engines[ObjectIdentifier(engine)] = engine
         return engine
@@ -851,6 +856,7 @@ private enum Ending { case cancelled, quit }
 
 /// The engine currently working for one dictation or retry.
 private final class EngineSlot {
+    var start: (@Sendable () throws -> any SpeechEngine)?
     var current: (any SpeechEngine)?
     var isAbandoned = false
 }

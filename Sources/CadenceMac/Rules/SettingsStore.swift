@@ -2,10 +2,27 @@ import CadenceCore
 import Foundation
 import Synchronization
 
+/// The two ways of turning speech into text. People see only these names.
+public enum DictationMode: String, Codable, Sendable, CaseIterable {
+    /// The more accurate one, and what everybody starts with.
+    case standard = "default"
+    case ultraFast
+
+    public var title: String {
+        switch self {
+        case .standard: "Default"
+        case .ultraFast: "Ultra Fast"
+        }
+    }
+
+    public var other: DictationMode { self == .standard ? .ultraFast : .standard }
+}
+
 /// Starting at login is not here: macOS keeps that setting itself, and the user
 /// can change it in System Settings.
 public struct Settings: Codable, Sendable, Equatable {
     public var hotkey = HotkeyChoice.rightOption
+    public var mode = DictationMode.standard
     /// The user has been through the welcome page.
     public var hasStartedSetup = false
     public var hasFinishedSetup = false
@@ -27,6 +44,7 @@ public struct Settings: Codable, Sendable, Equatable {
     public init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         hotkey = (try? values.decode(HotkeyChoice.self, forKey: .hotkey)) ?? .rightOption
+        mode = (try? values.decode(DictationMode.self, forKey: .mode)) ?? .standard
         hasStartedSetup = (try? values.decode(Bool.self, forKey: .hasStartedSetup)) ?? false
         hasFinishedSetup = (try? values.decode(Bool.self, forKey: .hasFinishedSetup)) ?? false
         updatesAutomatically =

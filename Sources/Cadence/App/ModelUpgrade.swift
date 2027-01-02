@@ -2,8 +2,9 @@ import CadenceCore
 import CadenceMac
 import Foundation
 
-/// Fetches the new speech model for somebody who still has the one of an older version.
-/// Dictation goes on with the old one until the new one is ready.
+/// Fetches the chosen mode's speech model for somebody who so far has only the other
+/// mode's: after an update from an older version, or after switching modes. Dictation goes
+/// on with the model that is there until the new one is ready.
 ///
 /// New users never need this: setup downloads the model while they watch.
 @MainActor

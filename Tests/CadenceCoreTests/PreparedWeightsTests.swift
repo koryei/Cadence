@@ -51,7 +51,7 @@ struct PreparedWeightsTests {
 
     private func weights(free: Int = .max) -> PreparedWeights {
         PreparedWeights(
-            executable: folder.url.appendingPathComponent("engine"), model: model, fallback: older,
+            executable: folder.url.appendingPathComponent("engine"), model: model, standIn: older,
             clock: clock, freeSpace: { _ in free })
     }
 
@@ -211,6 +211,56 @@ struct PreparedWeightsTests {
         try await prepare(weights)
         try put("", at: "crashes-mapped")
         await #expect(throws: EngineError.exited) { try await dictate(weights) }
+        #expect(try await dictate(weights) == "older copied")
+    }
+
+    /// Ultra Fast's model loads quickly by itself, so it serves as soon as it is there.
+    @Test func aQuickModelServesAtOnceAndItsStandInOnlyUntilItArrives() async throws {
+        try put("model zero", at: "ggml-older.bin")
+        let arrived = try Data(contentsOf: model)
+        try FileManager.default.removeItem(at: model)
+        let weights = weights()
+        weights.use(model: model, standIn: older, waitsForFile: false)
+        #expect(try await dictate(weights) == "older copied")
+        try arrived.write(to: model)
+        #expect(try await dictate(weights) == "copied")
+    }
+
+    @Test func switchingModelsUsesTheOtherOneAndKeepsWhatWasPrepared() async throws {
+        try put("model zero", at: "ggml-older.bin")
+        let weights = weights()
+        try await prepare(weights)
+        weights.use(model: older, standIn: model, waitsForFile: false)
+        try await eventually { has("ggml-older.prepared") }
+        #expect(try await dictate(weights) == "older mapped")
+        weights.use(model: model, standIn: older, waitsForFile: true)
+        #expect(try await dictate(weights) == "mapped")
+    }
+
+    @Test func switchingModelsEndsThePreparationOfTheFormerOne() async throws {
+        try put("model zero", at: "ggml-older.bin")
+        try put("", at: "slow")
+        let weights = weights()
+        weights.prepareSoon()
+        try await eventually { has("ggml-test.en.prepared.partial") }
+        try FileManager.default.removeItem(at: folder.url.appendingPathComponent("slow"))
+        weights.use(model: older, standIn: model, waitsForFile: false)
+        try await eventually { has("ggml-older.prepared") }
+        #expect(!has(file.lastPathComponent))
+        #expect(!has("ggml-test.en.prepared.partial"))
+    }
+
+    /// A dictation that replaces its engine must not change models halfway.
+    @Test func anEngineStarterKeepsTheModelItWasTakenFor() async throws {
+        try put("model zero", at: "ggml-older.bin")
+        let weights = weights()
+        // Nothing is prepared here, so the chosen model must not wait for a file.
+        weights.use(model: model, standIn: older, waitsForFile: false)
+        let start = weights.engineStarter()
+        weights.use(model: older, standIn: model, waitsForFile: false)
+        let engine = try start()
+        defer { engine.stop() }
+        #expect(try await engine.transcribe(model, timeout: .seconds(10)).text == "copied")
         #expect(try await dictate(weights) == "older copied")
     }
 

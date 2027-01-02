@@ -21,6 +21,7 @@ final class Rig: Sendable {
         startEngine: (@Sendable () throws -> any SpeechEngine)? = nil,
         beginCleanUp: (@Sendable () -> DictationSession.Dependencies.CleanUp)? = nil,
         startOver: (@Sendable (String) -> (discarded: String, kept: String)?)? = nil,
+        pinEngine: (@Sendable () -> @Sendable () throws -> any SpeechEngine)? = nil,
         clauseRules: ClauseRules? = nil, draftPolicy: DraftPolicy = DraftPolicy(),
         cleanUp: @escaping @Sendable (String) -> String = { $0 }
     ) throws {
@@ -41,6 +42,7 @@ final class Rig: Sendable {
         parts.beginCleanUp = beginCleanUp
         parts.startOver = startOver
         parts.clauseRules = clauseRules
+        parts.pinEngine = pinEngine
         parts.draftPolicy = draftPolicy
         session = DictationSession(parts)
     }
@@ -233,6 +235,36 @@ struct DictationSessionTests {
         #expect(first.engine.isStopped)
         second.reply("hello")
         #expect(await rig.result() == .inserted)
+    }
+
+    /// The mode is read once. A retry after the person has switched keeps the first one.
+    @Test func aDictationKeepsItsEngineChoiceWhenTheEngineIsReplaced() async throws {
+        let (requests, sender) = AsyncStream.makeStream(of: FakeEngine.Request.self)
+        let chosen = Locked("default")
+        let started = Locked<[String]>([])
+        let rig = try Rig(pinEngine: {
+            let pinned = chosen.value.withLock { $0 }
+            return {
+                started.value.withLock { $0.append(pinned) }
+                return FakeEngine(requests: sender)
+            }
+        })
+        var next = requests.makeAsyncIterator()
+        await rig.press()
+        rig.microphone.hear(speech(1))
+        chosen.value.withLock { $0 = "ultra fast" }
+        rig.session.release()
+        await next.next()?.fail(.exited)
+        await next.next()?.reply("hello")
+        #expect(await rig.result() == .inserted)
+        #expect(started.value.withLock { $0 } == ["default", "default"])
+
+        await rig.press()
+        rig.microphone.hear(speech(1))
+        rig.session.release()
+        await next.next()?.reply("again")
+        await rig.result()
+        #expect(started.value.withLock { $0.last } == "ultra fast")
     }
 
     @Test func failedDraftDoesNotAffectTheResult() async throws {
