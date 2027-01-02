@@ -51,6 +51,10 @@ stay light.
 **Example:** we reject a model picker during onboarding, and any setup step
 inside the app that needs a terminal.
 
+The two dictation modes, Default and Ultra Fast, are an approved exception, because no
+single model is both the most accurate and the quickest, and only the person knows which
+matters more to them. Default is chosen out of the box, and neither mode names a model.
+
 The Polished mode switch is an approved exception, because it trades speed for
 quality in a way only the user can judge.
 
@@ -82,3 +86,5 @@ the main loop is solid.
   after setup.
 - 2026-12-30: Recorded the writing switches as exceptions to principle 6, approved by
   the owner.
+- 2027-01-02: Recorded the Default and Ultra Fast modes as an exception to principle 6,
+  approved by the owner.

@@ -35,7 +35,10 @@ release key -> nothing to do if only silence followed the last piece,
             -> tidy with fixed rules -> save to history -> insert at cursor
 ```
 
-**Joining clauses** is the owner's decision of 2027-01-01, for `large-v3-turbo` only. With
+**Joining clauses is switched off for 2.0** (owner, 2027-01-02). On an M5 it did not meet the
+speed targets and once typed words nobody said. The app sets no `clauseRules`, so every
+piece covers the recording from its beginning, in both modes. The code stays for now. What
+follows describes joining as it was built, for `large-v3-turbo` only, by the owner's decision of 2027-01-01. With
 `base.en`, every piece still covers the recording from its very beginning. Words can be lost
 at a join, so these rules guard it (`Clauses.swift` and `ClauseJoin.swift`):
 
@@ -184,9 +187,8 @@ Settings. Default is selected out of the box and the choice is remembered. This 
 earlier plan of one default with no switch. A separate Cohere Nano engine is not part of it. The evidence
 is in [docs/DEFAULT_MODE_BLUEPRINT.md](docs/DEFAULT_MODE_BLUEPRINT.md).
 
-- Default uses large-v3-turbo, encodes only real sound, and transcribes finished clauses at
-  pauses while the key is held. **This lifts the rule above against joining pieces, for
-  Default only**, with tests for lost or repeated words at the joins.
+- Default uses large-v3-turbo and encodes only real sound. Joining finished clauses is
+  switched off for 2.0 (owner, 2027-01-02).
 - A small model marks words keep or drop. Training it is approved.
 - Numbers and symbols may be written as figures. A word may be swapped only for an exact
   sound-alike from the personal dictionary or the words on screen.

@@ -58,8 +58,6 @@ final class Services {
             startEngine: { try weights.startEngine() },
             cleanUp: { vocabulary.clean($0) })
         parts.pinEngine = { weights.engineStarter() }
-        parts.clauseRules = ClauseRules(
-            mayEnd: TranscriptFormatter.mayEndClause, join: TranscriptFormatter.joinClauses)
         parts.startOver = { [settings] in
             settings.current.clearsByVoice ? StartOver.split($0) : nil
         }
