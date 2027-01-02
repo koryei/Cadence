@@ -19,6 +19,10 @@ private final class PretendEngine: SpeechEngine {
         try await Task.sleep(for: delay)
         return Transcript(text: "heard \(count / 1600) tenths")
     }
+    func draft(_ recording: URL, timeout: Duration) async throws -> Transcript {
+        try await transcribe(recording, timeout: timeout)
+    }
+    func abandonDraft() {}
     func stop() {}
 }
 

@@ -167,6 +167,13 @@ final class FakeEngine: SpeechEngine {
         throw EngineError.stopped
     }
 
+    /// Abandoned drafts go on until the test answers them, as with an engine that was quicker.
+    let abandonedDrafts = Mutex(0)
+    func draft(_ recording: URL, timeout: Duration) async throws -> Transcript {
+        try await transcribe(recording, timeout: timeout)
+    }
+    func abandonDraft() { abandonedDrafts.withLock { $0 += 1 } }
+
     func stop() {
         stopped.withLock { $0 = true }
         pending.withLock { $0 }.forEach { $0.yield(.failure(.stopped)) }

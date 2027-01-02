@@ -221,6 +221,39 @@ struct DictationSessionTests {
         #expect(rig.inserted == ["send it please"])
     }
 
+    /// The engine must be free as soon as the draft is useless, and it is not a failure.
+    @Test(arguments: [true, false])
+    func aDraftThatCannotBeUsedIsAbandoned(speaksBeforeRelease: Bool) async throws {
+        let rig = try Rig()
+        await rig.press()
+        rig.microphone.hear(speech(1) + room(0.5))
+        let draft = await rig.nextRequest()
+        #expect(draft.engine.abandonedDrafts.withLock { $0 } == 0)
+        if speaksBeforeRelease {
+            rig.microphone.hear(speech(0.5))
+        } else {
+            rig.microphone.tail.withLock { $0 = speech(0.5) }
+            rig.session.release()
+        }
+        while draft.engine.abandonedDrafts.withLock({ $0 }) == 0 { await Task.yield() }
+        draft.fail(.reported("the draft was abandoned"))
+        if speaksBeforeRelease {
+            // The next pause gets a draft of everything, from the same engine.
+            rig.microphone.hear(room(0.5))
+            let second = await rig.nextRequest()
+            #expect(second.engine === draft.engine && second.sampleCount > 32_000)
+            rig.session.release()
+            second.reply("send it please")
+        } else {
+            let whole = await rig.nextRequest()
+            #expect(whole.engine === draft.engine && whole.sampleCount == 32_000)
+            whole.reply("send it please")
+        }
+        await rig.result()
+        #expect(rig.inserted == ["send it please"])
+        #expect(draft.engine.abandonedDrafts.withLock { $0 } == 1)
+    }
+
     // MARK: - Failures
 
     @Test func engineDeathIsRetriedWithAFreshEngine() async throws {

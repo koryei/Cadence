@@ -402,9 +402,11 @@ public actor DictationSession {
 
     /// Transcribes the sound since the last cut, if the person has paused.
     private func draftIfUseful(_ dictation: Dictation) {
+        abandonUselessDraft(dictation)
         guard !dictation.draftsDisabled, wasReady(dictation), let engine = dictation.engine.current,
             use.draftPolicy.shouldDraft(
-                dictation.silence, draftedSamples: dictation.clauses.end,
+                dictation.silence,
+                draftedSamples: max(dictation.clauses.end, dictation.abandonedUpTo),
                 draftInFlight: dictation.draft != nil)
         else { return }
 
@@ -419,13 +421,18 @@ public actor DictationSession {
             dictation.draftsDisabled = true
             return
         }
+        dictation.draftEnd = end
         dictation.draft = Task {
-            let transcript = try? await engine.transcribe(
+            let transcript = try? await engine.draft(
                 clip.url, timeout: Self.timeout(sampleCount: clip.sampleCount)
             ).checked(against: clip.url)
             dictation.draft = nil
+            dictation.draftEnd = nil
             try? FileManager.default.removeItem(at: clip.url)
-            if let transcript {
+            if dictation.abandonedUpTo == end {
+                // Also if the answer was quicker. The engine is healthy, and the whole
+                // recording is transcribed at the next pause or at the end.
+            } else if let transcript {
                 dictation.clauses.add(
                     .init(
                         start: start, end: end, speechAtEnd: silence.speechSampleCount,
@@ -439,6 +446,23 @@ public actor DictationSession {
                 self.replaceEngine(engine, for: dictation)
             }
         }
+    }
+
+    /// Something that may be a word came after the sound of the draft, so its text can never be
+    /// used (see `DraftPolicy.canUse`). The engine does one thing at a time. Without this, the
+    /// transcription that counts would wait until the useless one is finished.
+    private func abandonUselessDraft(_ dictation: Dictation) {
+        guard let end = dictation.draftEnd, !dictation.silence.isOnlySilence(since: end),
+            // With clauses, a draft is of use even if more words follow it.
+            use.clauseRules == nil || dictation.engine.current?.hearsClauses != true
+        else { return }
+        abandonDraft(dictation)
+    }
+
+    private func abandonDraft(_ dictation: Dictation) {
+        guard let end = dictation.draftEnd, end > dictation.abandonedUpTo else { return }
+        dictation.abandonedUpTo = end
+        dictation.engine.current?.abandonDraft()
     }
 
     /// Puts the sound from `start` until now in a file of its own, for the engine.
@@ -542,6 +566,7 @@ public actor DictationSession {
     /// What was transcribed while the key was held plus the rest, or else the whole
     /// recording in one piece. That is slower and never wrong, so any doubt leads to it.
     private func finalTranscript(of dictation: Dictation) async throws -> Transcript {
+        abandonUselessDraft(dictation)
         // The engine does one thing at a time, so this wait costs nothing.
         await dictation.draft?.value
         if let transcript = await clauseTranscript(of: dictation) { return transcript }
@@ -690,6 +715,8 @@ public actor DictationSession {
             history.phraseURL(id, number: $0)
         }
         dictation.live = live
+        // Phrases are transcribed on their own, and the first would end the draft anyway.
+        abandonDraft(dictation)
         live.typing = Task { await self.typePhrases(of: live, in: dictation) }
     }
 
@@ -908,6 +935,10 @@ private final class Dictation {
     var clauses = Clauses()
     /// Transcribes the sound since the last cut. Nil when none is being made.
     var draft: Task<Void, Never>?
+    /// The draft being made covers the recording up to here. Nil when none is being made.
+    var draftEnd: Int?
+    /// Up to where the last abandoned draft reached. Only new speech is worth another one.
+    var abandonedUpTo = 0
     /// Set once the person has tapped twice.
     var live: LiveStream?
     var draftsDisabled = false

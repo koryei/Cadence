@@ -52,6 +52,27 @@ struct LiveStreamTests {
         #expect(rig.started.value.withLock { $0.count == 1 && $0[0].isStopped })
     }
 
+    /// The engine ends a draft when a phrase arrives. That must not count as a broken engine,
+    /// because replacing it would also end the phrase.
+    @Test func goingLiveDuringADraftKeepsTheEngine() async throws {
+        let rig = try Rig()
+        await rig.press()
+        rig.microphone.hear(speech(0.5) + room(0.4))
+        let draft = await rig.nextRequest()
+        rig.session.goLive(in: 7)
+        await rig.session.waitUntilLive()
+        #expect(draft.engine.abandonedDrafts.withLock { $0 } == 1)
+        draft.fail(.reported("the draft was abandoned"))
+        rig.microphone.hear(phrase)
+        let first = await rig.nextRequest()
+        #expect(first.engine === draft.engine)
+        first.reply("one")
+        rig.session.release()
+        #expect(await rig.result() == .inserted)
+        #expect(rig.inserted == ["one"])
+        #expect(rig.started.value.withLock { $0.count } == 1)
+    }
+
     /// The double tap can be over before wireless headphones have switched on.
     @Test func aMicrophoneThatStartsLateLosesNothingItHeard() async throws {
         let rig = try Rig()

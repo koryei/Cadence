@@ -116,6 +116,16 @@ final class TracedEngine: SpeechEngine {
     }
 
     func transcribe(_ recording: URL, timeout: Duration) async throws -> Transcript {
+        try await timed { try await engine.transcribe(recording, timeout: timeout) }
+    }
+
+    func draft(_ recording: URL, timeout: Duration) async throws -> Transcript {
+        try await timed { try await engine.draft(recording, timeout: timeout) }
+    }
+
+    func abandonDraft() { engine.abandonDraft() }
+
+    private func timed(_ work: () async throws -> Transcript) async throws -> Transcript {
         let started = Clock.now
         var call = 0
         recorder.note(dictation) {
@@ -124,7 +134,7 @@ final class TracedEngine: SpeechEngine {
         }
         microphone.noteDraft(isRunning: true)
         defer { microphone.noteDraft(isRunning: false) }
-        let transcript = try await engine.transcribe(recording, timeout: timeout)
+        let transcript = try await work()
         let ended = Clock.now
         recorder.note(dictation) { $0.engineCalls[call].endedAt = ended }
         return transcript

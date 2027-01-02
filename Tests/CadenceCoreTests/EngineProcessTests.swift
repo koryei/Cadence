@@ -26,6 +26,12 @@ enum FakeEngineScript {
               case "$mode" in
                 crashes) exit 1 ;;
                 hangs) exec sleep 600 ;;
+                drafts)
+                  # Like the real one: the next line, whatever it is, ends the draft.
+                  [ "$verb" = draft ] || exit 1
+                  read -r verb rest
+                  [ "$verb" = abandon ] || exit 1
+                  echo "{\"event\":\"error\",\"id\":$id,\"message\":\"abandoned\"}" ;;
                 garbage) echo 'Segmentation fault' ;;
                 reports) echo "{\"event\":\"error\",\"id\":$id,\"message\":\"bad file\"}" ;;
                 reversed)
@@ -93,6 +99,22 @@ struct EngineProcessTests {
     func failuresAreReported(mode: String, error: EngineError) async throws {
         let engine = try engine(mode)
         await #expect(throws: error) { try await transcribe(engine) }
+    }
+
+    @Test func anAbandonedDraftFailsAndTheEngineGoesOn() async throws {
+        let engine = try engine("drafts")
+        try await engine.waitUntilReady()
+        for _ in 1...2 {
+            let draft = Task { try await engine.draft(recording, timeout: .seconds(10)) }
+            await clock.waitForSleeper()
+            // Ignored until the request is on its way, so ask until it has an effect.
+            let asking = Task {
+                while !Task.isCancelled { engine.abandonDraft(); try await Task.sleep(for: .milliseconds(20)) }
+            }
+            await #expect(throws: EngineError.reported("abandoned")) { try await draft.value }
+            asking.cancel()
+            _ = await asking.result
+        }
     }
 
     @Test func stuckEngineTimesOutAndIsRemoved() async throws {

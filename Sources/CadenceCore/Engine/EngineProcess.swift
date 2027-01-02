@@ -98,6 +98,25 @@ public final class EngineProcess: SpeechEngine, @unchecked Sendable {
     }
 
     public func transcribe(_ recording: URL, timeout: Duration) async throws -> Transcript {
+        try await request("transcribe", recording, timeout: timeout)
+    }
+
+    public func draft(_ recording: URL, timeout: Duration) async throws -> Transcript {
+        try await request("draft", recording, timeout: timeout)
+    }
+
+    public func abandonDraft() {
+        let isSent = state.withLock { state in
+            // While the model loads there is nothing to interrupt.
+            guard state.ending == nil, state.isReady, !state.requests.isEmpty else { return true }
+            return send("abandon\n")
+        }
+        if !isSent { end(.exited) }
+    }
+
+    private func request(
+        _ verb: String, _ recording: URL, timeout: Duration
+    ) async throws -> Transcript {
         // Commands are single lines, so a line break in the path would be read
         // as the start of another command.
         guard !recording.path.contains(where: \.isNewline) else {
@@ -115,7 +134,7 @@ public final class EngineProcess: SpeechEngine, @unchecked Sendable {
                 let id = state.nextID
                 state.nextID += 1
                 state.requests[id] = continuation
-                let command = "transcribe \(id) \(recording.path)\n"
+                let command = "\(verb) \(id) \(recording.path)\n"
                 guard state.isReady else {
                     state.unsent.append(command)
                     return nil

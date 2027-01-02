@@ -9,6 +9,12 @@ public protocol SpeechEngine: AnyObject, Sendable {
     func waitUntilReady() async throws
     /// Transcribes one WAV file. If the timeout passes, the engine is stopped.
     func transcribe(_ recording: URL, timeout: Duration) async throws -> Transcript
+    /// Like `transcribe`, for an answer that may turn out to be useless. Ask for nothing
+    /// else until it has answered or failed: the engine takes any new request as a sign that
+    /// nobody wants the draft any more.
+    func draft(_ recording: URL, timeout: Duration) async throws -> Transcript
+    /// Makes a running draft fail soon, so that the engine is free. Harmless without one.
+    func abandonDraft()
     /// Ends the engine at once. Requests still waiting fail. Safe to repeat.
     func stop()
 }
