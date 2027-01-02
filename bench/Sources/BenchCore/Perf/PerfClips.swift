@@ -28,6 +28,8 @@ public struct AccuracyClip: Codable, Sendable {
 /// The accuracy set and the versions made from it. Each is a folder of its own.
 public enum AccuracySet: String, Codable, Sendable, CaseIterable {
     case clean
+    /// Two clips of one speaker with a pause between them, listed in `paused.json`.
+    case paused
     /// With cafeteria noise, 10 or 5 dB below the speech.
     case noise10, noise5
     /// With the last word lowered by 12 or 20 dB.

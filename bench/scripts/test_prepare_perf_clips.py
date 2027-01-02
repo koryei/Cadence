@@ -31,6 +31,15 @@ class DerivedSets(unittest.TestCase):
         self.assertTrue(clips.has_quiet_edges(pause + word + pause))
         self.assertFalse(clips.has_quiet_edges(pause + word))
 
+    def test_a_pause_adds_silence_and_changes_no_sound(self):
+        hiss = array.array("h", [3, -3, 2, -2] * 800)
+        first, second = tone(16_000, 8_000, 0.1) + hiss, tone(8_000, 8_000, 0.2)
+        joined = clips.with_pause(first, second)
+        pause = joined[len(first):-len(second)]
+        self.assertEqual((joined[:len(first)], joined[-len(second):]), (first, second))
+        self.assertEqual(len(pause), 9_600)
+        self.assertLessEqual(max(map(abs, pause)), 3)
+
     def test_bursts_need_a_pause_on_both_sides(self):
         def timing(last_pause):
             words = [("", 0.0, 0.3), ("A", 0.3, 0.6), ("B", 0.6, 0.9), ("C", 0.9, 1.2), ("D", 1.2, 1.6)]

@@ -27,9 +27,9 @@ private func settings(_ arguments: String...) throws -> PerfSettings {
     #expect(throws: BenchError.self) { try settings("full", "--engine", someFile, "--model", someFile, "--sets", "loud") }
 }
 
-@Test func theQuickRunTakesAboutThreeMinutesAndNeverUsesHeldOutClips() throws {
+@Test func theQuickRunTakesAboutFourMinutesAndNeverUsesHeldOutClips() throws {
     let plan = try PerfPlan(settings("quick", "--engine", "A=\(someFile)", "--engine", "B=\(someFile)", "--model", someFile))
-    #expect(plan.estimatedMinutes().reduce(0) { $0 + $1.minutes } < 3.6)
+    #expect(plan.estimatedMinutes().reduce(0) { $0 + $1.minutes } < 4.6)
     #expect(plan.accuracy.allSatisfy { $0.split == .tune })
     #expect(Set(plan.accuracy.map(\.speaker)).count == 36)
 }

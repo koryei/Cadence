@@ -35,11 +35,13 @@ jobs:
         run: |
           mkdir "$RUNNER_TEMP/real"
           ln "$RUNNER_TEMP/engine-downloads/ggml-large-v3-turbo-q8_0.bin" "$RUNNER_TEMP/real/model.bin"
+          ln "$RUNNER_TEMP/real/model.bin" "$RUNNER_TEMP/real/ggml-large-v3-turbo-q8_0.bin"
           cp "$RUNNER_TEMP/engine-downloads/jfk.wav" "$RUNNER_TEMP/real/speech.wav"
           cp build/engine/whisper_blood "$RUNNER_TEMP/real/engine"
           CADENCE_REAL_ENGINE="$RUNNER_TEMP/real" swift test --filter RealEngineTests 2>&1 | tee "$RUNNER_TEMP/real.log"
           # The test skips itself without these files, which must not pass for a success.
           grep -q 'wordsArriveAndSilenceStaysSilent.* passed' "$RUNNER_TEMP/real.log"
+          grep -q 'clausesGiveTheSameWordsAsTheWholeRecording.* passed' "$RUNNER_TEMP/real.log"
       - run: scripts/build_app.sh --engine build/engine/whisper_blood --test-app
       - run: mkdir -p "$RUNNER_TEMP/screenshots" && scripts/check_app.sh "build/Cadence Test.app" "$RUNNER_TEMP/screenshots"
       # Zipped here, because the upload would drop what makes the files programs.

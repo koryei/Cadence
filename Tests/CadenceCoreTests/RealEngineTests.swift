@@ -55,4 +55,37 @@ struct RealEngineTests {
             #expect(silence.text == "")
         }
     }
+
+    /// The same speech in one piece and clause by clause. Every word must come once, and
+    /// the sound must really have been cut, or this would prove nothing.
+    @Test func clausesGiveTheSameWordsAsTheWholeRecording() async throws {
+        let files = try #require(files)
+        let weights = PreparedWeights(
+            executable: files.appendingPathComponent("engine"),
+            // The name tells the app which model it is, and so whether it may join clauses.
+            model: files.appendingPathComponent("ggml-large-v3-turbo-q8_0.bin"), clock: SystemClock())
+        await weights.prepare()
+        let wav = try Data(contentsOf: files.appendingPathComponent("speech.wav")).dropFirst(44)
+        let words = [Int16](unsafeUninitializedCapacity: wav.count / 2) { buffer, count in
+            count = wav.copyBytes(to: buffer) / 2
+        }
+        let rig = try Rig(
+            startEngine: { try weights.startEngine() },
+            clauseRules: ClauseRules(mayEnd: { !$0.isEmpty }, join: { $0 + " " + $1 }))
+        await rig.press()
+        for _ in 1...2 {
+            rig.microphone.hear(words + room(0.6))
+            // A file appears while a clause is transcribed, and goes when it is done.
+            while rig.folder.files("draft").isEmpty { await Task.yield() }
+            while !rig.folder.files("draft").isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+        }
+        rig.microphone.hear(words)
+        rig.session.release()
+        #expect(await rig.result() == .inserted)
+        let text = rig.inserted.joined()
+        print("Clause by clause: \(text)")
+        #expect(text.components(separatedBy: "what your country can do for you").count == 4)
+        #expect(text.components(separatedBy: "what you can do for your country").count == 4)
+        #expect(try #require(await rig.history.entries().first).timings.clauses ?? 0 > 1)
+    }
 }

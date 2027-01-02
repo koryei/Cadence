@@ -98,7 +98,7 @@ final class Benchmark {
         let model = folder.appendingPathComponent("model.bin")
         try FileManager.default.copyItem(at: side.engine, to: engine)
         try FileManager.default.copyItem(at: side.model, to: model)
-        return Side(label: side.label, engine: engine, worker: side.worker, model: model)
+        return Side(label: side.label, engine: engine, worker: side.worker, model: model, joinsClauses: side.joinsClauses)
     }
 
     private func measureBursts() throws {
@@ -120,7 +120,7 @@ final class Benchmark {
 
     private func measureAccuracy() throws {
         for set in settings.sets {
-            for (index, clip) in plan.accuracy.enumerated() {
+            for (index, clip) in plan.accuracyClips(in: set).enumerated() {
                 let file = WorkerCommand.ClipFile(id: clip.id, path: plan.accuracyFile(clip, in: set).path)
                 for runner in Turns.order(runners, item: index, round: 0) {
                     // One engine for each clip, as in the app.
@@ -130,7 +130,8 @@ final class Benchmark {
                     results.accuracy.append(
                         AccuracyRun(
                             side: runner.side.label, clip: clip.id, set: set, text: text, usedDraft: trace.app.usedDraft,
-                            score: ClipScore(reference: clip.transcript, hypothesis: text), problem: trace.problem))
+                            clauses: trace.app.clauses, score: ClipScore(reference: clip.transcript, hypothesis: text),
+                            problem: trace.problem))
                 }
             }
             say("\(set.rawValue) done")

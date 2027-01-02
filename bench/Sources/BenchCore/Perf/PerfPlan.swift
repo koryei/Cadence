@@ -11,14 +11,16 @@ public struct SpeedClip: Sendable {
 /// Exactly what one run of PerfBench will do, decided before anything starts.
 public struct PerfPlan: Sendable {
     /// Quick runs use fewer long clips, because those take the most time.
-    private static let quickClips = ["1.5": 5, "5": 2, "15": 1, "20": 1, "classic": 4]
+    private static let quickClips = ["1.5": 5, "5": 2, "15": 1, "20": 1, "paused": 1, "classic": 4]
     private static let quickAccuracyClips = 36
+    private static let pausedSpeedClips = 12
     private static let burstsInARow = 6
 
     public let speed: [SpeedClip]
     /// Rows of 1.5 second clips spoken shortly after each other.
     public let burstRows: [[SpeedClip]]
     public let accuracy: [AccuracyClip]
+    private let paused: [AccuracyClip]
     private let settings: PerfSettings
 
     public init(_ settings: PerfSettings) throws {
@@ -38,7 +40,10 @@ public struct PerfPlan: Sendable {
         let half = try AccuracyClip.load(from: settings.manifests.appendingPathComponent("accuracy.json"))
             .filter { $0.split == settings.split }
         accuracy = isQuick ? half.spread(Self.quickAccuracyClips) : half
-        guard !speed.isEmpty, !burstRows.isEmpty, !accuracy.isEmpty else {
+        let pairs = try AccuracyClip.load(from: settings.manifests.appendingPathComponent("paused.json"))
+            .filter { $0.split == settings.split }
+        paused = isQuick ? pairs.spread(Self.quickAccuracyClips / 2) : pairs
+        guard !paused.isEmpty, !speed.isEmpty, !burstRows.isEmpty, !accuracy.isEmpty else {
             throw BenchError("the manifests in \(settings.manifests.path) list too few clips")
         }
     }
@@ -51,6 +56,16 @@ public struct PerfPlan: Sendable {
             groups[name, default: []].append(
                 SpeedClip(group: "\(name) s", clip: clip, file: settings.clips.appendingPathComponent("speed/\(clip.id).wav")))
         }
+        // Never the clips that count as the accuracy result.
+        groups["paused"] = try AccuracyClip.load(from: settings.manifests.appendingPathComponent("paused.json"))
+            .filter { $0.split == .tune }.spread(pausedSpeedClips).map {
+                SpeedClip(
+                    group: "paused",
+                    clip: Clip(
+                        id: $0.id, speaker: $0.speaker, targetSeconds: $0.durationSeconds,
+                        durationSeconds: $0.durationSeconds, transcript: $0.transcript, wavSHA256: ""),
+                    file: settings.clips.appendingPathComponent("paused/\($0.id).wav"))
+            }
         if settings.lengths.contains("classic") {
             groups["classic"] = try ClipManifest.load(from: settings.manifests.appendingPathComponent("manifest.json")).map {
                 SpeedClip(group: "classic", clip: $0, file: settings.classicClips.appendingPathComponent("\($0.id).wav"))
@@ -58,6 +73,8 @@ public struct PerfPlan: Sendable {
         }
         return groups
     }
+
+    public func accuracyClips(in set: AccuracySet) -> [AccuracyClip] { set == .paused ? paused : accuracy }
 
     public func accuracyFile(_ clip: AccuracyClip, in set: AccuracySet) -> URL {
         settings.clips.appendingPathComponent("\(set.rawValue)/\(clip.id).wav")
@@ -69,7 +86,7 @@ public struct PerfPlan: Sendable {
         if settings.parts.contains(.speed) { files += speed.map(\.file) }
         if !settings.parts.isDisjoint(with: [.bursts, .cold]) { files += burstRows.joined().map(\.file) }
         if settings.parts.contains(.accuracy) {
-            files += settings.sets.flatMap { set in accuracy.map { accuracyFile($0, in: set) } }
+            files += settings.sets.flatMap { set in accuracyClips(in: set).map { accuracyFile($0, in: set) } }
         }
         return files.first { !FileManager.default.fileExists(atPath: $0.path) }
     }
@@ -89,7 +106,7 @@ public struct PerfPlan: Sendable {
                 let row = Double(burstRows.joined().count) * 1.5 + Double(burstRows.count) * (0.5 + settings.settleSeconds)
                 return settings.gapsMs.reduce(0) { $0 + row + Double(burstRows.joined().count) * $1 / 1000 } * sides
             case .accuracy:
-                return Double(accuracy.count * settings.sets.count) * 0.6 * sides
+                return Double(settings.sets.reduce(0) { $0 + accuracyClips(in: $1).count }) * 0.6 * sides
             }
         }
         return PerfSettings.Part.allCases.filter(settings.parts.contains).map { ($0, seconds($0) / 60) }
