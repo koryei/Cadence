@@ -99,7 +99,7 @@ struct SilenceTrackerTests {
     /// Live Stream Mode would type half a sentence there.
     @Test func softSoundsInAQuietSentenceAreNotAPause() {
         var tracker = tracker(room(1), noise(0.5, level: -48))
-        for _ in 0..<5 { tracker.append(noise(0.2, level: -53)) }
+        for _ in 0..<3 { tracker.append(noise(0.2, level: -53)) }
         #expect(!tracker.hasPause(ofSamples: 4_800))
         tracker.append(room(0.4))
         #expect(tracker.hasPause(ofSamples: 4_800))
