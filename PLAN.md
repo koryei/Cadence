@@ -187,7 +187,8 @@ Two modes, with no model names in Settings: **Default** (best accuracy) and **Ul
   at pauses (commit 55975a2), from release to visible text, middle value and 95th percentile: 161 and 168 ms for
   1.5 s clips, 316 and 501 ms for 5 s, 693 and 1,118 ms for 15 s, 884 and 1,671 ms for 20 s.
 - Built 2027-01-01: clauses are transcribed at pauses while the key is held. **Not measured on a real Mac yet.**
-  It cannot reach 100 ms for speech without a pause: even a 1.5 s clip takes 161 ms, and the last clause is
+  Its accuracy is in the [accuracy lab](bench/accuracy-lab/README.md#joining-clauses-2027-01-01).
+  It cannot reach 100 ms for speech without a pause at the end of a sentence: even a 1.5 s clip takes 161 ms, and the last clause is
   often longer. Only a dictation that ends in a pause long enough to finish the work can.
 - **No extra warm-up at the key press.** The engine starts at the key press and already runs one full pass on silence
   before it is ready. Keeping the GPU awake until the release is a separate question (draft PR #75).
