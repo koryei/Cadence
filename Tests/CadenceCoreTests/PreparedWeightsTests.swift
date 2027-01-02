@@ -254,6 +254,8 @@ struct PreparedWeightsTests {
     @Test func anEngineStarterKeepsTheModelItWasTakenFor() async throws {
         try put("model zero", at: "ggml-older.bin")
         let weights = weights()
+        // Nothing is prepared here, so the chosen model must not wait for a file.
+        weights.use(model: model, standIn: older, waitsForFile: false)
         let start = weights.engineStarter()
         weights.use(model: older, standIn: model, waitsForFile: false)
         let engine = try start()
