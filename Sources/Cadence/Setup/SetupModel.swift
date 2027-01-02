@@ -21,6 +21,7 @@ final class SetupModel {
         var requestContacts: @MainActor () async -> Void
         var skipContacts: @MainActor () -> Void
         var openSettings: @MainActor (Permissions.SettingsPage) -> Void
+        var mode: @MainActor () -> DictationMode
         var download: @Sendable (@escaping @Sendable (Double) -> Void) async throws -> Void
         var factsChanged: @MainActor () -> Void
         var finish: @MainActor () -> Void
@@ -32,6 +33,8 @@ final class SetupModel {
     var isWaitingForAccessibility = false
     var download = Download.notStarted
     var practiceText = ""
+    /// Decides which file the download page fetches.
+    private(set) var mode: DictationMode
 
     private let actions: Actions
     private var facts: SetupStep.Facts
@@ -43,6 +46,7 @@ final class SetupModel {
         self.facts = facts
         step = SetupStep.next(for: facts) ?? .tryIt
         isMicrophoneDenied = actions.microphone() == .denied
+        mode = actions.mode()
     }
 
     /// Runs while the window is open, because macOS does not reliably say when a
@@ -57,6 +61,13 @@ final class SetupModel {
 
     private func refresh() {
         isMicrophoneDenied = actions.microphone() == .denied
+        // A download under way is for the other mode, so it ends here. What has arrived
+        // of it is kept.
+        if actions.mode() != mode {
+            mode = actions.mode()
+            cancelDownload()
+            download = .notStarted
+        }
         // The model is there before it is ready. Stay until the download task is done.
         guard downloading == nil else { return }
         let latest = actions.facts()
@@ -136,7 +147,7 @@ final class SetupModel {
         case is ModelStore.Failure:
             "The file arrived damaged. Please download it again."
         case ModelDownload.Failure.notEnoughSpace(let needed):
-            "Cadence needs \(needed.formatted(.byteCount(style: .file))) of free space for the speech model. Free up some space, then try again."
+            "Cadence needs \(needed.formatted(.byteCount(style: .file))) of free space for this download. Free up some space, then try again."
         case is ModelDownload.Failure:
             "The download site isn't answering properly. Please try again later."
         default:

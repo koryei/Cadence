@@ -11,10 +11,8 @@ final class Services {
     private let history: HistoryStore
     private let settings: SettingsStore
     private let vocabulary: VocabularyStore
-    private let model: ModelStore
-    private let formerModel: URL
     private let weights: PreparedWeights
-    private let upgrade: ModelUpgrade
+    private let upgrades: [DictationMode: ModelUpgrade]
     private let microphone = Microphone()
     private let inserter: CursorInserter
     private let session: DictationSession
@@ -34,15 +32,18 @@ final class Services {
         let matcher = try? NameMatcher()
         let vocabulary = VocabularyStore(directory: folder.url, matcher: matcher)
         self.vocabulary = vocabulary
-        let model = ModelStore(url: folder.model)
-        self.model = model
         let engine = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/whisper_blood")
         let clock = SystemClock()
-        formerModel = folder.formerModel
+        let mode = settings.current.mode
         let weights = PreparedWeights(
-            executable: engine, model: model.url, fallback: formerModel, clock: clock)
+            executable: engine, model: folder.model(for: mode),
+            standIn: folder.model(for: mode.other), waitsForFile: mode == .standard, clock: clock)
         self.weights = weights
-        upgrade = ModelUpgrade(store: model) { weights.prepareSoon() }
+        upgrades = Dictionary(
+            uniqueKeysWithValues: DictationMode.allCases.map { mode in
+                let store = Self.store(for: mode, in: folder)
+                return (mode, ModelUpgrade(store: store) { weights.prepareSoon() })
+            })
 
         inserter = CursorInserter(
             corrections: CorrectionWatcher(
@@ -56,6 +57,7 @@ final class Services {
             microphone: microphone, inserter: inserter, history: history, clock: clock,
             startEngine: { try weights.startEngine() },
             cleanUp: { vocabulary.clean($0) })
+        parts.pinEngine = { weights.engineStarter() }
         parts.clauseRules = ClauseRules(
             mayEnd: TranscriptFormatter.mayEndClause, join: TranscriptFormatter.joinClauses)
         parts.startOver = { [settings] in
@@ -121,19 +123,19 @@ final class Services {
                 transcribeFiles: { [files] in files.transcribe($0) },
                 transcribing: { [files] in files.current },
                 cancelTranscription: { [files] in files.cancel() },
-                modelUpgrade: { [upgrade] in upgrade.status },
-                downloadModel: { [upgrade] in upgrade.downloadNow() }))
+                mode: { [unowned self] in modeSwitch.mode },
+                // The menu ignores a failure to save: the choice applies all the same.
+                chooseMode: { [unowned self] in try? modeSwitch.choose($0) },
+                modelUpgrade: { [unowned self] in upgradeStatus },
+                downloadModel: { [unowned self] in upgrades[modeSwitch.mode]?.downloadNow() }))
         observers.append(Permissions.onAccessibilityChange { [weak self] in self?.refresh() })
         observers.append(PeopleNames.onChange { [weak self] in self?.loadNames(after: .seconds(5)) })
         loadNames()
         refresh()
         if opensSetup, SetupStep.next(for: facts) != nil { setupWindow.show() }
         updater.start()
-        if model.isInstalled {
-            weights.prepareSoon()
-        } else if hasFormerModel {
-            upgrade.begin(isAutomatic: settings.current.updatesAutomatically)
-        }
+        weights.prepareSoon()
+        fetchChosenModel()
     }
 
     func showMostUsefulWindow() {
@@ -143,7 +145,7 @@ final class Services {
     /// Recordings are on disk from the start, so if something here is stuck,
     /// giving up after a while loses nothing: they are recovered at next launch.
     func finishBeforeQuitting() async {
-        upgrade.stop()
+        upgrades.values.forEach { $0.stop() }
         let work = Task { [session, inserter, updater, weights] in
             weights.stop()
             await session.quit()
@@ -165,11 +167,49 @@ final class Services {
             hasMicrophone: Permissions.microphone == .granted,
             hasAccessibility: Permissions.hasAccessibility,
             hasAnsweredContacts: settings.hasSkippedContacts || PeopleNames.access != .notAsked,
-            hasModel: model.isInstalled || hasFormerModel,
+            hasModel: hasAnyModel,
             hasFinished: settings.hasFinishedSetup)
     }
 
-    private var hasFormerModel: Bool { FileManager.default.fileExists(atPath: formerModel.path) }
+    // MARK: - Modes
+
+    private lazy var modeSwitch = ModeSwitch(settings: settings) { [unowned self] in
+        change(to: $0)
+    }
+
+    private nonisolated static func store(for mode: DictationMode, in folder: AppFolder) -> ModelStore {
+        ModelStore(url: folder.model(for: mode), model: .of(mode))
+    }
+
+    private func store(for mode: DictationMode) -> ModelStore { Self.store(for: mode, in: folder) }
+
+    /// Either mode's model is enough to dictate with.
+    private var hasAnyModel: Bool {
+        DictationMode.allCases.contains { store(for: $0).isInstalled }
+    }
+
+    private func change(to mode: DictationMode) {
+        weights.use(
+            model: folder.model(for: mode), standIn: folder.model(for: mode.other),
+            waitsForFile: mode == .standard)
+        // What has arrived is kept for when that mode is chosen again.
+        upgrades.values.forEach { $0.stop() }
+        fetchChosenModel()
+        refresh()
+    }
+
+    /// With no model at all, setup does the downloading.
+    private func fetchChosenModel() {
+        let mode = modeSwitch.mode
+        guard !store(for: mode).isInstalled, hasAnyModel else { return }
+        upgrades[mode]?.begin(isAutomatic: settings.current.updatesAutomatically)
+    }
+
+    private var upgradeStatus: ModelUpgrade.Status {
+        let mode = modeSwitch.mode
+        guard !store(for: mode).isInstalled else { return .notNeeded }
+        return upgrades[mode]?.status ?? .notNeeded
+    }
 
     private var status: StatusMenu.Status {
         facts.isReady ? .ready(key: monitor.choice.title) : .needsSetup
@@ -249,8 +289,10 @@ final class Services {
             requestContacts: { [unowned self] in await requestContacts() },
             skipContacts: { [settings] in try? settings.update { $0.hasSkippedContacts = true } },
             openSettings: { Permissions.openSettings($0) },
-            download: { [model, weights] progress in
-                try await ModelDownload(store: model).run(progress: progress)
+            mode: { [unowned self] in modeSwitch.mode },
+            download: { [folder, settings, weights] progress in
+                let store = Self.store(for: settings.current.mode, in: folder)
+                try await ModelDownload(store: store).run(progress: progress)
                 progress(1)
                 // Without this, the first dictation would load the model the slow way.
                 await weights.prepare()
@@ -265,6 +307,7 @@ final class Services {
 
     private var generalActions: GeneralSettings.Actions {
         .init(
+            modeSwitch: modeSwitch,
             setHotkey: { [unowned self] choice in
                 monitor.choice = choice
                 try settings.update { $0.hotkey = choice }

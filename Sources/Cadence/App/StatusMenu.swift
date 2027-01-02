@@ -19,6 +19,8 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         /// The name of the dropped file being transcribed, if there is one.
         var transcribing: @MainActor () -> String?
         var cancelTranscription: @MainActor () -> Void
+        var mode: @MainActor () -> DictationMode
+        var chooseMode: @MainActor (DictationMode) -> Void
         var modelUpgrade: @MainActor () -> ModelUpgrade.Status
         var downloadModel: @MainActor () -> Void
     }
@@ -62,6 +64,14 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             menu.addItem(note("Transcribing \(name)"))
             menu.addItem(entry("Cancel Transcription", #selector(cancelTranscription)))
         }
+        menu.addItem(.separator())
+        menu.addItem(.sectionHeader(title: "Mode"))
+        for mode in DictationMode.allCases {
+            let item = entry(mode.title, #selector(chooseMode))
+            item.representedObject = mode
+            item.state = mode == actions.mode() ? .on : .off
+            menu.addItem(item)
+        }
         addModelUpgrade(to: menu)
         menu.addItem(.separator())
 
@@ -87,7 +97,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             break
         case .downloading(let progress):
             let percent = progress.formatted(.percent.precision(.fractionLength(0)))
-            menu.addItem(note("Downloading a more accurate speech model: \(percent)"))
+            menu.addItem(note("Downloading \(actions.mode().title) mode: \(percent)"))
         case .offered:
             menu.addItem(downloadEntry(nil))
         case .waitingForConnection:
@@ -98,8 +108,9 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     }
 
     private func downloadEntry(_ detail: String?) -> NSMenuItem {
-        let size = SpeechModel.standard.size.formatted(.byteCount(style: .file))
-        let item = entry("Download More Accurate Speech Model (\(size))", #selector(downloadModel))
+        let mode = actions.mode()
+        let size = SpeechModel.of(mode).size.formatted(.byteCount(style: .file))
+        let item = entry("Download \(mode.title) Mode (\(size))", #selector(downloadModel))
         item.subtitle = detail
         return item
     }
@@ -130,6 +141,10 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     }
     @objc private func cancelTranscription() { actions.cancelTranscription() }
     @objc private func downloadModel() { actions.downloadModel() }
+    @objc private func chooseMode(_ item: NSMenuItem) {
+        guard let mode = item.representedObject as? DictationMode else { return }
+        actions.chooseMode(mode)
+    }
     @objc private func openSetup() { actions.openSetup() }
     @objc private func openHistory() { actions.openHistory() }
     @objc private func openSettings() { actions.openSettings() }

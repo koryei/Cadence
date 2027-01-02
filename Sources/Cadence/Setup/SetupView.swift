@@ -70,8 +70,8 @@ struct SetupView: View {
             }
         case .model:
             SetupPage(
-                symbol: "arrow.down.circle", title: "Download the speech model",
-                text: "Cadence needs one \(SpeechModel.standard.size.formatted(.byteCount(style: .file))) file to understand speech. After this, it uses the internet only to look for new versions, which you can switch off."
+                symbol: "arrow.down.circle", title: "One download to go",
+                text: "Cadence needs one \(SpeechModel.of(model.mode).size.formatted(.byteCount(style: .file))) file to understand speech. After this, it uses the internet only to look for new versions, which you can switch off."
             ) {
                 DownloadControls(
                     state: model.download, start: model.startDownload, cancel: model.cancelDownload)

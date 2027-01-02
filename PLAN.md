@@ -151,8 +151,8 @@ to avoid this wait.
 | Apple silicon only, macOS 15 or later, English only | The engine requires it, and it keeps the first version small |
 | Use `whisper.blood`, fixed at commit `504c2b633eeab9fbd8d55aac74b3d63343b93179` | It is days old, so an unreviewed update could break Cadence |
 | Reach the engine through one small interface | We can replace it without changing the rest of the app |
-| Default to `large-v3-turbo` with 8-bit weights. Up to 1.0.5 it was `base.en` | It makes far fewer mistakes. Its speed and memory are not measured on a real Mac yet |
-| People who have `base.en` keep dictating with it until the new model is downloaded and prepared. It also steps in if the new one fails | Nobody should have to wait for 874 MB, or be left without dictation |
+| Default mode uses `large-v3-turbo` with 8-bit weights; Ultra Fast uses `base.en`, which versions up to 1.0.5 used | Turbo makes far fewer mistakes; `base.en` is much quicker. Neither mode's speed and memory are fully measured on a real Mac |
+| While the chosen mode's model is not ready, the other mode's serves if it is there. Somebody updating keeps dictating with `base.en` until turbo is downloaded and prepared; it also steps in if turbo fails | Nobody should have to wait for 874 MB, or be left without dictation |
 | The new model downloads by itself only if **Update automatically** is on, and never over a phone's connection. Otherwise the menu offers it | With that switch off, Cadence promises not to use the network |
 | Tidy text with fixed rules in the standard mode | Rules take almost no time. They remove "um" and "uh" and fix basic punctuation and capitals |
 | Put AI cleanup in an optional Polished mode, off by default | It probably cannot finish within 500 ms |
@@ -167,10 +167,13 @@ to avoid this wait.
 | Trust the signature, not the site | An update is installed only if it is signed with the certificate of the running app, so taking over the site or the downloads is not enough |
 | Sign every release with the same free, self-made certificate | Intended to keep Accessibility permission across updates. Must be tested |
 
-### Default mode for 2.0 (owner, 2027-01-01)
+### Default and Ultra Fast in 2.0 (owner, 2027-01-01)
 
-Two modes, with no model names in Settings: **Default** (best accuracy) and **Ultra Fast**
-(the `base.en` engine). The evidence is in [docs/DEFAULT_MODE_BLUEPRINT.md](docs/DEFAULT_MODE_BLUEPRINT.md).
+Exactly two modes, with no model names anywhere in the interface: **Default** (best accuracy,
+large-v3-turbo) and **Ultra Fast** (`base.en`, read in place). One switch, in the menu bar and in
+Settings. Default is selected out of the box and the choice is remembered. This replaces the
+earlier plan of one default with no switch. A separate Cohere Nano engine is not part of it. The evidence
+is in [docs/DEFAULT_MODE_BLUEPRINT.md](docs/DEFAULT_MODE_BLUEPRINT.md).
 
 - Default uses large-v3-turbo, encodes only real sound, and transcribes finished clauses at
   pauses while the key is held. **This lifts the rule above against joining pieces, for
@@ -182,7 +185,7 @@ Two modes, with no model names in Settings: **Default** (best accuracy) and **Ul
   memory at peak and 22 MB idle. Model files read in place do not count toward 1.8 GB.
 - No 2.0 release until Default meets the private accuracy target.
 - Built 2027-01-01: the engine loads large-v3-turbo and encodes only the real sound
-  (`engine/patches/0011` and `0012`). The app uses it as its only model. There is no Ultra Fast switch yet.
+  (`engine/patches/0011` and `0012`). Default uses this model.
 - **Turbo stays the Default and is made faster** (owner, 2027-01-01). Measured on an M5 MacBook Air before working
   at pauses (commit 55975a2), from release to visible text, middle value and 95th percentile: 161 and 168 ms for
   1.5 s clips, 316 and 501 ms for 5 s, 693 and 1,118 ms for 15 s, 884 and 1,671 ms for 20 s.
@@ -192,6 +195,10 @@ Two modes, with no model names in Settings: **Default** (best accuracy) and **Ul
   often longer. Only a dictation that ends in a pause long enough to finish the work can.
 - **No extra warm-up at the key press.** The engine starts at the key press and already runs one full pass on silence
   before it is ready. Keeping the GPU awake until the release is a separate question (draft PR #75).
+- Built 2027-01-01: the Ultra Fast switch. **Not tried on a real Mac yet.** Only the chosen mode's
+  model is downloaded; either one alone is enough to dictate. While the chosen one is on its way,
+  the other one serves. A dictation keeps the mode it started in, and engines still run only
+  while they work, so no two models are held for dictation.
 
 ## Build order
 
