@@ -146,6 +146,34 @@ class SessionTest(unittest.TestCase):
         for number, path in enumerate(order, 1):
             self.assert_result(session.ask(number, path), number, path)
 
+    def test_a_draft_says_the_same_as_a_transcription(self):
+        session = self.start()
+        for number, path in enumerate((options.first, self.long, options.second), 1):
+            session.send(f"draft {number} {path}")
+            self.assert_result(session.event(), number, path)
+
+    def test_an_abandoned_draft_leaves_no_trace(self):
+        session = self.start()
+        number = 0
+        # At different moments, to stop it while it listens and while it writes.
+        for delay in (0.02, 0.1, 0.3):
+            number += 1
+            session.send(f"draft {number} {self.long}")
+            time.sleep(delay)
+            session.send("abandon")
+            self.assert_error(session.event(), number)
+            for path in (options.first, options.second):
+                number += 1
+                self.assert_result(session.ask(number, path), number, path)
+        # The next request ends a draft too, and is answered itself.
+        session.send(f"draft 98 {self.long}")
+        time.sleep(0.1)
+        self.assert_error(session.ask(99, options.first), 98)
+        self.assert_result(session.event(), 99, options.first)
+        # With no draft to abandon, the line means nothing.
+        session.send("abandon")
+        self.assert_result(session.ask(100, options.second), 100, options.second)
+
     def test_path_with_spaces(self):
         path = self.folder / "two  spaces and one.wav"
         shutil.copy(options.first, path)

@@ -15,6 +15,7 @@ import json
 import re
 import subprocess
 import tempfile
+import time
 import unittest
 import wave
 from pathlib import Path
@@ -100,6 +101,30 @@ class TurboTest(unittest.TestCase):
                 heard = " ".join(answer["text"].split())
                 self.assertEqual(heard, " ".join("".join(w["text"] for w in pieces[name]["real"]).split()))
                 print(f"session, {name}: encode {answer['encode_ms']} ms, decode {answer['decode_ms']} ms (on this machine)")
+            # A draft says the same. An abandoned one ends early and changes nothing that follows.
+            whole = self.path(pieces["whole"])
+
+            def ask(line, pause=0.0):
+                session.stdin.write(line + "\n")
+                session.stdin.flush()
+                time.sleep(pause)
+
+            started = time.monotonic()
+            ask(f"draft 10 {whole}")
+            answer = json.loads(session.stdout.readline())
+            full_time = time.monotonic() - started
+            want = " ".join("".join(w["text"] for w in pieces["whole"]["real"]).split())
+            self.assertEqual(" ".join(answer.get("text", "").split()), want, answer)
+            ask(f"draft 11 {whole}", pause=full_time / 10)
+            abandoned = time.monotonic()
+            ask("abandon")
+            answer = json.loads(session.stdout.readline())
+            print(f"a draft took {full_time * 1000:.0f} ms, and abandoning one "
+                  f"{(time.monotonic() - abandoned) * 1000:.0f} ms (on this machine)")
+            self.assertEqual((answer["event"], answer["id"]), ("error", 11), answer)
+            ask(f"transcribe 12 {whole}")
+            answer = json.loads(session.stdout.readline())
+            self.assertEqual(" ".join(answer.get("text", "").split()), want, answer)
             print(f"memory footprint of the session: {footprint(session.pid)} (on this machine)", flush=True)
             session.stdin.close()
             self.assertEqual(session.wait(timeout=TIMEOUT), 0)

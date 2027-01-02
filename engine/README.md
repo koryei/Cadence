@@ -176,6 +176,21 @@ wherever the sound looks at the silence behind it, it finds the kept values.
   listens to, and 7 MB of smaller ones. A session on GitHub's virtual Mac had a footprint of 93 MB,
   which is encouraging but proves nothing about a real one.
 
+**`patches/0013-abandon-drafts.patch`** lets the engine give up work that nobody needs any more.
+
+While the key is held, Cadence transcribes at every pause, in case the person is finished. If they
+speak on, that draft is useless. But the engine does one thing at a time, so the transcription that
+counts used to wait until the draft was done.
+
+- **`draft ID PATH`** does the same as `transcribe ID PATH` and gives the same text. It is given up,
+  with an error line, as soon as another line arrives. So send nothing while its answer is wanted.
+- **`abandon`** is such a line. It asks for nothing itself and has no answer.
+- **How fast it stops:** the GPU cannot stop work it has begun. So a draft hands over one encoder
+  layer at a time, with one more waiting so that the GPU never pauses. An abandoned draft still
+  finishes those two, or the decoder steps in the queue.
+- **`transcribe` is unchanged:** it hands over the whole encoder at once, as before.
+- **Speed on a real Mac is not measured yet.**
+
 [The blueprint](../docs/DEFAULT_MODE_BLUEPRINT.md#7-how-step-4-would-work) says what comes next.
 
 ## Build it

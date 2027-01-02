@@ -37,7 +37,8 @@ release key -> nothing to do if only silence followed the last piece,
 
 **Joining clauses is switched off for 2.0** (owner, 2027-01-02). On an M5 it did not meet the
 speed targets and once typed words nobody said. The app sets no `clauseRules`, so every
-piece covers the recording from its beginning, in both modes. The code stays for now. What
+piece covers the recording from its beginning, in both modes. Once more is said, such a
+piece is useless, and the engine is told to abandon it. The code for joining stays for now. What
 follows describes joining as it was built, for `large-v3-turbo` only, by the owner's decision of 2027-01-01. With
 `base.en`, every piece still covers the recording from its very beginning. Words can be lost
 at a join, so these rules guard it (`Clauses.swift` and `ClauseJoin.swift`):
@@ -118,6 +119,8 @@ whisper_blood session MODEL
   app:    transcribe 1 /path/to/recording.wav
   engine: {"event":"result","id":1,"text":"...","no_speech":0.02,"hit_limit":false}
   engine: {"event":"error","id":1,"message":"..."}     (instead of a result)
+  app:    draft 2 /path/to/recording.wav     (the same, but given up at the next line)
+  app:    abandon                            (such a line; it has no answer)
 ```
 
 When its input closes, including when the app crashes, the engine exits.
