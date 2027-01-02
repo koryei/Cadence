@@ -85,6 +85,15 @@ final class Rig: Sendable {
 
     var wasEngineAsked: Bool { started.value.withLock { $0.contains(where: \.wasAsked) } }
     var inserted: [String] { inserter.inserted.withLock { $0 } }
+    var warmed: Int { started.value.withLock { $0 }.reduce(0) { $0 + $1.warmed.withLock { $0 } } }
+
+    /// One piece of sound. Returns once the session is done with it.
+    func hearPiece(_ samples: [Int16] = speech(0.1)) async {
+        microphone.hear(samples)
+        await state { if case .listening = $0 { true } else { false } }
+        // The session does the rest without a break, so it is over when this is answered.
+        _ = await session.isLive
+    }
 }
 
 extension DictationSession {
@@ -254,6 +263,53 @@ struct DictationSessionTests {
         await rig.result()
         #expect(rig.inserted == ["send it please"])
         #expect(draft.engine.abandonedDrafts.withLock { $0 } == 1)
+    }
+
+    // MARK: - Keeping the engine warm
+
+    @Test func theEngineIsKeptWarmOnlyWhileTheKeyIsHeld() async throws {
+        let rig = try Rig()
+        await rig.press()
+        await rig.hearPiece()
+        await rig.hearPiece()
+        #expect(rig.warmed == 1)
+        rig.clock.advance(by: DictationSession.warmingPause)
+        await rig.hearPiece()
+        #expect(rig.warmed == 2)
+
+        // What is still in the microphone at the release is no reason for more.
+        rig.microphone.tail.withLock { $0 = speech(0.1) }
+        rig.clock.advance(by: .seconds(1))
+        rig.session.release()
+        await rig.nextRequest().reply("hello")
+        #expect(await rig.result() == .inserted)
+        rig.clock.advance(by: .seconds(60))
+        #expect(rig.warmed == 2)
+    }
+
+    @Test func aRunningDraftIsNotDisturbedByWarming() async throws {
+        let rig = try Rig()
+        await rig.press()
+        rig.microphone.hear(speech(1) + room(0.5))
+        let draft = await rig.nextRequest()
+        let before = rig.warmed
+        rig.clock.advance(by: .seconds(1))
+        await rig.hearPiece(room(0.1))
+        #expect(rig.warmed == before)
+        draft.reply("hello")
+        rig.session.release()
+        #expect(await rig.result() == .inserted)
+    }
+
+    @Test func thereIsNoWarmingInLiveStreamMode() async throws {
+        let rig = try Rig()
+        await rig.press()
+        await rig.hearPiece()
+        rig.session.goLive(in: 7)
+        await rig.session.waitUntilLive()
+        rig.clock.advance(by: .seconds(1))
+        await rig.hearPiece()
+        #expect(rig.warmed == 1)
     }
 
     // MARK: - Failures

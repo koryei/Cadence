@@ -88,6 +88,9 @@ public actor DictationSession {
     /// invent words for such short clips.
     private static let shortestDictation = AudioFormat.sampleRate * 3 / 10
 
+    /// On the M5, asking more often or for more work did not help.
+    static let warmingPause = Duration.milliseconds(500)
+
     /// With less real sound than this, the microphone was not ready in time. No word is
     /// this short, and the engine would only make one up.
     private static let leastLiveSound = AudioFormat.sampleRate * 15 / 100
@@ -279,7 +282,11 @@ public actor DictationSession {
         case .press(let number):
             if recorded == nil, !isClosed { startRecording(number) }
         case .live(let app):
-            if let recorded { startLiveStream(recorded, in: app) }
+            if let recorded {
+                // Even if the switch fails, no key is held from here on.
+                recorded.isHandsFree = true
+                startLiveStream(recorded, in: app)
+            }
         case .release:
             if let recorded { endRecording(recorded) }
         case .cancel:
@@ -362,6 +369,7 @@ public actor DictationSession {
                     if live.isOver(dictation.silence) { endRecording(dictation) }
                 } else {
                     draftIfUseful(dictation)
+                    keepEngineWarm(for: dictation)
                 }
             }
         } catch {
@@ -396,6 +404,20 @@ public actor DictationSession {
         dictation.engine.isAbandoned = true
         dictation.live?.permit.revoke()
         stopEngine(dictation.engine)
+    }
+
+    /// The graphics processor slows down while it waits for the person to finish speaking. A
+    /// tiny job now and then keeps it quick for the real work.
+    ///
+    /// Paced by the audio that arrives, so there is no timer, and it ends with the key. Live
+    /// Stream Mode can last minutes, so it gets none.
+    private func keepEngineWarm(for dictation: Dictation) {
+        guard !dictation.isHandsFree, dictation.draft == nil, let engine = dictation.engine.current
+        else { return }
+        let now = use.clock.now
+        if let last = dictation.lastWarmed, now - last < Self.warmingPause { return }
+        dictation.lastWarmed = now
+        engine.keepWarm()
     }
 
     // MARK: - Drafts
@@ -943,6 +965,8 @@ private final class Dictation {
     var live: LiveStream?
     var draftsDisabled = false
     var engineReplaced = false
+    var isHandsFree = false
+    var lastWarmed: Duration?
     var ending: Ending?
     /// Why recording stopped before the user let go.
     var problem: String?

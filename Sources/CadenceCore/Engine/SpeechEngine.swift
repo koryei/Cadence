@@ -15,6 +15,9 @@ public protocol SpeechEngine: AnyObject, Sendable {
     func draft(_ recording: URL, timeout: Duration) async throws -> Transcript
     /// Makes a running draft fail soon, so that the engine is free. Harmless without one.
     func abandonDraft()
+    /// Gives an idle engine a little work, so that it stays quick. Returns at once, and
+    /// nothing is reported if it cannot be done.
+    func keepWarm()
     /// Ends the engine at once. Requests still waiting fail. Safe to repeat.
     func stop()
 }

@@ -401,9 +401,11 @@ The owner's list of 2026-12-30. Start once the M4 Pro and M5 runs are done. Each
 show its gain without breaking the targets: under 80 ms burst p95, at most 200 MB peak
 memory (tighter than the 250 MB above), about 22 MB idle, and no worse word error rate.
 
-1. **Keep the GPU awake while the key is held.** PR #43 adds the engine request; nothing
-   sends it yet. One ping at key press is not enough: the engine already runs on silence
-   then, and the GPU rests again while the person speaks. Measure repeated warming.
+1. **Keep the GPU awake while the key is held.** On trial for 2.0: one job of
+   about 0.6 ms every 500 ms, paced by the incoming audio and only to an idle engine. It ends
+   with the key and never runs while idle or in Live Stream Mode. With the engine alone it saved
+   about 9 ms with `base.en` on the M5
+   ([results](bench/results/m5-overnight-2026-12-31.md)). Its effect on the battery is unmeasured.
 2. **Choose the next token on the GPU** instead of copying the scores back each step.
    Profile first: the 16% overhead figure has not been measured. PR #24 touches the same
    loop.

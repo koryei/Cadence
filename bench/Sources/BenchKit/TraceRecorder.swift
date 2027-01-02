@@ -124,6 +124,7 @@ final class TracedEngine: SpeechEngine {
     }
 
     func abandonDraft() { engine.abandonDraft() }
+    func keepWarm() { engine.keepWarm() }
 
     private func timed(_ work: () async throws -> Transcript) async throws -> Transcript {
         let started = Clock.now

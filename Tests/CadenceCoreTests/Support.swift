@@ -173,6 +173,8 @@ final class FakeEngine: SpeechEngine {
         try await transcribe(recording, timeout: timeout)
     }
     func abandonDraft() { abandonedDrafts.withLock { $0 += 1 } }
+    let warmed = Mutex(0)
+    func keepWarm() { warmed.withLock { $0 += 1 } }
 
     func stop() {
         stopped.withLock { $0 = true }

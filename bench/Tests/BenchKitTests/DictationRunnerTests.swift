@@ -23,6 +23,7 @@ private final class PretendEngine: SpeechEngine {
         try await transcribe(recording, timeout: timeout)
     }
     func abandonDraft() {}
+    func keepWarm() {}
     func stop() {}
 }
 

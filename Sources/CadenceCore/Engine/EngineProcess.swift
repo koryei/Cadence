@@ -114,6 +114,16 @@ public final class EngineProcess: SpeechEngine, @unchecked Sendable {
         if !isSent { end(.exited) }
     }
 
+    public func keepWarm() {
+        state.withLock { state in
+            // A loading or working engine is busy already. A real request would have to wait,
+            // and a draft would end, because any new line abandons it.
+            guard state.isReady, state.ending == nil, state.requests.isEmpty else { return }
+            // It only saves time, so a failure is left for a real request to find.
+            _ = send("warm 1\n")
+        }
+    }
+
     private func request(
         _ verb: String, _ recording: URL, timeout: Duration
     ) async throws -> Transcript {
