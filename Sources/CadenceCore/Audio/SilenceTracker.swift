@@ -11,26 +11,21 @@ import Foundation
 ///
 /// Levels are in decibels relative to the loudest possible sound: 0 is the
 /// maximum, normal speech is around -25 and a quiet room is around -60.
-///
-/// The first question is asked twice: of plain loudness, and of a "sharpened" one in which
-/// low sounds count for less. The hum of a room is mostly low and a whisper is mostly hiss,
-/// so the second hears whispers that the first takes for a pause. Either may say "speech".
-/// `bench/accuracy-lab/README.md` has the figures.
 public struct SilenceTracker: Sendable {
     private static let sliceLength = AudioFormat.sampleRate / 50
 
-    /// Speech starts at least this much louder than the background.
+    /// Speech is at least this much louder than the background.
     private static let speechMargin: Float = 9
-    /// Within a moment of other speech, this is enough. The soft sounds of a quiet voice
-    /// would otherwise look like a pause in the middle of a sentence.
-    private static let speechGoesOnMargin: Float = 5
-    private static let speechGoesOnSlices = 15
-    /// The start is judged over 100 ms, because the noise of a room jumps up and down.
-    private static let smoothedSlices = 5
     /// The background estimate drops at once but rises slowly (2 dB a second),
     /// so a long sentence is not mistaken for a noisy room.
     private static let backgroundRise: Float = 0.04
     private static let backgroundRange: ClosedRange<Float> = -70 ... -40
+
+    /// Right after speech, a sound this much above the background still belongs to it.
+    private static let softMargin: Float = 5
+    private static let softSoundGap = sliceLength * 15
+    /// Judged over 100 ms, because the noise of a room jumps up and down.
+    private static let smoothedSlices = 5
     private static let sharpBackgroundRange: ClosedRange<Float> = -85 ... -40
 
     /// "Certain" silence stays this close to the quietest moment heard.
@@ -49,6 +44,11 @@ public struct SilenceTracker: Sendable {
     /// Where the most recent speech ended, or nil if there has been none.
     public private(set) var lastSpeechEnd: Int?
 
+    /// Where the soft sounds after the most recent speech ended, such as the "sh" of a
+    /// whisper. They can only make speech last longer. They never count as speech on their
+    /// own, or faint music in the room would be typed.
+    private var lastSoftSoundEnd = 0
+
     /// How much of the sound so far was loud enough to be speech.
     public private(set) var speechSampleCount = 0
 
@@ -62,10 +62,10 @@ public struct SilenceTracker: Sendable {
     /// Slices whose levels were dropped by `forget`.
     private var forgottenSlices = 0
     private var current = Slice()
-    private var sharpBackground = sharpBackgroundRange.upperBound
-    /// The last sharpened levels, as powers.
-    private var latestPowers: [Double] = []
     private var background = backgroundRange.upperBound
+    private var sharpBackground = sharpBackgroundRange.upperBound
+    /// The latest sharpened levels, as powers.
+    private var sharpPowers: [Double] = []
     private var quietest = Float.infinity
     /// The sum over all slices with sound in them, for the average loudness.
     private var totalPower = 0.0
@@ -84,6 +84,13 @@ public struct SilenceTracker: Sendable {
     public func hasPause(ofSamples length: Int) -> Bool {
         guard let lastSpeechEnd else { return false }
         return sampleCount - lastSpeechEnd >= length
+    }
+
+    /// Like `hasPause`, but soft sounds right after speech are not taken for a pause. Ask this
+    /// where a wrong answer would split a quiet sentence for good.
+    public func hasPauseWithoutSoftSounds(ofSamples length: Int) -> Bool {
+        guard let lastSpeechEnd else { return false }
+        return sampleCount - max(lastSpeechEnd, lastSoftSoundEnd) >= length
     }
 
     /// True only if everything from `sample` onwards is certainly silence.
@@ -159,37 +166,37 @@ public struct SilenceTracker: Sendable {
         totalPower += Self.power(level)
         background = min(level, background + Self.backgroundRise)
             .clamped(to: Self.backgroundRange)
-        let isQuietSpeech = isQuietSpeech(sharpLevel)
-        if level > background + Self.speechMargin || isQuietSpeech {
+        if level > background + Self.speechMargin {
             lastSpeechEnd = (forgottenSlices + levels.count) * Self.sliceLength
             speechSampleCount += Self.sliceLength
         }
+        followSoftSounds(sharpLevel)
     }
 
-    private mutating func isQuietSpeech(_ level: Float) -> Bool {
-        latestPowers = latestPowers.suffix(Self.smoothedSlices - 1) + [Self.power(level)]
-        let smoothed = Float(10 * log10(latestPowers.reduce(0, +) / Double(latestPowers.count)))
+    /// Uses a "sharpened" loudness, in which low sounds count for less. The hum of a room is
+    /// mostly low and a whisper is mostly hiss, so this tells them apart where plain loudness
+    /// cannot. `bench/accuracy-lab/README.md` has the figures.
+    private mutating func followSoftSounds(_ level: Float) {
+        sharpPowers = sharpPowers.suffix(Self.smoothedSlices - 1) + [Self.power(level)]
+        let smoothed = Float(10 * log10(sharpPowers.reduce(0, +) / Double(sharpPowers.count)))
         sharpBackground = min(smoothed, sharpBackground + Self.backgroundRise)
             .clamped(to: Self.sharpBackgroundRange)
-        // The slice itself must be heard too. Otherwise a loud word would seem to last longer
-        // than it does, and every pause would be noticed later.
-        guard level > sharpBackground + Self.speechGoesOnMargin else { return false }
+        guard let lastSpeechEnd else { return }
         let now = (forgottenSlices + levels.count) * Self.sliceLength
-        let isGoingOn = lastSpeechEnd.map {
-            now - $0 <= Self.speechGoesOnSlices * Self.sliceLength
-        } ?? false
-        let margin = isGoingOn ? Self.speechGoesOnMargin : Self.speechMargin
-        return smoothed > sharpBackground + margin
+        // Both, because the average alone would make every loud word last 80 ms longer.
+        if min(level, smoothed) > sharpBackground + Self.softMargin,
+            now - max(lastSpeechEnd, lastSoftSoundEnd) <= Self.softSoundGap
+        {
+            lastSoftSoundEnd = now
+        }
     }
 
     /// Running totals for one slice.
     private struct Slice: Sendable {
         var count = 0
-        private var sum = 0
-        private var sumOfSquares = 0
+        private var plain = Sums()
+        private var sharp = Sums()
         private var last = 0
-        private var sharpSum = 0
-        private var sharpSumOfSquares = 0
 
         init() {}
         init(after slice: Slice) { last = slice.last }
@@ -197,23 +204,28 @@ public struct SilenceTracker: Sendable {
         mutating func add(_ sample: Int16) {
             let value = Int(sample)
             count += 1
-            sum += value
-            sumOfSquares += value * value
+            plain.add(value)
             // Taking away most of the sample before removes what changes slowly, which is
             // the low sounds. In tenths, to stay with whole numbers.
-            let sharp = 10 * value - 9 * last
+            sharp.add(10 * value - 9 * last)
             last = value
-            sharpSum += sharp
-            sharpSumOfSquares += sharp * sharp
         }
 
-        var level: Float { Self.level(sum, sumOfSquares, count, loudest: 32_768) }
-        var sharpLevel: Float { Self.level(sharpSum, sharpSumOfSquares, count, loudest: 327_680) }
+        var level: Float { plain.level(count, loudest: 32_768) }
+        var sharpLevel: Float { sharp.level(count, loudest: 327_680) }
+    }
+
+    private struct Sums: Sendable {
+        private var sum = 0
+        private var sumOfSquares = 0
+
+        mutating func add(_ value: Int) {
+            sum += value
+            sumOfSquares += value * value
+        }
 
         /// Loudness, ignoring any constant offset added by the microphone.
-        private static func level(
-            _ sum: Int, _ sumOfSquares: Int, _ count: Int, loudest: Double
-        ) -> Float {
+        func level(_ count: Int, loudest: Double) -> Float {
             guard count > 0 else { return -.infinity }
             let mean = Double(sum) / Double(count)
             let power = Double(sumOfSquares) / Double(count) - mean * mean

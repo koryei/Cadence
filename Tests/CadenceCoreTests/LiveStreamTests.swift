@@ -322,15 +322,26 @@ struct LiveStreamTests {
             PhrasePolicy().endsPhrase(silence, speechSamples: silence.speechSampleCount) == ends)
     }
 
-    /// Ending too early loses words, because the person whispers on to a microphone that is off.
-    @Test func whisperingIntoAFaintMicrophoneDoesNotEndTheSession() {
+    /// A phrase is typed for good, so the soft middle of a quiet sentence must not end it.
+    @Test func softSoundsDoNotEndAQuietPhrase() {
         var silence = SilenceTracker()
-        silence.append(noise(1, level: -76) + noise(1, level: -63))
-        #expect(!PhrasePolicy().endsSession(silence, from: 0))
-        for _ in 0..<12 { silence.append(noise(2, level: -76) + noise(1, level: -63)) }
-        #expect(!PhrasePolicy().endsSession(silence, from: 0))
-        silence.append(noise(31, level: -76))
-        #expect(PhrasePolicy().endsSession(silence, from: 0))
+        func hasEnded() -> Bool {
+            PhrasePolicy().endsPhrase(silence, speechSamples: silence.speechSampleCount)
+        }
+        silence.append(room(1) + noise(0.5, level: -48))
+        for _ in 0..<4 { silence.append(noise(0.2, level: -53)) }
+        #expect(!hasEnded())
+        silence.append(room(0.8))
+        #expect(hasEnded())
+    }
+
+    /// Faint music or a distant voice would be typed otherwise.
+    @Test func softSoundsAloneAreNotAPhrase() {
+        var silence = SilenceTracker()
+        for _ in 0..<5 { silence.append(room(1) + noise(0.3, level: -53)) }
+        silence.append(room(1))
+        #expect(silence.speechSampleCount == 0)
+        #expect(!PhrasePolicy().endsPhrase(silence, speechSamples: 16_000))
     }
 
     @Test func forgettingOldSoundKeepsTheStrictAnswerStrict() {
