@@ -59,6 +59,19 @@ public final class RecordingFile {
         return sampleCount
     }
 
+    /// Writes a separate, complete WAV of the sound from one sample up to another.
+    public func writeClip(_ range: Range<Int>, to destination: URL) throws {
+        try? FileManager.default.removeItem(at: destination)
+        let source = try FileHandle(forReadingFrom: url)
+        defer { try? source.close() }
+        try source.seek(toOffset: UInt64(Self.headerSize + range.lowerBound * 2))
+        guard let sound = try source.read(upToCount: range.count * 2), sound.count == range.count * 2
+        else { throw CocoaError(.fileReadCorruptFile) }
+        let copy = try PrivateFiles.create(destination)
+        defer { try? copy.close() }
+        try copy.write(contentsOf: Self.header(sampleCount: range.count) + sound)
+    }
+
     /// Reads back everything recorded so far.
     public func samples() throws -> [Int16] {
         let bytes = try Data(contentsOf: url).dropFirst(Self.headerSize).prefix(sampleCount * 2)

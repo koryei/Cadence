@@ -9,6 +9,7 @@ import Testing
 private final class PretendEngine: SpeechEngine {
     let delay: Duration
     let requests = Mutex<[Int]>([])
+    let hearsClauses = true
     init(delay: Duration) { self.delay = delay }
 
     func waitUntilReady() async throws {}

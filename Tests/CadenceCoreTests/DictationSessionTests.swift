@@ -21,6 +21,7 @@ final class Rig: Sendable {
         startEngine: (@Sendable () throws -> any SpeechEngine)? = nil,
         beginCleanUp: (@Sendable () -> DictationSession.Dependencies.CleanUp)? = nil,
         startOver: (@Sendable (String) -> (discarded: String, kept: String)?)? = nil,
+        clauseRules: ClauseRules? = nil,
         cleanUp: @escaping @Sendable (String) -> String = { $0 }
     ) throws {
         self.folder = try folder ?? TemporaryFolder()
@@ -39,6 +40,7 @@ final class Rig: Sendable {
             cleanUp: cleanUp)
         parts.beginCleanUp = beginCleanUp
         parts.startOver = startOver
+        parts.clauseRules = clauseRules
         session = DictationSession(parts)
     }
 

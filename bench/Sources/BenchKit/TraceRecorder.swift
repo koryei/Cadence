@@ -92,6 +92,8 @@ final class TracedEngine: SpeechEngine {
         }
     }
 
+    var hearsClauses: Bool { engine.hearsClauses }
+
     func waitUntilReady() async throws {
         try await engine.waitUntilReady()
         let now = Clock.now

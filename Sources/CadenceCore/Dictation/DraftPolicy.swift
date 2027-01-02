@@ -4,20 +4,26 @@
 /// engine does one job at a time, so if the person speaks again and then lets
 /// go, the final transcription waits for the useless draft to finish. These
 /// numbers are starting points, to be tuned from measurements on a real Mac.
+///
+/// It also decides which early pieces may stay as finished clauses. See `Clauses`.
 public struct DraftPolicy: Sendable, Equatable {
     /// Shorter pauses are usually just gaps between words.
     public var pauseLength = AudioFormat.sampleRate * 3 / 10
-    /// Beyond this a draft takes long enough that a wasted one would be felt.
-    public var longestRecording = AudioFormat.sampleRate * 60
+    /// A longer piece takes long enough that a wasted draft would be felt.
+    public var longestPiece = AudioFormat.sampleRate * 60
+
+    /// With less loud sound than this, a clause is too short to be heard well on its own.
+    public var shortestClause = AudioFormat.sampleRate * 5 / 10
+    /// Words in a second. Nobody dictates faster, so more of them are made up.
+    public var fastestSpeech = 8.0
 
     public init() {}
 
-    /// - Parameter draftedSamples: how much the latest draft covers, or 0.
+    /// - Parameter draftedSamples: up to where the latest draft reaches, or 0.
     public func shouldDraft(
         _ silence: SilenceTracker, draftedSamples: Int, draftInFlight: Bool
     ) -> Bool {
         guard !draftInFlight,
-            silence.sampleCount <= longestRecording,
             silence.hasPause(ofSamples: pauseLength),
             let lastSpeechEnd = silence.lastSpeechEnd
         else { return false }
@@ -31,5 +37,14 @@ public struct DraftPolicy: Sendable, Equatable {
         _ draft: Transcript, coveringSamples: Int, of silence: SilenceTracker
     ) -> Bool {
         !draft.hitLimit && !draft.isBlank && silence.isOnlySilence(since: coveringSamples)
+    }
+
+    /// Nothing about the piece suggests that words are missing or made up.
+    func isPlausible(_ clause: Clauses.Clause) -> Bool {
+        let transcript = clause.transcript
+        let words = transcript.text.split(whereSeparator: \.isWhitespace).count
+        let seconds = AudioFormat.seconds(clause.end - clause.start)
+        return !transcript.hitLimit && !transcript.isBlank && !transcript.isPhantom
+            && Double(words) <= 2 + seconds * fastestSpeech
     }
 }

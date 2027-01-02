@@ -61,7 +61,12 @@ public struct StageTimings: Codable, Sendable, Equatable {
     public var insert: Double?
     /// From key release until the inserter reported back: goal 1 in GOALS.md.
     public var releaseToInserted: Double?
+    /// Nothing was left to transcribe after the key was let go.
     public var usedDraft = false
+    /// How many separately transcribed clauses the text was joined from.
+    public var clauses: Int?
+    /// Seconds of sound that still had to be transcribed after the key was let go.
+    public var soundLeft: Double?
 
     public init() {}
 }
