@@ -177,7 +177,7 @@ final class Services {
         change(to: $0)
     }
 
-    private static func store(for mode: DictationMode, in folder: AppFolder) -> ModelStore {
+    private nonisolated static func store(for mode: DictationMode, in folder: AppFolder) -> ModelStore {
         ModelStore(url: folder.model(for: mode), model: .of(mode))
     }
 

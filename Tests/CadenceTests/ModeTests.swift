@@ -48,7 +48,8 @@ struct ModeTests {
                 (chosen.mode, chosen.upgrade) = (mode, upgrade)
                 let (_, menu) = menu(chosen)
                 let text = menu.items.map { "\($0.title) \($0.subtitle ?? "")" }.joined(separator: " ")
-                #expect(text.contains("\(mode.title) "), "\(text)")
+                // The download is offered under the chosen mode's name.
+                #expect(text.lowercased().contains("\(mode.title.lowercased()) mode"), "\(text)")
                 for word in ["model", "turbo", "base"] {
                     #expect(!text.lowercased().contains(word), "\(text)")
                 }
