@@ -120,9 +120,8 @@ def check_results(results, route):
 
     bursts = {(run["side"], run["gapMs"]): run["check"] for run in results["bursts"]}
     check(all(not found["mixedUp"] for found in bursts.values()), "bursts were mixed up")
-    # Cadence ignores the key while it is busy. A dictation with the pretend engine takes about
-    # 0.1 seconds, but a build server can stall for half a second, so leave it a whole one.
-    check(not bursts["A", 1000]["dropped"], "bursts were dropped although there was time")
+    check(all(not found["dropped"] for found in bursts.values()), f"bursts were dropped: {bursts}")
+    check(results["readInPlace"] == {"A": True, "B": True}, "the models were not prepared")
 
     for table in results["accuracyTables"]:
         comparison = table["comparison"]
@@ -154,6 +153,8 @@ def main():
 if __name__ == "__main__":
     if sys.argv[1:2] == ["session"]:
         pretend_engine()
+    elif sys.argv[1:2] == ["prepare"]:
+        pathlib.Path(sys.argv[3]).write_text("prepared")
     elif len(sys.argv) in (2, 4):
         main()
     else:
