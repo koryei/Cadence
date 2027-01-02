@@ -48,7 +48,17 @@ tbody th { font-weight: 600; text-align: left; }
 thead th { padding-block: 1.4svh; font-size: 1.0625em; font-weight: 600; vertical-align: top; }
 thead img { display: block; width: clamp(26px, 5svh, 40px); height: clamp(26px, 5svh, 40px); margin: 0 auto 0.6svh; border-radius: 22%; }
 .narrow, .app { display: none; }
-.soon { opacity: 0.6; }
+/* A measured figure. Default's and Ultra's share one spot, like the names above. */
+.value { display: grid; font-variant-numeric: tabular-nums; }
+.value > span { grid-area: 1 / 1; }
+.value small, td > small { font-size: 0.8em; font-weight: 400; }
+td > small { display: block; }
+.value > span { transition: opacity 240ms var(--ease-settle), translate 240ms var(--ease-settle), filter 240ms var(--ease-settle), visibility 240ms; }
+/* The hidden mode's figure is also kept from screen readers. */
+.value .ultra-only, .is-ultra .value .normal-only { visibility: hidden; }
+.is-ultra .value .ultra-only { visibility: visible; }
+.elsewhere { opacity: 0.75; }
+.none { opacity: 0.6; }
 
 /* Cadence's column: a cream card of its own, with the smoke on it and the words above. */
 .compare { position: relative; isolation: isolate; }
@@ -93,6 +103,7 @@ thead img { display: block; width: clamp(26px, 5svh, 40px); height: clamp(26px, 
 
 footer { max-width: 760px; margin: 0 auto; padding: 64px 20px 32px; color: var(--text-quiet); font-size: 0.8125rem; }
 footer h2 { margin: 0 0 8px; font-size: 0.9375rem; font-weight: 600; }
+footer p { margin-bottom: 12px; text-wrap: pretty; }
 footer ul { margin: 0 0 16px; padding: 0; list-style: none; }
 footer li { margin-bottom: 4px; }
 
@@ -104,10 +115,14 @@ footer li { margin-bottom: 4px; }
   thead td { display: none; }
   thead th { display: block; height: auto; padding-inline: 2px; font-size: 0.75rem; border: 0; }
   tbody th { grid-column: 1 / -1; display: block; height: auto; padding: 0.9svh 4px 0; border: 0; color: var(--text-quiet); font-size: 0.6875rem; text-align: center; }
-  tbody td { display: flex; align-items: center; justify-content: center; padding: 0 2px; font-size: 0.75rem; }
+  tbody td { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 0 2px; font-size: 0.75rem; }
   /* The question's line runs across the cream card too, so its words are ink there. */
   tbody th { position: relative; z-index: 0; }
   .column { left: 0; width: 25%; border-radius: 14px; }
+  /* No room for a word beside each figure: the row says what they are instead. */
+  .value small { display: none; }
+  tbody td { height: auto; min-height: var(--row); }
+  td > small.elsewhere { font-size: 0.625rem; line-height: 1; }
   .wide { display: none; }
   .narrow { display: inline; }
   .word { width: 5.6em; height: 0.76em; }

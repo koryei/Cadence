@@ -1,0 +1,31 @@
+{
+  "cadence": {
+    "version": "2.0",
+    "measured": null,
+    "mac": null,
+    "macos": null,
+    "speed_clips": null,
+    "accuracy_clips": null,
+    "timing": "from key release until Cadence hands over the text, without the microphone, the hotkey or typing into another app",
+    "default": {
+      "model": "large-v3-turbo",
+      "p50_ms": null,
+      "p95_ms": null,
+      "wer_percent": null,
+      "peak_private_mb": null,
+      "idle_mb": null
+    },
+    "ultra": {
+      "model": "base.en",
+      "p50_ms": null,
+      "p95_ms": null,
+      "wer_percent": null,
+      "peak_private_mb": null,
+      "idle_mb": null
+    }
+  },
+  "rivals": {
+    "wispr": { "p50_ms": 587, "p95_ms": 693 },
+    "superwhisper": { "p50_ms": 216, "p95_ms": 247 }
+  }
+}
