@@ -40,10 +40,10 @@ Cadence asks for two permissions, offers a third and downloads one file:
 | Microphone | To hear you while you hold the dictation key |
 | Accessibility | To notice the dictation key and put text at your cursor |
 | Contacts, optional | To spell the names of people you know. Names are read on your Mac and never saved or sent |
-| Speech model, 874 MB (148 MB in version 1.0.5 and older) | To turn speech into text on your Mac. After this, Cadence uses the internet only to look for new versions |
+| Speech model: 874 MB, or 148 MB for Ultra Fast mode | To turn speech into text on your Mac. After this, Cadence uses the internet only to look for new versions |
 
-Then hold **Right Option**, speak, and let go. Tap the key twice to talk without
-holding it, and press Esc to cancel.
+Then hold **Right Option**, speak, and let go. Tap the key twice to have your words typed
+while you are still talking, and press Esc to cancel.
 
 ## Updates
 

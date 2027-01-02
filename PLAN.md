@@ -3,7 +3,9 @@
 This is the working plan for the first version. [GOALS.md](GOALS.md) defines
 success and [PRINCIPLES.md](PRINCIPLES.md) settles tradeoffs.
 
-**Current step:** step 4. Version 1.0.5 is published as a pre-release. **There are no
+**Current step:** step 4. Version 1.0.5 is published as a pre-release. The 2.0.0 release
+candidate is put together and **not released**; [CHANGELOG.md](CHANGELOG.md) says what is in
+it. **There are no
 more releases until 2.0**, which ships everything bundled and is the first verified
 release. That is the owner's decision of 2026-12-31.
 

@@ -8,15 +8,16 @@ Hold a key, speak in English, let go, and the text appears where your cursor is.
 - **Private:** your speech is turned into text on your own Mac. After a one-time
   download of the speech model, Cadence uses the network only to look for new versions
   of itself, and you can switch that off.
-- **Fast:** in tests on an M5 MacBook Air, the text was ready 137 ms after letting go
-  of the key, and within 255 ms in 95% of cases. This does not include the microphone
-  or the app you type into. Older Macs will be slower.
+- **Two modes:** Default makes fewer mistakes. Ultra Fast is quicker. In Ultra Fast
+  mode, tests of version 1 on an M5 MacBook Air had the text ready 137 ms after letting
+  go of the key, and within 255 ms in 95% of cases, not counting the microphone or the
+  app you type into. Default mode is slower, and older Macs will be slower too.
 - **Careful:** your words are saved before they are typed, so if something goes
   wrong they are waiting in History.
 - **Yours:** teach it names and terms, and make short phrases expand into longer text.
 
-**Status:** version 1.0.2 is a pre-release. It has been tested with recorded speech,
-but not yet in daily use with a microphone.
+**Status:** version 2.0.0 is being prepared and is not released yet. See
+[what is new](CHANGELOG.md).
 
 ## Use it
 
@@ -31,7 +32,7 @@ Or see [the other ways to install Cadence](docs/INSTALL.md).
 | To | Do this |
 |---|---|
 | Dictate | Hold Right Option, speak, let go |
-| Dictate without holding the key | Tap it twice; tap once to finish |
+| Type while you are still talking (Live Stream Mode) | Tap it twice; tap once to finish |
 | Cancel | Press Esc |
 
 ### Transcribe a recording
@@ -56,6 +57,7 @@ History and copies it to the clipboard. A small banner tells you when it is read
 | [PRINCIPLES.md](PRINCIPLES.md) | How we settle tradeoffs |
 | [engine/README.md](engine/README.md) | The speech engine and our changes to it |
 | [site/brand/README.md](site/brand/README.md) | The logo, colours and typefaces |
+| [CHANGELOG.md](CHANGELOG.md) | What changed in each version |
 | [docs/RELEASING.md](docs/RELEASING.md) | How to make a release |
 
 `swift test` runs the tests. On a Mac, `scripts/build_app.sh --help` explains how to
