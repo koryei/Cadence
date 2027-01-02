@@ -95,6 +95,37 @@ struct SilenceTrackerTests {
         #expect(tracker.hasPause(ofSamples: 4_800))
     }
 
+    /// The soft middle of a quiet sentence, such as "sh" or a trailing word, is not a pause.
+    /// Live Stream Mode would type half a sentence there.
+    @Test func softSoundsInAQuietSentenceAreNotAPause() {
+        var tracker = tracker(room(1), noise(0.5, level: -48))
+        for _ in 0..<5 { tracker.append(noise(0.2, level: -53)) }
+        #expect(!tracker.hasPause(ofSamples: 4_800))
+        tracker.append(room(0.4))
+        #expect(tracker.hasPause(ofSamples: 4_800))
+    }
+
+    /// Some microphones deliver everything 15 dB quieter than others.
+    @Test func aWhisperIsHeardThroughAFaintMicrophone() {
+        let tracker = tracker(noise(1, level: -76), noise(1, level: -63), noise(0.5, level: -76))
+        #expect(tracker.speechSampleCount >= 15_000)
+        #expect(tracker.hasPause(ofSamples: 4_800))
+    }
+
+    /// A fan or a fridge can be louder than the whisper, but it is much lower.
+    @Test func aWhisperIsHeardAboveAHum() {
+        let hum = (0..<48_000).map { Int16(260 * sin(2 * .pi * 100 * Double($0) / 16_000)) }
+        let whisper = room(1) + noise(1, level: -50) + room(1)
+        let tracker = tracker(zip(hum, whisper).map { $0 + $1 })
+        #expect(tracker.speechSampleCount >= 14_000)
+        #expect(tracker.hasPause(ofSamples: 14_400))
+    }
+
+    /// Every 20 ms that speech seems to last longer are 20 ms more to wait for the text.
+    @Test func theEndOfSpeechIsNotNoticedLate() {
+        #expect(tracker(room(0.5), speech(1), room(0.5)).lastSpeechEnd == 24_000)
+    }
+
     @Test func roomNoiseAloneIsNotAPauseAfterSpeech() {
         #expect(!tracker(room(3)).hasPause(ofSamples: 4_800))
     }

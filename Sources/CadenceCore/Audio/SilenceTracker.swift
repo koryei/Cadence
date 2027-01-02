@@ -11,15 +11,25 @@ import Foundation
 ///
 /// Levels are in decibels relative to the loudest possible sound: 0 is the
 /// maximum, normal speech is around -25 and a quiet room is around -60.
+///
+/// The first question is asked of a second, "sharpened" loudness, in which low sounds count
+/// for less. The hum of a room is mostly low and a whisper is mostly hiss, so this tells
+/// them apart where plain loudness cannot. `bench/accuracy-lab/README.md` has the figures.
 public struct SilenceTracker: Sendable {
     private static let sliceLength = AudioFormat.sampleRate / 50
 
-    /// Speech is at least this much louder than the background.
+    /// Speech starts at least this much louder than the background.
     private static let speechMargin: Float = 9
+    /// Within a moment of other speech, this is enough. The soft sounds of a quiet voice
+    /// would otherwise look like a pause in the middle of a sentence.
+    private static let speechGoesOnMargin: Float = 5
+    private static let speechGoesOnSlices = 15
+    /// The start is judged over 100 ms, because the noise of a room jumps up and down.
+    private static let smoothedSlices = 5
     /// The background estimate drops at once but rises slowly (2 dB a second),
     /// so a long sentence is not mistaken for a noisy room.
     private static let backgroundRise: Float = 0.04
-    private static let backgroundRange: ClosedRange<Float> = -70 ... -40
+    private static let backgroundRange: ClosedRange<Float> = -85 ... -40
 
     /// "Certain" silence stays this close to the quietest moment heard.
     private static let certainMargin: Float = 5
@@ -50,6 +60,8 @@ public struct SilenceTracker: Sendable {
     /// Slices whose levels were dropped by `forget`.
     private var forgottenSlices = 0
     private var current = Slice()
+    /// The last sharpened levels, as powers.
+    private var latestPowers: [Double] = []
     private var background = backgroundRange.upperBound
     private var quietest = Float.infinity
     /// The sum over all slices with sound in them, for the average loudness.
@@ -132,8 +144,8 @@ public struct SilenceTracker: Sendable {
     }
 
     private mutating func finishSlice() {
-        let level = current.level
-        current = Slice()
+        let (level, sharpLevel) = (current.level, current.sharpLevel)
+        current = Slice(after: current)
         levels.append(level)
 
         // Perfect digital silence is a microphone that is still starting or is
@@ -142,12 +154,26 @@ public struct SilenceTracker: Sendable {
         liveSampleCount += Self.sliceLength
         quietest = min(quietest, level)
         totalPower += Self.power(level)
-        background = min(level, background + Self.backgroundRise)
-            .clamped(to: Self.backgroundRange)
-        if level > background + Self.speechMargin {
+        if isSpeech(sharpLevel) {
             lastSpeechEnd = (forgottenSlices + levels.count) * Self.sliceLength
             speechSampleCount += Self.sliceLength
         }
+    }
+
+    private mutating func isSpeech(_ sharpLevel: Float) -> Bool {
+        latestPowers = latestPowers.suffix(Self.smoothedSlices - 1) + [Self.power(sharpLevel)]
+        let mean = latestPowers.reduce(0, +) / Double(latestPowers.count)
+        let smoothed = Float(10 * log10(mean))
+        background = min(smoothed, background + Self.backgroundRise)
+            .clamped(to: Self.backgroundRange)
+        // The slice itself must be heard too. Otherwise a loud word would seem to last longer
+        // than it does, and every pause would be noticed later.
+        guard sharpLevel > background + Self.speechGoesOnMargin else { return false }
+        let now = (forgottenSlices + levels.count) * Self.sliceLength
+        let isGoingOn = lastSpeechEnd.map {
+            now - $0 <= Self.speechGoesOnSlices * Self.sliceLength
+        } ?? false
+        return smoothed > background + (isGoingOn ? Self.speechGoesOnMargin : Self.speechMargin)
     }
 
     /// Running totals for one slice.
@@ -155,21 +181,38 @@ public struct SilenceTracker: Sendable {
         var count = 0
         private var sum = 0
         private var sumOfSquares = 0
+        private var last = 0
+        private var sharpSum = 0
+        private var sharpSumOfSquares = 0
+
+        init() {}
+        init(after slice: Slice) { last = slice.last }
 
         mutating func add(_ sample: Int16) {
             let value = Int(sample)
             count += 1
             sum += value
             sumOfSquares += value * value
+            // Taking away most of the sample before removes what changes slowly, which is
+            // the low sounds. In tenths, to stay with whole numbers.
+            let sharp = 10 * value - 9 * last
+            last = value
+            sharpSum += sharp
+            sharpSumOfSquares += sharp * sharp
         }
 
+        var level: Float { Self.level(sum, sumOfSquares, count, loudest: 32_768) }
+        var sharpLevel: Float { Self.level(sharpSum, sharpSumOfSquares, count, loudest: 327_680) }
+
         /// Loudness, ignoring any constant offset added by the microphone.
-        var level: Float {
+        private static func level(
+            _ sum: Int, _ sumOfSquares: Int, _ count: Int, loudest: Double
+        ) -> Float {
             guard count > 0 else { return -.infinity }
             let mean = Double(sum) / Double(count)
             let power = Double(sumOfSquares) / Double(count) - mean * mean
             guard power > 0 else { return -.infinity }
-            return Float(10 * log10(power / (32_768 * 32_768)))
+            return Float(10 * log10(power / (loudest * loudest)))
         }
     }
 }

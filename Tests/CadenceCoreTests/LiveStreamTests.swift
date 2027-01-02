@@ -322,6 +322,17 @@ struct LiveStreamTests {
             PhrasePolicy().endsPhrase(silence, speechSamples: silence.speechSampleCount) == ends)
     }
 
+    /// Ending too early loses words, because the person whispers on to a microphone that is off.
+    @Test func whisperingIntoAFaintMicrophoneDoesNotEndTheSession() {
+        var silence = SilenceTracker()
+        silence.append(noise(1, level: -76) + noise(1, level: -63))
+        #expect(!PhrasePolicy().endsSession(silence, from: 0))
+        for _ in 0..<12 { silence.append(noise(2, level: -76) + noise(1, level: -63)) }
+        #expect(!PhrasePolicy().endsSession(silence, from: 0))
+        silence.append(noise(31, level: -76))
+        #expect(PhrasePolicy().endsSession(silence, from: 0))
+    }
+
     @Test func forgettingOldSoundKeepsTheStrictAnswerStrict() {
         var silence = SilenceTracker()
         silence.append(speech(1) + room(1))
