@@ -31,9 +31,9 @@ public final class DictationRunner: Sendable {
     private let field: any BenchField
     private let clock: NumberingClock
 
-    /// - Parameter joinsClauses: false to transcribe every dictation in one piece.
+    /// - Parameter joinsClauses: true to join finished clauses at pauses, which the app does not.
     public convenience init(
-        engine: URL, model: URL, field: any BenchField, folder: URL, joinsClauses: Bool = true
+        engine: URL, model: URL, field: any BenchField, folder: URL, joinsClauses: Bool = false
     ) throws {
         // Like the app, except that nothing is prepared during a measurement: the
         // file is used if it was made beforehand.
@@ -47,7 +47,7 @@ public final class DictationRunner: Sendable {
     /// Tests use this with a pretend engine.
     init(
         startEngine: @escaping @Sendable () throws -> any SpeechEngine, field: any BenchField, folder: URL,
-        joinsClauses: Bool = true
+        joinsClauses: Bool = false
     ) throws {
         self.field = field
         history = try HistoryStore(directory: folder)

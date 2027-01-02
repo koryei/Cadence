@@ -107,15 +107,15 @@ whether quantized weights are worth teaching to the engine.
 
 ### Measure the work at pauses
 
-Turbo's engine transcribes finished clauses while the key is held. This compares that with
-transcribing every dictation in one piece, for speed and for accuracy:
+Joining finished clauses at pauses is switched off in the app. This compares it with the app's
+way, for speed and for accuracy:
 
 ```sh
 bench/perf.sh full --model models/ggml-large-v3-turbo-q8_0.bin --clauses A=off --clauses B=on \
   --parts speed,accuracy --sets clean,paused
 ```
 
-The model's file name must contain `large-v3-turbo`, because the app joins clauses for that model only.
+The model's file name must contain `large-v3-turbo`, because clauses are joined for that model only.
 
 The table **What was left to transcribe at the release** sorts the clips by what decides the wait: nothing,
 only the last clause, or the whole recording. The last row is speech without a usable pause.
