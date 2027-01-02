@@ -145,6 +145,7 @@ final class FakeEngine: SpeechEngine {
         func fail(_ error: EngineError) { answer.yield(.failure(error)) }
     }
 
+    let hearsClauses = true
     private let requests: AsyncStream<Request>.Continuation
     private let pending = Mutex<[AsyncStream<Result<Transcript, EngineError>>.Continuation]>([])
     private let stopped = Mutex(false)

@@ -166,7 +166,10 @@ the app uses turbo, something else must decide whether anybody spoke, such as a 
 It must not drop a quiet voice.
 
 Steps 2 and 3 are in the engine ([patches 0011 and 0012](../engine/README.md#what-we-changed)).
-Step 4, working at pauses, is **not built**. This is how we would do it.
+Step 4, working at pauses, is built too (2027-01-01), but not measured on a real Mac. This was the design.
+What differs: the app hands the engine a file with just the clause, so the engine needed no new request. Pauses
+of 0.3 s count, not 0.5 s. The engine's last timestamp is not checked. Instead the text on both sides of a cut is,
+for numbers, corrections and unfinished sentences. [PLAN.md](../PLAN.md#how-it-works) has the rules as built.
 
 **The idea.** While the key is held, every clause that ends in a real pause is transcribed at once.
 At release only the clause still open is left, so the wait no longer depends on how long somebody spoke.

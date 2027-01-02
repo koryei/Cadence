@@ -24,15 +24,34 @@ expand into longer text (snippets).
 
 ```
 press key   -> start recording to a file, start the speech engine
-pause       -> transcribe everything so far as a draft
-release key -> reuse the draft if only silence followed it,
-               otherwise transcribe the whole recording
+pause       -> transcribe the sound since the last cut
+speaks on   -> at the next pause, transcribe both sides of that cut in one piece,
+               until the piece is 10 s long. Then it is a finished clause
+release key -> nothing to do if only silence followed the last piece,
+               otherwise cut at the last good pause and transcribe what follows
+            -> join the clauses, or transcribe the whole recording if in doubt
             -> tidy with fixed rules -> save to history -> insert at cursor
 ```
 
-The draft always covers the recording from its very beginning. Cadence never joins
-separately transcribed pieces, because words can be lost at the joins. If there is
-any doubt that only silence followed the draft, the whole recording is used.
+**Joining clauses** is the owner's decision of 2027-01-01, for `large-v3-turbo` only. With
+`base.en`, every piece still covers the recording from its very beginning. Words can be lost
+at a join, so these rules guard it (`Clauses.swift` and `ClauseJoin.swift`):
+
+- **Cut only in a real pause:** at least 0.3 s, and its last 200 ms at least 20 dB below the
+  recording's average. Every sound belongs to exactly one clause. Only certain silence at the
+  start of a clause is left out.
+- **Keep a clause only if nothing is odd about it:** it has words, not too many for its
+  length, no loop, no stock phrase without a voice, no five words in a row that come twice, and its
+  sentence is finished. At a pause in mid-sentence, turbo once made up the rest from an earlier sentence.
+- **Never cut where the meaning may span the pause:** next to a number, before "wait, no" or
+  "actually", after "the" or a comma, before "and", or next to a word said twice. Both sides
+  are then transcribed again in one piece. A clause with under 0.5 s of speech is too.
+- **As few cuts as possible.** The model mishears more when it gets less of a sentence. While the
+  key is held there is time to transcribe the sentence so far again, so most dictations under
+  10 s get a single cut, at the last good pause.
+- **The text rules run once, over the joined text**, so lists and corrections still work.
+- **At the release, any doubt or failure leads to the whole recording.** That costs the time
+  of the last clause on top, and never a word.
 
 Inside one request, the engine splits a recording of a minute or more into parts and
 decodes them side by side. It may only cut in a real pause
@@ -163,8 +182,16 @@ Two modes, with no model names in Settings: **Default** (best accuracy) and **Ul
   memory at peak and 22 MB idle. Model files read in place do not count toward 1.8 GB.
 - No 2.0 release until Default meets the private accuracy target.
 - Built 2027-01-01: the engine loads large-v3-turbo and encodes only the real sound
-  (`engine/patches/0011` and `0012`). The app uses it as its only model. Its speed and memory must still be
-  measured on the M5. There is no Ultra Fast switch yet. Working at pauses is designed in the blueprint, not built.
+  (`engine/patches/0011` and `0012`). The app uses it as its only model. There is no Ultra Fast switch yet.
+- **Turbo stays the Default and is made faster** (owner, 2027-01-01). Measured on an M5 MacBook Air before working
+  at pauses (commit 55975a2), from release to visible text, middle value and 95th percentile: 161 and 168 ms for
+  1.5 s clips, 316 and 501 ms for 5 s, 693 and 1,118 ms for 15 s, 884 and 1,671 ms for 20 s.
+- Built 2027-01-01: clauses are transcribed at pauses while the key is held. **Not measured on a real Mac yet.**
+  Its accuracy is in the [accuracy lab](bench/accuracy-lab/README.md#joining-clauses-2027-01-01).
+  It cannot reach 100 ms for speech without a pause at the end of a sentence: even a 1.5 s clip takes 161 ms, and the last clause is
+  often longer. Only a dictation that ends in a pause long enough to finish the work can.
+- **No extra warm-up at the key press.** The engine starts at the key press and already runs one full pass on silence
+  before it is ready. Keeping the GPU awake until the release is a separate question (draft PR #75).
 
 ## Build order
 

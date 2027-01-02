@@ -32,6 +32,7 @@ let package = Package(
                 "BenchCore",
                 .product(name: "CadenceCleanup", package: "Cadence"),
                 .product(name: "CadenceCore", package: "Cadence"),
+                .product(name: "CadenceFormatting", package: "Cadence"),
             ]),
         .testTarget(name: "BenchKitTests", dependencies: ["BenchKit"]),
         // Replays clips at speaking speed; the source of the figures in GOALS.md.

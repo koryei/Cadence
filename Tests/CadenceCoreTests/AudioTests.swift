@@ -162,3 +162,41 @@ struct DraftPolicyTests {
         #expect(!canUse(Transcript(text: " ")))
     }
 }
+
+struct RealPauseTests {
+    private func tracker(_ sound: [Int16]) -> SilenceTracker {
+        var tracker = SilenceTracker()
+        tracker.append(sound)
+        return tracker
+    }
+
+    @Test func onlyARealPauseMayBeCut() {
+        #expect(tracker(speech(1) + room(0.3)).endsInRealPause)
+        // Headphones may send nothing at all between two words.
+        #expect(tracker(speech(1) + nothing(0.3)).endsInRealPause)
+        #expect(!tracker(speech(1) + room(0.1)).endsInRealPause)
+        #expect(!tracker(speech(1) + noise(0.3, level: -41)).endsInRealPause)
+        #expect(!tracker(nothing(1)).endsInRealPause)
+    }
+
+    /// What is left out before a clause must end before the quietest word begins.
+    @Test func certainSilenceEndsBeforeAQuietWord() {
+        let sound = tracker(speech(1) + room(1) + quietWord() + room(1))
+        #expect(sound.certainSilence(from: 16_000) == 16_000)
+        #expect(sound.certainSilence(from: 20_000) == 12_000)
+        #expect(sound.certainSilence(from: 33_000) == 0)
+    }
+
+    @Test func aClipHoldsExactlyTheSoundAskedFor() throws {
+        let folder = try TemporaryFolder()
+        let file = try RecordingFile(creating: folder.url.appendingPathComponent("a.wav"))
+        let sound = speech(1)
+        try file.append(sound)
+        let copy = folder.url.appendingPathComponent("b.draft")
+        try file.writeClip(4_000..<9_000, to: copy)
+        #expect(try statedSampleCount(copy) == 5_000)
+        let bytes = try Data(contentsOf: copy).dropFirst(44)
+        #expect(bytes == sound[4_000..<9_000].withUnsafeBytes { Data($0) })
+        #expect(throws: (any Error).self) { try file.writeClip(4_000..<20_000, to: copy) }
+    }
+}

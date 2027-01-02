@@ -17,6 +17,7 @@ before anyone touches the engine.
 - [Where the errors are](#where-the-errors-are)
 - [What this found on 2026-12-30](#what-this-found-on-2026-12-30)
 - [Encoding only the real sound (2027-01-01)](#encoding-only-the-real-sound-2027-01-01)
+- [Joining clauses (2027-01-01)](#joining-clauses-2027-01-01)
 - [What this is not](#what-this-is-not)
 
 ## Set it up
@@ -299,6 +300,30 @@ split were used, spread evenly over the lengths, because a full window takes the
 .venv/bin/python bench/accuracy-lab/lab.py run turbo-full --split held-out --sets clean --limit 96 --model TURBO.bin
 .venv/bin/python bench/accuracy-lab/lab.py run turbo-real --split held-out --sets clean --limit 96 --model TURBO.bin --real
 ```
+
+## Joining clauses (2027-01-01)
+
+While the key is held, the app transcribes at pauses, and at the release only what came after the last good
+pause. The question is whether that costs accuracy. The app's own Swift code ran through PerfBench, with a
+stand-in engine that passed each clip to this lab's version of `large-v3-turbo` (`--real`, 8-bit weights
+written out in 16 bits). "Whole" is the same code with joining switched off.
+
+| Clips | Count | Words | Errors, whole | Errors, joined | Better / worse | Really joined |
+|---|---:|---:|---:|---:|---:|---:|
+| held-out, natural pauses, up to 12 s | 109 | 1,662 | 61 | 59 | 2 / 1 | 5 |
+| held-out, two sentences with a pause, up to 20 s | 44 | 1,343 | 61 | 61 | 0 / 0 | 15 |
+| held-out, two sentences, clips not looked at before | 43 | 1,360 | 35 | 38 | 1 / 3 | 18 |
+| tune, two sentences with a pause, up to 13 s | 50 | 1,123 | 57 | 67 | 0 / 5 | 21 |
+
+- **No word was lost or repeated at a join** in any of these clips.
+- **The model mishears a little more with less of the text.** On `tune`, five clips got worse, mostly names
+  ("Rachel Lake" became "Rachel Leak") and one very short last sentence.
+- **One sentence did come twice in an earlier version.** At a pause after a comma, the model made up the rest
+  of the sentence from an earlier one. Five words in a row that come twice now rule out a cut. That rule was added
+  after seeing it on `held-out`, so the third row uses clips nobody had looked at.
+- **Few natural pauses could be used:** 5 of 109 read sentences. Most pauses were inside a sentence, where
+  the rules do not allow a cut. Dictations of several sentences should gain more, which has to be measured.
+- Clips longer than these limits were left out, because the CPU takes too long for them.
 
 ## What this is not
 

@@ -4,20 +4,31 @@
 /// engine does one job at a time, so if the person speaks again and then lets
 /// go, the final transcription waits for the useless draft to finish. These
 /// numbers are starting points, to be tuned from measurements on a real Mac.
+///
+/// It also decides which early pieces may stay as finished clauses. See `Clauses`.
 public struct DraftPolicy: Sendable, Equatable {
     /// Shorter pauses are usually just gaps between words.
     public var pauseLength = AudioFormat.sampleRate * 3 / 10
-    /// Beyond this a draft takes long enough that a wasted one would be felt.
-    public var longestRecording = AudioFormat.sampleRate * 60
+    /// A longer piece takes long enough that a wasted draft would be felt.
+    public var longestPiece = AudioFormat.sampleRate * 60
+
+    /// A piece this long is not transcribed again together with what follows. More would
+    /// hardly help the model, and the engine could still be busy with it at the release.
+    public var enoughContext = AudioFormat.sampleRate * 10
+    /// With less loud sound than this, a clause is too short to be heard well on its own.
+    public var shortestClause = AudioFormat.sampleRate * 5 / 10
+    /// Words in a second. Nobody dictates faster, so more of them are made up.
+    public var fastestSpeech = 8.0
+    /// So many words in a row that come twice are taken for an invention.
+    public var repeatedWords = 5
 
     public init() {}
 
-    /// - Parameter draftedSamples: how much the latest draft covers, or 0.
+    /// - Parameter draftedSamples: up to where the latest draft reaches, or 0.
     public func shouldDraft(
         _ silence: SilenceTracker, draftedSamples: Int, draftInFlight: Bool
     ) -> Bool {
         guard !draftInFlight,
-            silence.sampleCount <= longestRecording,
             silence.hasPause(ofSamples: pauseLength),
             let lastSpeechEnd = silence.lastSpeechEnd
         else { return false }
@@ -31,5 +42,24 @@ public struct DraftPolicy: Sendable, Equatable {
         _ draft: Transcript, coveringSamples: Int, of silence: SilenceTracker
     ) -> Bool {
         !draft.hitLimit && !draft.isBlank && silence.isOnlySilence(since: coveringSamples)
+    }
+
+    /// Nothing about the piece suggests that words are missing or made up.
+    func isPlausible(_ clause: Clauses.Clause) -> Bool {
+        let transcript = clause.transcript
+        let words = transcript.text.lowercased().split { !$0.isLetter && !$0.isNumber && $0 != "'" }
+        let seconds = AudioFormat.seconds(clause.end - clause.start)
+        return !transcript.hitLimit && !transcript.isBlank && !transcript.isPhantom
+            && Double(words.count) <= 2 + seconds * fastestSpeech
+            && !repeatsItself(words)
+    }
+
+    /// After a pause in the middle of a sentence, the model may make up the rest of it from
+    /// a sentence it heard before. Someone who really says it twice only waits longer.
+    private func repeatsItself(_ words: [Substring]) -> Bool {
+        var seen: Set<ArraySlice<Substring>> = []
+        return words.indices.dropLast(repeatedWords - 1).contains {
+            !seen.insert(words[$0..<$0 + repeatedWords]).inserted
+        }
     }
 }

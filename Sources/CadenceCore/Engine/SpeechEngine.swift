@@ -3,6 +3,8 @@ import Foundation
 /// One running speech engine. It is started for a dictation and stopped after
 /// it, so that no speech model stays in memory while Cadence is idle.
 public protocol SpeechEngine: AnyObject, Sendable {
+    /// Whether its model may be asked for a dictation clause by clause. See `Clauses`.
+    var hearsClauses: Bool { get }
     /// Returns once the model is loaded.
     func waitUntilReady() async throws
     /// Transcribes one WAV file. If the timeout passes, the engine is stopped.
