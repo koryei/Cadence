@@ -19,6 +19,8 @@ public struct DraftPolicy: Sendable, Equatable {
     public var shortestClause = AudioFormat.sampleRate * 5 / 10
     /// Words in a second. Nobody dictates faster, so more of them are made up.
     public var fastestSpeech = 8.0
+    /// So many words in a row that come twice are taken for an invention.
+    public var repeatedWords = 5
 
     public init() {}
 
@@ -45,9 +47,19 @@ public struct DraftPolicy: Sendable, Equatable {
     /// Nothing about the piece suggests that words are missing or made up.
     func isPlausible(_ clause: Clauses.Clause) -> Bool {
         let transcript = clause.transcript
-        let words = transcript.text.split(whereSeparator: \.isWhitespace).count
+        let words = transcript.text.lowercased().split { !$0.isLetter && !$0.isNumber && $0 != "'" }
         let seconds = AudioFormat.seconds(clause.end - clause.start)
         return !transcript.hitLimit && !transcript.isBlank && !transcript.isPhantom
-            && Double(words) <= 2 + seconds * fastestSpeech
+            && Double(words.count) <= 2 + seconds * fastestSpeech
+            && !repeatsItself(words)
+    }
+
+    /// After a pause in the middle of a sentence, the model may make up the rest of it from
+    /// a sentence it heard before. Someone who really says it twice only waits longer.
+    private func repeatsItself(_ words: [Substring]) -> Bool {
+        var seen: Set<ArraySlice<Substring>> = []
+        return words.indices.dropLast(repeatedWords - 1).contains {
+            !seen.insert(words[$0..<$0 + repeatedWords]).inserted
+        }
     }
 }

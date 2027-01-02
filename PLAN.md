@@ -41,7 +41,8 @@ at a join, so these rules guard it (`Clauses.swift` and `ClauseJoin.swift`):
   recording's average. Every sound belongs to exactly one clause. Only certain silence at the
   start of a clause is left out.
 - **Keep a clause only if nothing is odd about it:** it has words, not too many for its
-  length, no loop, no stock phrase without a voice, and its sentence is finished.
+  length, no loop, no stock phrase without a voice, no five words in a row that come twice, and its
+  sentence is finished. At a pause in mid-sentence, turbo once made up the rest from an earlier sentence.
 - **Never cut where the meaning may span the pause:** next to a number, before "wait, no" or
   "actually", after "the" or a comma, before "and", or next to a word said twice. Both sides
   are then transcribed again in one piece. A clause with under 0.5 s of speech is too.
