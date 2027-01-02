@@ -166,6 +166,7 @@ to avoid this wait.
 | Put AI cleanup in an optional Polished mode, off by default | It probably cannot finish within 500 ms |
 | Insert text through Accessibility; paste only where that is unsupported | This leaves the clipboard alone in most apps. When pasting, Cadence restores the clipboard once the app has read the text |
 | Save the recording until its transcript is safely stored | Principle 1 |
+| A key press while the last text is still being prepared starts recording at once. Its engine and its text wait until the one before is done | Version 1 ignored that press, so everything said was lost. Waiting keeps the texts in order and never needs two engines in memory |
 | Start the engine at key press and transcribe during pauses | A source study found that loading and transcribing after release cannot get far below today's speed. The work has to start earlier |
 | No paid Apple Developer membership | Owner's decision. See how people install Cadence, below |
 | Update automatically, about once a day, with a switch to turn it off | Owner's decision on 2026-12-30. Apart from the model download it is the only use of the network |

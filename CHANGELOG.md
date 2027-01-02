@@ -41,6 +41,8 @@ nothing is downloaded until you ask for it in the Cadence menu.
 
 ### Fixed
 
+- If you start talking again before the last text has appeared, your words are no longer lost.
+  The new text follows the one before it.
 - A silent press is much less likely to type words nobody said, such as "Thank you". Some
   coughs, hums and knocks can still do it.
 - A single very short word, such as "go" or "oh", is sometimes not typed. It is in History.

@@ -51,7 +51,21 @@ public struct DraftPolicy: Sendable, Equatable {
         let seconds = AudioFormat.seconds(clause.end - clause.start)
         return !transcript.hitLimit && !transcript.isBlank && !transcript.isPhantom
             && Double(words.count) <= 2 + seconds * fastestSpeech
-            && !repeatsItself(words)
+            && !repeatsItself(words) && !endsInARepeat(words)
+    }
+
+    /// "... forms of men and men." The model expects a sentence to go on. At a pause in the
+    /// middle of one it may fill the silence with the last words again, and a full stop.
+    /// Someone who really says "again and again" only waits longer.
+    private func endsInARepeat(_ words: [Substring]) -> Bool {
+        (1...3).contains { length in
+            // Next to each other, or with one word such as "and" in between.
+            [0, 1].contains { between in
+                let start = words.count - 2 * length - between
+                return start >= 0
+                    && words[start..<start + length].elementsEqual(words.suffix(length))
+            }
+        }
     }
 
     /// After a pause in the middle of a sentence, the model may make up the rest of it from

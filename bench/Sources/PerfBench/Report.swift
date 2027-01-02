@@ -25,8 +25,16 @@ struct Report {
             - Power: \(seen(\.powerSource)), low power mode \(machine.lowPowerMode ? "on" : "off")
             - During the run: heat \(seen(\.thermalState)), memory pressure \(seen(\.memoryPressure))
             - Text goes to: \(results.route.rawValue). Memory taken away: \(results.pressureGB ?? 0) GB
+            - Model read from its prepared file, as in the app: \(readInPlace())
             - Took \(number(results.busySeconds / 60, 1)) minutes
             """
+    }
+
+    private func readInPlace() -> String {
+        sides.map { side in
+            (results.readInPlace[side] == true ? "yes" : "**no, so memory is higher than in the app**")
+                + (sides.count > 1 ? " (\(side))" : "")
+        }.joined(separator: ", ")
     }
 
     private func latency() -> String {

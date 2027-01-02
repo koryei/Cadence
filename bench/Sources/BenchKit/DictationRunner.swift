@@ -56,10 +56,9 @@ public final class DictationRunner: Sendable {
         var parts = DictationSession.Dependencies(
             microphone: microphone, inserter: TracedInserter(field: field, recorder: recorder), history: history,
             clock: clock,
-            startEngine: {
-                TracedEngine(try startEngine(), recorder: recorder, microphone: microphone)
-            },
+            startEngine: startEngine,
             cleanUp: { text in
+                // Cleaning and inserting belong to the dictation whose turn it is.
                 let started = Clock.now
                 let cleaned = TranscriptCleaner.clean(text)
                 let ended = Clock.now
@@ -71,9 +70,18 @@ public final class DictationRunner: Sendable {
             parts.clauseRules = ClauseRules(
                 mayEnd: TranscriptFormatter.mayEndClause, join: TranscriptFormatter.joinClauses)
         }
+        // Called once as each dictation gets its turn, which may be after the next key press.
+        parts.pinEngine = {
+            let dictation = recorder.beginTurn()
+            return {
+                TracedEngine(
+                    try startEngine(), dictation: dictation, recorder: recorder, microphone: microphone)
+            }
+        }
         session = DictationSession(parts)
-        Task { [states = session.states] in
-            for await state in states {
+        Task { [updates = session.updates] in
+            for await update in updates {
+                let state = update.state
                 switch state {
                 case .preparing, .listening: microphone.noteListening()
                 default: break
@@ -159,7 +167,7 @@ private struct NumberingClock: DictationClock {
     init(recorder: TraceRecorder) { self.recorder = recorder }
 
     var now: Duration { clock.now }
-    var date: Date { start + Double(recorder.current ?? 0) }
+    var date: Date { start + Double(recorder.newest ?? 0) }
     func sleep(for duration: Duration) async throws { try await clock.sleep(for: duration) }
 
     func dictation(on date: Date) -> Int { Int(date.timeIntervalSince(start).rounded()) }

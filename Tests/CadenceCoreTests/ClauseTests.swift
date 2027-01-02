@@ -131,6 +131,8 @@ struct ClauseTests {
     /// Each of these may have lost or made up words, so nothing may be built on it.
     @Test(arguments: [
         ("He came in a cart. Of his success, he came in a cart.", false),
+        ("They have become types in nature, forms of men and men.", false),
+        ("They walked down the road, down the road.", false),
         ("unfinished", false), ("One.", true), ("", false), ("Thank you.", false),
         ("a b c d e f g h i j k l m n o p q r s t u v w x y z.", false),
     ])

@@ -35,7 +35,7 @@ func option(_ name: String) throws -> String {
 }
 
 func waitUntilFinished(_ session: DictationSession) async {
-    for await state in session.states where state.isFinal { return }
+    for await update in session.updates where update.state.isFinal { return }
 }
 
 func milliseconds(_ value: Double?) -> String {

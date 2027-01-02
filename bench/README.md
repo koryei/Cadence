@@ -67,6 +67,11 @@ up to 930 MB and needs about 2.3 GB of free space in `vendor/` and `models/`, pl
 the build. It writes a `.md` with the tables and a `.json` with every run to
 `results/`. Close other apps, plug the Mac in and leave it alone while it measures.
 
+Before it measures, PerfBench prepares each side's model the way the app does, in a temporary
+folder that it deletes afterwards. That needs about as much free space as the model, and a third
+more for turbo. The report says whether the engine could use the file. If not, its memory figures
+are higher than in the app.
+
 ### Compare two versions
 
 Name the two sides. Anything without a name is shared by both.
@@ -110,9 +115,7 @@ bench/perf.sh full --model models/ggml-large-v3-turbo-q8_0.bin --clauses A=off -
   --parts speed,accuracy --sets clean,paused
 ```
 
-The model's file name must contain `large-v3-turbo`, because the app joins clauses for that model only. Make its
-prepared file first, as the app does, or the engine loads slowly and uses more memory:
-`build/engine/whisper_blood prepare MODEL.bin MODEL.prepared`, with the same name before the ending.
+The model's file name must contain `large-v3-turbo`, because the app joins clauses for that model only.
 
 The table **What was left to transcribe at the release** sorts the clips by what decides the wait: nothing,
 only the last clause, or the whole recording. The last row is speech without a usable pause.
@@ -125,7 +128,7 @@ To compare with a version from before this switch, build `AppWorker` in that ver
 
 | Option | What it does |
 |---|---|
-| `--gaps 0,100,300` | Time in milliseconds from letting go of the key to pressing it again. It counts dictations that were dropped or mixed up. Cadence ignores the key while it is still busy, and such a press counts as dropped |
+| `--gaps 0,100,300` | Time in milliseconds from letting go of the key to pressing it again. It counts dictations that were dropped or mixed up. Before 2.0 Cadence ignored the key while it was still busy, and such a press counts as dropped |
 | `--pressure 4` | A helper takes 4 GB of memory during the run and always gives it back. The most it accepts is 8 GB on a 16 GB Mac |
 | `--parts cold` | First runs, with a new process and never-used copies of the engine and model. macOS also keeps prepared GPU code in a shared cache that cannot be cleared safely, so a real first run may be slower |
 | `--insert accessibility` | Uses Cadence's real insertion code to write into another program's window |
