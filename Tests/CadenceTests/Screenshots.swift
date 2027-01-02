@@ -187,6 +187,9 @@ struct Screenshots {
         // The liquid needs a moment: its shader is compiled when a window opens.
         RunLoop.main.run(until: Date() + (height > 100 ? 1.2 : 0.4))
         defer { window.close() }
+        // Content that cannot fit stretches its window, as it would in the app.
+        let content = try #require(window.contentView)
+        #expect(content.frame.height < height + 50, "\(name) stretched its window")
 
         let file = folder.appendingPathComponent("\(name)-\(scheme.rawValue).png")
         // The real screen shows glass and shadows, which drawing into memory
@@ -198,7 +201,6 @@ struct Screenshots {
         capture.waitUntilExit()
         if capture.terminationStatus == 0, FileManager.default.fileExists(atPath: file.path) { return }
 
-        let content = try #require(window.contentView)
         let image = try #require(content.bitmapImageRepForCachingDisplay(in: content.bounds))
         content.cacheDisplay(in: content.bounds, to: image)
         try image.representation(using: .png, properties: [:])?.write(to: file)

@@ -150,7 +150,9 @@ private struct DownloadControls: View {
             .frame(width: 280)
             Button("Cancel", action: cancel).buttonStyle(.brand)
         case .failed(let message):
-            ProblemText(message)
+            // Without a set width the window is sized as if this wrapped after every
+            // word, which stretches it far down the screen.
+            ProblemText(message).frame(width: 320)
             Button("Try Again", action: start).primary()
         }
     }
