@@ -23,6 +23,7 @@ enum FakeEngineScript {
             fi
             echo '{"event":"ready","version":"9.9"}'
             while read -r verb id path; do
+              [ "$verb" = abandon ] && continue  # Too late, or nothing to abandon.
               case "$mode" in
                 crashes) exit 1 ;;
                 hangs) exec sleep 600 ;;

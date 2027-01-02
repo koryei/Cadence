@@ -239,6 +239,8 @@ struct DictationSessionTests {
         draft.fail(.reported("the draft was abandoned"))
         if speaksBeforeRelease {
             // The next pause gets a draft of everything, from the same engine.
+            // A real microphone goes on, but here the sound could be over too soon.
+            while !rig.folder.files("draft").isEmpty { await Task.yield() }
             rig.microphone.hear(room(0.5))
             let second = await rig.nextRequest()
             #expect(second.engine === draft.engine && second.sampleCount > 32_000)
